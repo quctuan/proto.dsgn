@@ -1,3 +1,29 @@
+# Mew-Design defaults for proto.dsgn
+
+The project-local [Mew-Design kit](skills/mew-design) is installed from
+`quctuan/Mew-Design@dedf13c230d233da0bfb72a521ca394e31a63115`.
+Use the skill versions bundled under `skills/mew-design/` for this repo. These defaults
+supplement the repository instructions below.
+
+- **Every UI task:** Read [UI craft standards](skills/mew-design/rules/ui-craft-standards.md)
+  and automatically apply `baseline-ui`, `better-ui`, and `better-motion`.
+  Read the local skill files and applicable recipes. Reuse project primitives
+  and tokens, check hierarchy and interaction states, respect reduced motion,
+  and verify the rendered UI against the agreed direction.
+- **Every design task:** Read [design tracks](skills/mew-design/rules/design-tracks.md),
+  [explore vs. final](skills/mew-design/rules/explore-vs-final.md), and
+  [designer in the loop](skills/mew-design/rules/designer-in-the-loop.md).
+- **Interactive UI:** Load `fixing-accessibility` for menus, forms, dialogs,
+  and controls. Verify keyboard access, focus, and relevant states.
+- **Figma:** Read [Figma workflow](skills/mew-design/rules/figma-workflow.md) before
+  using Figma. Pin the target file and use the applicable Figma skills.
+- **Specs and UI copy:** Follow [writing style](skills/mew-design/rules/writing-style.md).
+- Use the [project preset](skills/mew-design/agent-ui-guidelines.md) for workflows, roles, and triggers.
+  Run user-invoked QA skills when requested. A skill trigger alone does
+  not authorize external writes or delegation.
+
+---
+
 # Directory guide
 
 This file is the single source of truth for agents entering this repository. Read this file first; after entering `apps/`, `packages/`, `tools/`, or `e2e/`, read that layer's `AGENTS.md` for module-level details. Do not copy module details back into the root file; root stays focused on cross-repository boundaries, workflow, and commands.

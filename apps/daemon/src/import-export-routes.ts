@@ -159,6 +159,7 @@ export function registerImportRoutes(app: Express, ctx: RegisterImportRoutesDeps
             pendingPrompt: `Imported from Claude Design ZIP: ${originalName}. Continue editing ${imported.entryFile}.`,
             metadata: {
               kind: 'prototype',
+              mewDesignEnabled: true,
               importedFrom: 'claude-design',
               entryFile: imported.entryFile,
               sourceFileName: originalName,
@@ -525,6 +526,7 @@ export function registerImportRoutes(app: Express, ctx: RegisterImportRoutesDeps
           pendingPrompt: null,
           metadata: {
             kind: 'prototype',
+            mewDesignEnabled: true,
             baseDir: normalizedPath,
             importedFrom: 'folder',
             entryFile,

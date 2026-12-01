@@ -193,6 +193,8 @@ export interface DesignSystemReviewEntry {
 }
 
 export interface ProjectMetadata {
+  /** Enables the bundled Mew-Design UI instructions for Agent runs. */
+  mewDesignEnabled?: boolean;
   /** Reserved admitted facts; installed only with the matching local content receipt. */
   _commentFiles?: import('./comments.js').CommentFileState;
   kind: ProjectKind;
@@ -481,6 +483,7 @@ export interface CreateProjectRequest {
 }
 
 export interface UpdateProjectRequest {
+  mewDesignEnabled?: boolean;
   name?: string;
   skillId?: string | null;
   designSystemId?: string | null;

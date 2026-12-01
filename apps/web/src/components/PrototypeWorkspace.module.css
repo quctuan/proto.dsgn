@@ -86,3 +86,29 @@
 :global(body):has(.workspace[data-dev-mode=true]) :global(.chat-composer-fixed-layer) { display:none; pointer-events:none; }
 /* Workspace owns the tools; artifact-level chrome must not duplicate them. */
 .workspace :global(.proto-workspace__render .viewer-toolbar) { display:none; }
+
+.projectSettingsButton {
+  display: inline-grid;
+  min-width: 34px;
+  min-height: 34px;
+  place-items: center;
+  border-radius: 8px;
+  border: 1px solid var(--border, #ddd);
+  background: var(--bg-subtle, #f4f4f4);
+  color: inherit;
+}
+.projectSettings {
+  max-width: min(380px, calc(100vw - 32px));
+  padding: 20px;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 12px;
+  background: var(--bg-panel, #fff);
+  color: var(--text-strong, #222);
+}
+.projectSettings::backdrop { background: #0006; }
+.projectSettings h2 { margin: 0 0 16px; font-size: 16px; }
+.projectSettings label { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.projectSettings p { margin: 8px 0 12px; text-wrap: pretty; }
+.projectSettings form { display: flex; justify-content: flex-end; }
+.projectSettings form button { border-radius: 6px; padding: 6px 12px; }
+.projectSettings :focus-visible, .projectSettingsButton:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

@@ -4496,7 +4496,7 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
             skillId: normalizedSkillId,
             designSystemId: normalizedDesignSystemId,
             pendingPrompt: pendingPrompt || null,
-            metadata: { ...projectMetadata, kind: 'prototype' },
+            metadata: { ...projectMetadata, kind: 'prototype', mewDesignEnabled: true },
             customInstructions:
               typeof customInstructions === 'string'
                 ? customInstructions
@@ -4895,7 +4895,7 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
           skillId: sourceProject.skillId ?? null,
           designSystemId: sourceProject.designSystemId ?? null,
           pendingPrompt: null,
-          metadata,
+          metadata: { ...metadata, kind: 'prototype', mewDesignEnabled: true },
           customInstructions: sourceProject.customInstructions ?? null,
           createdAt: now,
           updatedAt: now,
@@ -5055,7 +5055,7 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
           skillId: null,
           designSystemId: designSystem.id,
           pendingPrompt,
-          metadata,
+          metadata: { ...metadata, kind: 'prototype', mewDesignEnabled: true },
           customInstructions: null,
           createdAt: now,
           updatedAt: now,
@@ -5232,6 +5232,9 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
   app.patch('/api/projects/:id', async (req, res) => {
     try {
       const patch = req.body || {};
+      if ('mewDesignEnabled' in patch && (typeof patch.mewDesignEnabled !== 'boolean' || 'metadata' in patch)) {
+        return sendApiError(res, 400, 'BAD_REQUEST', 'mewDesignEnabled must be a standalone boolean metadata change');
+      }
       if ('lastUserQueryAt' in patch) {
         return sendApiError(res, 400, 'BAD_REQUEST', 'recency is owned by accepted submissions');
       }
@@ -5342,6 +5345,12 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
         const existing = getProject(db, req.params.id);
         const existingMeta = existing?.metadata;
         if ('_commentFiles' in patch.metadata) return sendApiError(res, 400, 'BAD_REQUEST', '_commentFiles is daemon-owned');
+        if ('mewDesignEnabled' in patch.metadata && typeof patch.metadata.mewDesignEnabled !== 'boolean') {
+          return sendApiError(res, 400, 'BAD_REQUEST', 'mewDesignEnabled must be a boolean');
+        }
+        if (patch.metadata.mewDesignEnabled === undefined && existingMeta?.mewDesignEnabled !== undefined) {
+          patch.metadata.mewDesignEnabled = existingMeta.mewDesignEnabled;
+        }
         if (existingMeta?._commentFiles) patch.metadata._commentFiles = existingMeta._commentFiles;
         if (
           'localCatalogScopes' in patch.metadata
@@ -5603,6 +5612,16 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
             );
           }
         }
+      }
+      if (typeof patch.mewDesignEnabled === 'boolean') {
+        const latest = getProject(db, req.params.id);
+        if (!latest) return sendApiError(res, 404, 'PROJECT_NOT_FOUND', 'not found');
+        patch.metadata = {
+          kind: 'prototype',
+          ...latest.metadata,
+          mewDesignEnabled: patch.mewDesignEnabled,
+        };
+        delete patch.mewDesignEnabled;
       }
       const project = updateProject(db, req.params.id, patch);
       if (!project)

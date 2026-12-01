@@ -12,6 +12,8 @@ import styles from './PrototypeWorkspace.module.css';
 interface Props {
   projectId: string;
   projectName?: string;
+  mewDesignEnabled?: boolean;
+  onMewDesignChange?: (enabled: boolean) => Promise<boolean>;
   presence?: ReactNode;
   files: ProjectFile[];
   revision: number;
@@ -25,7 +27,10 @@ interface Props {
 }
 
 /** Design remains a non-interactive board; prototype revisions are separate files. */
-export function PrototypeWorkspace({ projectId, projectName, files, revision, busy, readOnly, onCreatePrototype, onRefresh, viewerProps, presence, conversationCollapsed = false, onConversationCollapsedChange }: Props) {
+export function PrototypeWorkspace({ projectId, projectName, mewDesignEnabled = false, onMewDesignChange, files, revision, busy, readOnly, onCreatePrototype, onRefresh, viewerProps, presence, conversationCollapsed = false, onConversationCollapsedChange }: Props) {
+  const projectSettingsRef = useRef<HTMLDialogElement>(null);
+  const [savingPreset, setSavingPreset] = useState(false);
+  const [presetError, setPresetError] = useState('');
   const [tab, setTab] = useState<'canvas' | 'preview'>('canvas');
   const [panel, setPanel] = useState<'pages' | 'comments'>('pages');
   const [tool, setTool] = useState<'select' | 'pan' | 'edit' | 'comment'>('select');
@@ -147,6 +152,7 @@ export function PrototypeWorkspace({ projectId, projectName, files, revision, bu
   }
   return <section ref={rootRef} className={`proto-workspace ${styles.workspace}`} aria-label="Project workspace" data-sidebar-collapsed={sidebarCollapsed} data-conversation-collapsed={conversationCollapsed} data-dev-mode={dev} onKeyDown={event => { if ((event.target as Element).closest('input, textarea, select, [contenteditable="true"]')) return; if (event.key === 'Escape') { setMenu(null); setZoomMenu(false); setSelected(null); setInspected(null); } if (event.metaKey || event.ctrlKey) { if (['+', '=', '-', '0', '1', '2'].includes(event.key)) { event.preventDefault(); if (event.key === '0') zoomAt(1); else if (event.key === '1') fit(); else if (event.key === '2') fit(true); else zoomAt(zoom * (event.key === '-' ? 1 / 1.2 : 1.2)); } } }}>
       {sidebarCollapsed && <div className={styles.compactProject} data-board-menu>
+      {onMewDesignChange && <button type="button" className={styles.projectSettingsButton} aria-label="Project settings" title="Project settings" onClick={() => { setPresetError(''); projectSettingsRef.current?.showModal(); }}><Icon name="settings" size={16} /></button>}
         <button className={styles.projectMenuTrigger} aria-label="Workspace menu" aria-haspopup="menu" aria-expanded={workspaceMenu} onClick={() => setWorkspaceMenu(!workspaceMenu)}><Icon name="folder" size={16} /><strong>{projectName || 'Untitled project'}</strong><Icon name="chevron-down" size={12} /></button>
         <button type="button" aria-label="Expand sidebar" title="Expand sidebar" aria-controls={`flows-${projectId}`} aria-expanded={false} onClick={() => setSidebarCollapsed(false)}><Icon name="panel-left" size={16} /></button>
         {workspaceMenu && <div className={styles.workspaceMenu} role="menu" aria-label="Workspace views"><button role="menuitemradio" aria-checked={tab === 'canvas'} onClick={() => { setTab('canvas'); setSelected(null); setViewMode('preview'); setWorkspaceMenu(false); }}>Screens</button><button role="menuitemradio" aria-checked={tab === 'preview'} onClick={() => { setTab('preview'); setSelected(null); setViewMode('preview'); setWorkspaceMenu(false); }}>Prototype</button></div>}
@@ -162,9 +168,29 @@ export function PrototypeWorkspace({ projectId, projectName, files, revision, bu
       <div className={styles.projectTitle}><strong>{projectName || 'Untitled project'}</strong></div>
       <div className={styles.topActions}>
       {presence}
+      {onMewDesignChange && <button type="button" className={styles.projectSettingsButton} aria-label="Project settings" title="Project settings" onClick={() => { setPresetError(''); projectSettingsRef.current?.showModal(); }}><Icon name="settings" size={16} /></button>}
       <div id={APP_CHROME_FILE_ACTIONS_ID} className="proto-workspace__publish" data-app-chrome-file-actions="true" />
       {tab === 'canvas' && <button className={`proto-workspace__create ${styles.create}`} disabled={busy || creating || readOnly || !pages.length} onClick={() => void createPrototype()}>{busy || creating ? 'Creating…' : 'Create prototype'}</button>}</div>
     </header>
+      <dialog ref={projectSettingsRef} className={styles.projectSettings} aria-labelledby="proto-project-settings-title">
+        <h2 id="proto-project-settings-title">Project settings</h2>
+        <label><input type="checkbox" checked={mewDesignEnabled} disabled={savingPreset || readOnly || !onMewDesignChange} onChange={async event => {
+          if (!onMewDesignChange) return;
+          setSavingPreset(true);
+          setPresetError('');
+          try {
+            if (!await onMewDesignChange(event.target.checked)) setPresetError('Could not save the preset. Try again.');
+          } catch {
+            setPresetError('Could not save the preset. Try again.');
+          } finally {
+            setSavingPreset(false);
+          }
+        }} /> Mew-Design</label>
+        <p>Apply Mew-Design guidelines when the Agent builds or edits UI.</p>
+        {savingPreset && <p role="status">Saving…</p>}
+        {presetError && <p role="alert">{presetError}</p>}
+        <form method="dialog"><button type="submit">Done</button></form>
+      </dialog>
     {!dev && conversationCollapsed && <div className={styles.agentRestore}><strong>Agent</strong><button type="button" aria-label="Expand conversation pane" title="Expand conversation pane" onClick={() => onConversationCollapsedChange?.(false)}><Icon name="panel-left" size={18} /></button></div>}
     {dev && (propertiesCollapsed ? <div className={styles.agentRestore}><strong>Properties</strong><button aria-label="Expand properties" onClick={() => setPropertiesCollapsed(false)}><Icon name="panel-left" size={18} /></button></div> : <PropertiesPanel target={inspected} fileName={current?.name} frame={current ? frameGeometry(current.boardId, visible.indexOf(current)) : null} onCollapse={() => setPropertiesCollapsed(true)} onPage={() => setInspected(null)} />)}
     {error && <div role="alert" className="proto-workspace__error">{error}</div>}

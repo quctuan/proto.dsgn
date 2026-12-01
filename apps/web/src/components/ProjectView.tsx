@@ -15121,6 +15121,13 @@ export function ProjectView({
           projectName={currentProject.name}
           files={projectFiles}
           revision={committedFilesRefreshKey}
+          mewDesignEnabled={currentProject.metadata?.mewDesignEnabled}
+          onMewDesignChange={async (mewDesignEnabled) => {
+            const updated = await patchProject(project.id, { mewDesignEnabled }, projectRunWorkspaceContext);
+            if (!updated) return false;
+            onProjectChange(updated);
+            return true;
+          }}
           presence={projectCollab.enabled ? <PresenceBar members={projectCollab.present} selfMember={projectCollab.member} resolveMember={resolvePresenceMember} {...(projectCollab.member ? { selfMemberId: projectCollab.member.memberId } : {})} /> : null}
           busy={currentConversationStreaming || currentConversationHasActiveRun}
           readOnly={projectMutationReadOnly}
