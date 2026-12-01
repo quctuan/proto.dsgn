@@ -7,6 +7,8 @@ disabled, loading, empty and error states wherever applicable. Validate narrow a
 layouts and the keyboard path. Use native semantics, accessible labels, visible focus
 and clear errors next to the action.
 
+- Check the BeUI catalog (https://beui.dev/components/motion) before building a UI
+  component. Reuse a matching component or adapt its source to the project.
 - baseline-ui: Use steady spacing and type hierarchy, tabular numerals for data,
   viewport sizing compatible with dynamic browser chrome, predictable layer tokens
   and one useful next action in empty states. Avoid decorative clutter.

@@ -15,6 +15,7 @@ export type CanvasNote = {
 
 type NoteProps = {
   note: CanvasNote;
+  elementRef?: (node: HTMLDivElement | null) => void;
   zoom: number;
   selected: boolean;
   enabled: boolean;
@@ -25,7 +26,7 @@ type NoteProps = {
   onChange: (patch: Partial<CanvasNote>) => void;
 };
 
-export function CanvasText({ note, zoom, selected, enabled, editing, onSelect, onEdit, onEditEnd, onChange }: NoteProps) {
+export function CanvasText({ note, elementRef, zoom, selected, enabled, editing, onSelect, onEdit, onEditEnd, onChange }: NoteProps) {
   const origin = useRef<{ x: number; y: number } | null>(null);
   const editEnded = useRef(false);
   const restoreFocus = useRef(false);
@@ -59,7 +60,7 @@ export function CanvasText({ note, zoom, selected, enabled, editing, onSelect, o
   }
 
   return (
-    <div className={styles.note} style={style} data-selected={selected} data-enabled={enabled} data-editing={editing}>
+    <div ref={elementRef} className={styles.note} style={style} data-selected={selected} data-enabled={enabled} data-editing={editing}>
       {editing ? (
         <textarea
           autoFocus
@@ -127,6 +128,7 @@ export function CanvasText({ note, zoom, selected, enabled, editing, onSelect, o
 
 export function TextControls({ note, onChange, onEdit }: {
   note: CanvasNote;
+  elementRef?: (node: HTMLDivElement | null) => void;
   onChange: (patch: Partial<CanvasNote>) => void;
   onEdit: () => void;
 }) {

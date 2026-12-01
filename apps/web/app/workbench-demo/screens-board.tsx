@@ -1,10 +1,13 @@
 'use client';
 
-import { Check, ChevronDown, CircleCheck, Copy, ExternalLink, Folder, Hand, Layers, MessageCircle, Minus, Monitor, MousePointer2, Plus, Redo2, RotateCw, ScanLine, Smartphone, Square, Tablet, Type, Undo2, X } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
+import { ArrowUp, Check, ChevronDown, CircleCheck, Copy, ExternalLink, Folder, Hand, Layers, MessageCircle, Minus, Monitor, MousePointer2, Plus, Redo2, RotateCw, ScanLine, Smartphone, Square, Tablet, Trash2, Type, Undo2, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
 import { renderScreen, screenNames, type Files, type Screen } from './fixture';
 import { Button } from './arc/button';
+import { CanvasLayerTree, type Layer } from './canvas-layer-tree';
+import { CanvasName } from './canvas-name';
 import { CanvasText, TextControls, type CanvasNote } from './canvas-text';
+import { CommentAvatar, ThreadPopup, type CommentActions, type CommentThread } from './comment-thread';
 import { FigmaMark } from './figma-mark';
 import { prepareFigmaFrame } from './figma-export';
 import { SharedLayoutBg } from './shared-layout-bg';
@@ -25,15 +28,40 @@ const presets = [
 type Tool = 'select' | 'pan' | 'text' | 'section' | 'comment';
 type Point = { x: number; y: number };
 type Box = Point & { width: number; height: number };
-type Pin = Point & { id: number; screen: Screen; body: string; viewport?: Point };
-type Draft = { kind: 'text'; point: Point } | { kind: 'section'; box: Box } | { kind: 'comment'; screen: Screen; point: Point; viewport: Point };
-type Board = { presets: Record<Screen, number>; notes: CanvasNote[]; sections: (Box & { name: string })[] };
+type Draft = { kind: 'text'; point: Point } | { kind: 'section'; box: Box } | { kind: 'comment'; screen: Screen; point: Point; viewport?: Point };
+type Corner = 'nw' | 'ne' | 'sw' | 'se';
+type SectionId = number | 'group';
+type Resize = { id: SectionId; corner: Corner; start: Point; box: Box; pointer: number };
+type Section = Box & { id: number; name: string };
+type PinAnchor = { screen: Screen; viewport: Point } | { point: Point };
+type MoveTarget = { kind: 'frame'; key: Screen } | { kind: 'section'; id: number } | { kind: 'group' } | { kind: 'pin'; id: number };
+type Move = { target: MoveTarget; start: Point; frames: Screen[]; delta: Point; tip?: Point; pointer: number; zoom: number; moved: boolean };
+type Board = {
+  presets: Record<Screen, number>;
+  names: Record<Screen, string>;
+  frameOffsets: Record<Screen, Point>;
+  groupName: string;
+  groupOffset: Point;
+  groupSize?: { width: number; height: number };
+  groupDeleted?: boolean;
+  notes: CanvasNote[];
+  sections: Section[];
+  pinAnchors: Partial<Record<number, PinAnchor>>;
+};
+const boardStorageKey = 'proto.dsgn:atlas:board-layout:v1';
+const origin: Point = { x: 0, y: 0 };
+const plus = (a: Point, b: Point): Point => ({ x: a.x + b.x, y: a.y + b.y });
+const contains = (outer: DOMRect, inner: DOMRect) =>
+  inner.left >= outer.left - 1 && inner.right <= outer.right + 1 && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
 const sectionBox = (start: Point, end: Point): Box => ({
   x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
   width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y),
 });
 const shortcuts: Record<string, string> = { Select: 'V', Pan: 'H / Space', Text: 'T', Section: 'S', Comment: 'C' };
-const initialBoard: Board = { presets: { home: 0, guide: 0 }, notes: [], sections: [] };
+const initialBoard: Board = {
+  presets: { home: 0, guide: 0 }, names: { ...screenNames }, frameOffsets: { home: origin, guide: origin },
+  groupName: 'Field guide', groupOffset: origin, notes: [], sections: [], pinAnchors: {},
+};
 const size = (board: Board, key: Screen) => presets[board.presets[key]] ?? presets[0];
 const clamp = (value: number) => Math.min(2, Math.max(.04, value));
 
@@ -43,8 +71,12 @@ type Props = {
   screen: Screen;
   onSelect: (screen: Screen) => void;
   onPreview: (screen: Screen) => void;
-  onComment: (screen: Screen, point: Point, viewport: Point, text: string) => void;
-  pins: Pin[];
+  onComment: (screen: Screen, point: Point, viewport: Point | undefined, text: string) => void;
+  pins: CommentThread[];
+  commentRequest: { tool: 'select' | 'comment' } | null;
+  commentActions: CommentActions;
+  onCommentTool: () => void;
+  onClosePin: () => void;
   activePin: number | null;
   onOpenPin: (id: number) => void;
 };
@@ -53,14 +85,31 @@ function ToolButton({ label, children, pressed, disabled, onClick }: { label: st
   return <Button type="button" size="sm" variant="ghost" className={styles.tool} aria-label={label} title={shortcuts[label] ? `${label} (${shortcuts[label]})` : label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>{children}</Button>;
 }
 
-export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onComment, pins, activePin, onOpenPin }: Props) {
+export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onComment, pins, activePin, onOpenPin, commentRequest, commentActions, onCommentTool, onClosePin }: Props) {
   const [history, setHistory] = useState({ past: [] as Board[], board: initialBoard, future: [] as Board[] });
   const { board } = history;
+  const frameDocuments = useMemo(() => ({
+    home: renderScreen(files, 'home'),
+    guide: renderScreen(files, 'guide'),
+  }), [files]);
+  const [boardLoaded, setBoardLoaded] = useState(false);
+  const [fitPending, setFitPending] = useState(false);
   const [tool, setTool] = useState<Tool>('select');
   const [selected, setSelected] = useState<Screen | null>(screen);
   const [activeNote, setActiveNote] = useState<number | null>(null);
   const [editingNote, setEditingNote] = useState<number | null>(null);
   const nextNoteId = useRef(1);
+  const resizeGesture = useRef<Resize | null>(null);
+  const [resizing, setResizing] = useState<{ id: SectionId; box: Box } | null>(null);
+  const noteNodes = useRef(new Map<number, HTMLDivElement>());
+  const [layerParents, setLayerParents] = useState<Record<string, string>>({});
+  const nextSectionId = useRef(1);
+  const [selectedSection, setSelectedSection] = useState<number | 'group' | null>(null);
+  const [resizeOverlay, setResizeOverlay] = useState<Box | null>(null);
+  const moveRef = useRef<Move | null>(null);
+  const [moving, setMoving] = useState<Move | null>(null);
+  const frameNodes = useRef(new Map<Screen, HTMLElement>());
+  const sectionNodes = useRef(new Map<number | 'group', HTMLDivElement>());
   const [layers, setLayers] = useState(false);
   const [deviceMenu, setDeviceMenu] = useState(false);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -81,6 +130,10 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
   const copying = useRef(false);
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLDivElement>(null);
+  const pinRefs = useRef(new Map<number, HTMLButtonElement>());
+  const popupRef = useRef<HTMLElement>(null);
+  const seenCommentRequest = useRef(commentRequest);
+  const [popupPosition, setPopupPosition] = useState<Point>({ x: 8, y: 8 });
   const group = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const frameRefs = useRef<Partial<Record<Screen, HTMLIFrameElement | null>>>({});
@@ -93,6 +146,108 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
   const maxHeight = Math.max(...screens.map(key => size(board, key).h));
   const fit = clamp(Math.min((bounds.w - 110) / rowWidth, (bounds.h - 181) / maxHeight, .62));
   const zoom = manualZoom ?? fit;
+  const activeThread = effectiveTool === 'pan' || moving ? undefined : pins.find(pin => pin.id === activePin);
+
+  useEffect(() => {
+    try {
+      const json = localStorage.getItem(boardStorageKey);
+      if (json) {
+        const saved: Board = JSON.parse(json);
+        if (saved.frameOffsets && saved.names && saved.pinAnchors && Array.isArray(saved.sections) && Array.isArray(saved.notes)) {
+          nextSectionId.current = Math.max(0, ...saved.sections.map(section => section.id)) + 1;
+          nextNoteId.current = Math.max(0, ...saved.notes.map(note => note.id)) + 1;
+          setHistory({ past: [], board: saved, future: [] });
+        }
+      }
+    } catch {
+      // The canvas remains usable without browser storage.
+    }
+    setBoardLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!boardLoaded) return;
+    try {
+      localStorage.setItem(boardStorageKey, JSON.stringify(board));
+    } catch {
+      // Layout changes remain available in the current session.
+    }
+  }, [board, boardLoaded]);
+
+  useLayoutEffect(() => {
+    if (!fitPending) return;
+    const surface = canvas.current?.getBoundingClientRect();
+    const content = layoutBounds();
+    if (surface && content) {
+      setPan(previous => ({
+        x: previous.x + (surface.left + surface.width / 2) - (content.left + content.right) / 2,
+        y: previous.y + (surface.top + (surface.height - 70) / 2) - (content.top + content.bottom) / 2,
+      }));
+    }
+    setFitPending(false);
+  }, [fitPending]);
+
+  useLayoutEffect(() => {
+    const popup = popupRef.current;
+    const surface = root.current;
+    const anchor = activeThread && pinRefs.current.get(activeThread.id);
+    if (!popup || !surface || !anchor) return;
+    function place() {
+      if (!popup || !surface || !anchor) return;
+      const pin = anchor.getBoundingClientRect();
+      const area = surface.getBoundingClientRect();
+      const width = popup.offsetWidth;
+      const right = pin.right - area.left + 8;
+      const left = right + width < area.width - 8 ? right : pin.left - area.left - width - 8;
+      setPopupPosition({
+        x: Math.max(8, Math.min(left, area.width - width - 8)),
+        y: Math.max(8, Math.min(pin.top - area.top, area.height - popup.offsetHeight - 8)),
+      });
+    }
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(popup);
+    return () => observer.disconnect();
+  }, [activeThread, zoom, pan, bounds, board]);
+
+  useLayoutEffect(() => {
+    const section = selectedSection === null ? null : sectionNodes.current.get(selectedSection);
+    const surface = group.current;
+    if (!section || !surface || effectiveTool !== 'select') {
+      setResizeOverlay(null);
+      return;
+    }
+    const rect = section.getBoundingClientRect();
+    const world = surface.getBoundingClientRect();
+    setResizeOverlay({ x: rect.left - world.left, y: rect.top - world.top, width: rect.width, height: rect.height });
+  }, [selectedSection, effectiveTool, board, zoom, bounds, resizing, moving]);
+
+  useLayoutEffect(() => {
+    if (!layers) return;
+    const sections = [...sectionNodes.current].map(([id, node]) => ({ id, rect: node.getBoundingClientRect() }))
+      .sort((a, b) => a.rect.width * a.rect.height - b.rect.width * b.rect.height);
+    const parents: Record<string, string> = {};
+    function assign(id: string, rect: DOMRect) {
+      const parent = sections.find(section => contains(section.rect, rect));
+      if (parent) parents[id] = `section-${parent.id}`;
+    }
+    for (const section of sections) {
+      const area = section.rect.width * section.rect.height;
+      const parent = sections.find(candidate => candidate.rect.width * candidate.rect.height > area && contains(candidate.rect, section.rect));
+      if (parent) parents[`section-${section.id}`] = `section-${parent.id}`;
+    }
+    for (const [key, node] of frameNodes.current) {
+      const rect = node.querySelector('iframe')?.getBoundingClientRect();
+      if (rect) assign(`frame-${key}`, rect);
+    }
+    for (const [id, node] of noteNodes.current) assign(`note-${id}`, node.getBoundingClientRect());
+    for (const [id, node] of pinRefs.current) {
+      const frame = node.closest<HTMLElement>('[data-screen]')?.dataset.screen;
+      if (frame) parents[`pin-${id}`] = `frame-${frame}`;
+      else assign(`pin-${id}`, node.getBoundingClientRect());
+    }
+    setLayerParents(parents);
+  }, [board, layers, pins, zoom]);
 
   useEffect(() => {
     const node = canvas.current;
@@ -111,6 +266,7 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
     if (!node) return;
     function onWheel(event: WheelEvent) {
       event.preventDefault();
+      if (resizeGesture.current) return;
       if (event.ctrlKey || event.metaKey) {
         setManualZoom(previous => clamp((previous ?? fit) * Math.exp(-event.deltaY * .006)));
       } else {
@@ -170,10 +326,28 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
       rect.left + viewport.x * rect.width, rect.top + viewport.y * rect.height);
   }
 
-  function fitBoard() {
-    setManualZoom(null);
-    setPan({ x: 0, y: 0 });
+  function layoutBounds() {
+    const rects = [...sectionNodes.current.values(), ...frameNodes.current.values(), ...pinRefs.current.values()]
+      .map(node => node.getBoundingClientRect()).filter(rect => rect.width && rect.height);
+    if (!rects.length) return null;
+    return {
+      left: Math.min(...rects.map(rect => rect.left)),
+      top: Math.min(...rects.map(rect => rect.top)),
+      right: Math.max(...rects.map(rect => rect.right)),
+      bottom: Math.max(...rects.map(rect => rect.bottom)),
+    };
+  }
 
+  function fitBoard() {
+    const rect = layoutBounds();
+    if (!rect) return;
+    const next = clamp(Math.min(
+      zoom * (bounds.w - 65) / (rect.right - rect.left),
+      zoom * (bounds.h - 138) / (rect.bottom - rect.top),
+      .62,
+    ));
+    setManualZoom(next);
+    setFitPending(true);
   }
 
   function update(edit: (current: Board) => Board) {
@@ -196,16 +370,28 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
 
   function chooseTool(next: Tool) {
     setTool(next);
+    setSelectedSection(null);
     setActiveNote(null);
     setEditingNote(null);
     setText('');
     setDraft(null);
     setSketch(null);
     setDeviceMenu(false);
+    onClosePin();
+    if (next === 'comment') onCommentTool();
   }
+
+  useEffect(() => {
+    if (commentRequest === seenCommentRequest.current) return;
+    seenCommentRequest.current = commentRequest;
+    if (!commentRequest) return;
+    chooseTool(commentRequest.tool);
+    focusCanvas();
+  }, [commentRequest]);
 
   function selectFrame(key: Screen) {
     setSelected(key);
+    setSelectedSection(null);
     setActiveNote(null);
     setEditingNote(null);
     onSelect(key);
@@ -229,7 +415,7 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
     setCopied(false);
     setExportStatus('preparing');
     const request = frame
-      ? prepareFigmaFrame(frame, { revision, name: screenNames[key], width: w, height: h })
+      ? prepareFigmaFrame(frame, { revision, name: board.names[key], width: w, height: h })
       : Promise.reject(new Error('Screen is still loading.'));
     exportRequest.current = request;
     void request.then(() => {
@@ -273,21 +459,266 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
 
   const selectedNote = board.notes.find(note => note.id === activeNote);
   const selectionSize = selected ? size(board, selected) : null;
+  const sectionSketch = sketch ?? (draft?.kind === 'section' ? draft.box : null);
   const labels = { text: 'Note text', section: 'Section name', comment: 'Comment' };
   function handleCanvasClick(event: React.MouseEvent<HTMLDivElement>) {
     if (suppressClick.current || effectiveTool === 'pan' || event.target instanceof Element && event.target.closest('button, form, textarea')) return;
     focusCanvas();
+    onClosePin();
     if (effectiveTool === 'text') {
       beginDraft({ kind: 'text', point: worldPoint(event) }, event.clientX, event.clientY);
+    } else if (effectiveTool === 'comment') {
+      beginDraft({ kind: 'comment', screen, point: worldPoint(event) }, event.clientX, event.clientY);
     } else if (effectiveTool === 'select') {
       setSelected(null);
+      setSelectedSection(null);
       setActiveNote(null);
       setEditingNote(null);
       setDeviceMenu(false);
     }
   }
 
+  function selectSection(id: number | 'group') {
+    if (effectiveTool !== 'select' || suppressClick.current) return;
+    setSelected(null);
+    setActiveNote(null);
+    setEditingNote(null);
+    setDeviceMenu(false);
+    setSelectedSection(id);
+    onClosePin();
+  }
+
+  function resizedBox(gesture: Resize, point: Point): Box {
+    const { box, corner, start } = gesture;
+    const dx = point.x - start.x;
+    const dy = point.y - start.y;
+    const left = corner.endsWith('w') ? Math.min(box.x + dx, box.x + box.width - 48) : box.x;
+    const right = corner.endsWith('e') ? Math.max(box.x + box.width + dx, box.x + 48) : box.x + box.width;
+    const top = corner.startsWith('n') ? Math.min(box.y + dy, box.y + box.height - 48) : box.y;
+    const bottom = corner.startsWith('s') ? Math.max(box.y + box.height + dy, box.y + 48) : box.y + box.height;
+    return { x: left, y: top, width: right - left, height: bottom - top };
+  }
+
+  function saveSectionSize(id: SectionId, box: Box) {
+    update(current => id === 'group'
+      ? { ...current, groupOffset: { x: box.x, y: box.y }, groupSize: { width: box.width, height: box.height } }
+      : { ...current, sections: current.sections.map(section => section.id === id ? { ...section, ...box } : section) });
+  }
+
+  function sectionGeometry(id: SectionId): Box | undefined {
+    if (id !== 'group') return board.sections.find(section => section.id === id);
+    const node = sectionNodes.current.get('group');
+    if (node) return { ...board.groupOffset, width: node.offsetWidth / zoom, height: node.offsetHeight / zoom };
+  }
+
+  const selectedLayer = activePin !== null ? `pin-${activePin}`
+    : selectedSection !== null ? `section-${selectedSection}`
+    : activeNote !== null ? `note-${activeNote}` : selected ? `frame-${selected}` : null;
+
+  function layerItems(): Layer[] {
+    const sections = board.sections.map(section => ({ id: section.id as SectionId, name: section.name }));
+    if (!board.groupDeleted) sections.unshift({ id: 'group', name: board.groupName });
+    const items: Layer[] = [
+      ...sections.map(({ id, name }): Layer => ({
+        id: `section-${id}`, kind: 'section', name,
+        select: () => { chooseTool('select'); suppressClick.current = false; selectSection(id); },
+      })),
+      ...screens.map((key): Layer => ({
+        id: `frame-${key}`, kind: 'frame', name: board.names[key],
+        select: () => { chooseTool('select'); selectFrame(key); },
+      })),
+      ...board.notes.map((note): Layer => ({
+        id: `note-${note.id}`, kind: 'note', name: note.text,
+        select: () => { chooseTool('select'); setSelected(null); setActiveNote(note.id); },
+      })),
+      ...pins.map((pin): Layer => ({
+        id: `pin-${pin.id}`, kind: 'comment', name: pin.body,
+        select: () => { chooseTool('select'); setSelected(null); onOpenPin(pin.id); },
+      })),
+    ];
+    const byId = new Map(items.map(item => [item.id, item]));
+    return items.filter(item => {
+      const parent = byId.get(layerParents[item.id] ?? '');
+      if (!parent) return true;
+      (parent.children ??= []).push(item);
+      return false;
+    });
+  }
+
+  function resizeHandles(id: SectionId) {
+    if (selectedSection !== id || effectiveTool !== 'select') return null;
+    return (['nw', 'ne', 'sw', 'se'] as const).map(corner => (
+      <button type="button" key={corner} data-canvas-control className={styles.resizeHandle} data-corner={corner}
+        aria-label={`Resize section ${corner.toUpperCase()}`}
+        onClick={event => event.stopPropagation()}
+        onPointerDown={event => {
+          if (!event.isPrimary || event.button !== 0 || !canvas.current) return;
+          const box = sectionGeometry(id);
+          if (!box) return;
+          event.stopPropagation();
+          event.preventDefault();
+          resizeGesture.current = { id, corner, start: worldPoint(event), box, pointer: event.pointerId };
+          canvas.current.setPointerCapture(event.pointerId);
+          suppressClick.current = true;
+        }}
+        onKeyDown={event => {
+          const offsets: Record<string, Point> = {
+            ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 },
+            ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
+          };
+          const offset = offsets[event.key];
+          const box = sectionGeometry(id);
+          if (!offset || !box) return;
+          event.preventDefault();
+          const step = event.shiftKey ? 10 : 1;
+          saveSectionSize(id, resizedBox({ id, corner, start: origin, box, pointer: 0 }, { x: offset.x * step, y: offset.y * step }));
+        }} />
+    ));
+  }
+
+  function deleteSection() {
+    if (selectedSection === null) return;
+    const id = selectedSection;
+    update(current => id === 'group'
+      ? { ...current, groupDeleted: true }
+      : { ...current, sections: current.sections.filter(section => section.id !== id) });
+    setSelectedSection(null);
+    focusCanvas();
+  }
+
+  function moveContents(target: MoveTarget) {
+    const frames = target.kind === 'frame' ? [target.key] : [];
+    if (target.kind === 'section' || target.kind === 'group') {
+      const box = sectionNodes.current.get(target.kind === 'group' ? 'group' : target.id)?.getBoundingClientRect();
+      if (box) for (const [key, node] of frameNodes.current) {
+        const artboard = node.querySelector('iframe')?.getBoundingClientRect();
+        if (artboard && contains(box, artboard)) frames.push(key);
+      }
+    }
+    let tip: Point | undefined;
+    if (target.kind === 'pin') {
+      const rect = pinRefs.current.get(target.id)?.getBoundingClientRect();
+      if (rect) tip = { x: rect.left + 2, y: rect.bottom - 2 };
+    }
+    return { frames, tip };
+  }
+
+  function beginMove(event: ReactPointerEvent<HTMLElement>, target: MoveTarget) {
+    if (effectiveTool !== 'select' || !event.isPrimary || event.button !== 0 ||
+        (event.target as Element).closest('input, textarea, [data-canvas-control]:not([data-movable-pin])')) return;
+    moveRef.current = { target, ...moveContents(target), start: { x: event.clientX, y: event.clientY },
+      delta: origin, pointer: event.pointerId, zoom, moved: false };
+  }
+
+  function trackMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const move = moveRef.current;
+    if (!move || move.pointer !== event.pointerId) return false;
+    const x = event.clientX - move.start.x;
+    const y = event.clientY - move.start.y;
+    if (!move.moved && Math.hypot(x, y) < 4) return true;
+    if (!move.moved) {
+      event.currentTarget.setPointerCapture(event.pointerId);
+      if (move.target.kind === 'frame') selectFrame(move.target.key);
+      if (move.target.kind === 'group' || move.target.kind === 'section') {
+        selectSection(move.target.kind === 'group' ? 'group' : move.target.id);
+      }
+      onClosePin();
+      suppressClick.current = true;
+      move.moved = true;
+    }
+    move.delta = { x: x / move.zoom, y: y / move.zoom };
+    setMoving({ ...move });
+    return true;
+  }
+
+  function dropPin(point: Point): PinAnchor {
+    for (const [key, node] of [...frameNodes.current].reverse()) {
+      const rect = node.querySelector('iframe')?.getBoundingClientRect();
+      if (rect && point.x >= rect.left && point.x <= rect.right && point.y >= rect.top && point.y <= rect.bottom) {
+        return { screen: key, viewport: { x: (point.x - rect.left) / rect.width, y: (point.y - rect.top) / rect.height } };
+      }
+    }
+    return { point: worldPoint({ clientX: point.x, clientY: point.y }) };
+  }
+
+  function commitMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const move = moveRef.current;
+    if (!move || move.pointer !== event.pointerId) return false;
+    moveRef.current = null;
+    setMoving(null);
+    if (!move.moved) return true;
+    applyMove(move.target, move.frames, move.tip, {
+      x: (event.clientX - move.start.x) / move.zoom,
+      y: (event.clientY - move.start.y) / move.zoom,
+    });
+    return true;
+  }
+
+  function applyMove(target: MoveTarget, frames: Screen[], tip: Point | undefined, delta: Point) {
+    if (target.kind === 'pin' && tip) {
+      const anchor = dropPin(plus(tip, { x: delta.x * zoom, y: delta.y * zoom }));
+      update(current => ({ ...current, pinAnchors: { ...current.pinAnchors, [target.id]: anchor } }));
+    } else {
+      update(current => {
+        const frameOffsets = { ...current.frameOffsets };
+        for (const key of frames) frameOffsets[key] = plus(frameOffsets[key], delta);
+        if (target.kind === 'group') return { ...current, frameOffsets, groupOffset: plus(current.groupOffset, delta) };
+        if (target.kind === 'section') return { ...current, frameOffsets, sections: current.sections.map(section =>
+          section.id === target.id ? { ...section, ...plus(section, delta) } : section) };
+        return { ...current, frameOffsets };
+      });
+    }
+  }
+
+  function nudgeCanvasObject(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (effectiveTool !== 'select' || event.metaKey || event.ctrlKey || event.altKey) return;
+    const directions: Record<string, Point> = {
+      ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 },
+      ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
+    };
+    const vector = directions[event.key];
+    if (!vector || event.defaultPrevented || !(event.target instanceof HTMLElement)) return;
+    const element = event.target;
+    const pinId = element.dataset.movablePin;
+    const sectionId = element.closest<HTMLElement>('[data-section]')?.dataset.section;
+    const frameId = element.closest<HTMLElement>('[data-screen]')?.dataset.screen;
+    let target: MoveTarget | undefined;
+    if (pinId) target = { kind: 'pin', id: Number(pinId) };
+    else if (element.matches('[data-movable-frame]') && (frameId === 'home' || frameId === 'guide')) target = { kind: 'frame', key: frameId };
+    else if (element.matches('[data-canvas-name]') && sectionId) target = sectionId === 'group' ? { kind: 'group' } : { kind: 'section', id: Number(sectionId) };
+    if (!target) return;
+    event.preventDefault();
+    const { frames, tip } = moveContents(target);
+    const step = event.shiftKey ? 10 : 1;
+    applyMove(target, frames, tip, { x: vector.x * step, y: vector.y * step });
+  }
+
+  const translation = (point: Point) => `${point.x * zoom}px ${point.y * zoom}px`;
+  function pinButton(pin: CommentThread, style: React.CSSProperties) {
+    const isMoving = moving?.target.kind === 'pin' && moving.target.id === pin.id;
+    return <button key={pin.id} type="button" data-canvas-control data-movable-pin={pin.id} className={styles.pin}
+      aria-expanded={activePin === pin.id}
+      ref={node => { if (node) pinRefs.current.set(pin.id, node); else pinRefs.current.delete(pin.id); }}
+      style={{ ...style, translate: isMoving ? translation(moving.delta) : undefined }}
+      aria-label={`Open comment: ${pin.body}`}
+      onPointerDown={event => beginMove(event, { kind: 'pin', id: pin.id })}
+      onClick={event => {
+        if (suppressClick.current && event.detail > 0) return;
+        if (activePin === pin.id) { onClosePin(); return; }
+        setDraft(null);
+        const anchor = board.pinAnchors[pin.id];
+        if (anchor ? 'point' in anchor : pin.canvasPoint) {
+          setSelected(null);
+          setSelectedSection(null);
+        } else {
+          selectFrame(anchor && 'screen' in anchor ? anchor.screen : pin.screen);
+        }
+        onOpenPin(pin.id);
+      }}><CommentAvatar /><span aria-hidden="true" className={styles.pinHint}><strong>{pin.body}</strong>{pin.replies.length > 0 && <small>{pin.replies.length} {pin.replies.length === 1 ? 'reply' : 'replies'}</small>}</span></button>;
+  }
+
   function finishDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    if (commitMove(event)) return;
     const gesture = drag.current;
     if (!gesture) return;
     if ('section' in gesture) {
@@ -301,7 +732,17 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
     setDraggingPan(false);
   }
 
+  function closeThread() {
+    if (activePin !== null) pinRefs.current.get(activePin)?.focus({ preventScroll: true });
+    onClosePin();
+  }
+
   return <div ref={root} className={styles.root} onKeyDown={event => {
+    if (event.key === 'Escape' && activeThread) {
+      event.stopPropagation();
+      closeThread();
+      return;
+    }
     if (event.key === 'Escape' && draft) {
       event.preventDefault();
       chooseTool('select');
@@ -310,6 +751,11 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
     }
     if ((event.target as HTMLElement).closest('input, textarea, dialog, select, [contenteditable]')) return;
     if (event.key === 'Escape') chooseTool('select');
+    if (selectedSection !== null && effectiveTool === 'select' && (event.key === 'Delete' || event.key === 'Backspace')) {
+      event.preventDefault();
+      deleteSection();
+      return;
+    }
     const key = event.key.toLowerCase();
     if (!event.metaKey && !event.ctrlKey && !event.altKey) {
       const tools: Partial<Record<string, Tool>> = { v: 'select', h: 'pan', t: 'text', s: 'section', c: 'comment' };
@@ -322,19 +768,22 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
       if (event.shiftKey) redo(); else undo();
     }
   }}>
-    <div className={styles.canvas} ref={canvas} data-tool={effectiveTool} data-dragging={draggingPan} tabIndex={0} aria-label="Screens canvas"
+    <div className={styles.canvas} ref={canvas} data-tool={effectiveTool} data-dragging={draggingPan} data-moving={!!moving} tabIndex={0} aria-label="Screens canvas"
       onKeyDown={event => {
+        nudgeCanvasObject(event);
         if (event.target !== event.currentTarget || event.key !== 'Enter') return;
         const rect = canvas.current!.getBoundingClientRect();
         const clientX = rect.left + rect.width / 2;
         const clientY = rect.top + rect.height / 2;
         const point = worldPoint({ clientX, clientY });
         if (tool === 'text') beginDraft({ kind: 'text', point }, clientX, clientY);
+        if (tool === 'comment') beginDraft({ kind: 'comment', screen, point }, clientX, clientY);
         if (tool === 'section') beginDraft({ kind: 'section', box: { ...point, width: 320 / zoom, height: 160 / zoom } }, clientX, clientY);
       }}
       onClick={handleCanvasClick}
       onPointerDown={event => {
         suppressClick.current = false;
+        if (moveRef.current?.pointer === event.pointerId) return;
         if (event.button !== 0 || (event.target as Element).closest('form, [data-canvas-control]') || (effectiveTool !== 'pan' && effectiveTool !== 'section')) return;
         event.preventDefault();
         focusCanvas();
@@ -346,35 +795,93 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
         if (effectiveTool === 'pan') setDraggingPan(true);
       }}
       onPointerMove={event => {
+        const resize = resizeGesture.current;
+        if (resize?.pointer === event.pointerId) {
+          setResizing({ id: resize.id, box: resizedBox(resize, worldPoint(event)) });
+          return;
+        }
+        if (trackMove(event)) return;
         const gesture = drag.current;
         if (!gesture) return;
         if ('section' in gesture) setSketch(sectionBox(gesture.start, worldPoint(event)));
         else setPan({ x: gesture.pan.x + event.clientX - gesture.start.x, y: gesture.pan.y + event.clientY - gesture.start.y });
       }}
-      onPointerUp={finishDrag}
-      onLostPointerCapture={() => { drag.current = null; setSketch(null); setDraggingPan(false); }}>
+      onPointerUp={event => {
+        const resize = resizeGesture.current;
+        if (resize?.pointer !== event.pointerId) { finishDrag(event); return; }
+        const point = worldPoint(event);
+        if (point.x !== resize.start.x || point.y !== resize.start.y) saveSectionSize(resize.id, resizedBox(resize, point));
+        resizeGesture.current = null;
+        setResizing(null);
+      }}
+      onPointerCancel={() => { resizeGesture.current = null; setResizing(null); moveRef.current = null; setMoving(null); }}
+      onLostPointerCapture={event => {
+        if (event.target !== event.currentTarget) return;
+        resizeGesture.current = null;
+        setResizing(null);
+        moveRef.current = null;
+        setMoving(null);
+        drag.current = null;
+        setSketch(null);
+        setDraggingPan(false);
+      }}>
       <div className={styles.world}>
-        <div ref={group} className={styles.group} aria-label="Field guide flow" style={{ translate: `${pan.x}px ${pan.y}px` }}>
-          {[...board.sections, ...(draft?.kind === 'section' ? [{ ...draft.box, name: '' }] : []), ...(sketch ? [{ ...sketch, name: '' }] : [])].map((section, index) => (
-            <div className={styles.sectionBox} key={index} style={{ left: section.x * zoom, top: section.y * zoom, width: section.width * zoom, height: section.height * zoom }}>
-              {section.name && <span>{section.name}</span>}
+        <div ref={group} className={styles.group} aria-label="Field guide flow" style={{ translate: `${pan.x}px ${pan.y}px` }} data-canvas-world>
+          {!board.groupDeleted && <div className={styles.groupBackdrop} data-section="group" data-selected={selectedSection === 'group'}
+            ref={node => { if (node) sectionNodes.current.set('group', node); else sectionNodes.current.delete('group'); }}
+            style={{
+              translate: translation(resizing?.id === 'group' ? resizing.box : plus(board.groupOffset, moving?.target.kind === 'group' ? moving.delta : origin)),
+              width: resizing?.id === 'group' ? resizing.box.width * zoom : board.groupSize && board.groupSize.width * zoom,
+              height: resizing?.id === 'group' ? resizing.box.height * zoom : board.groupSize && board.groupSize.height * zoom,
+            }}
+            onPointerDown={event => beginMove(event, { kind: 'group' })}
+            onClick={event => { if (effectiveTool === 'select') { event.stopPropagation(); selectSection('group'); } }}>
+            <div className={styles.groupTitle}><Folder size={14} />
+              <CanvasName name={board.groupName} kind="section" selected={selectedSection === 'group'} editable={effectiveTool === 'select'}
+                onSelect={() => selectSection('group')} onRename={name => update(current => ({ ...current, groupName: name }))} />
             </div>
-          ))}
-          <div className={styles.groupTitle}><Folder size={14} /> Field guide <span>2 screens</span></div>
+          </div>}
+          <div className={styles.groupSpacer} aria-hidden="true" />
+          {board.sections.map(section => {
+            const offset = moving?.target.kind === 'section' && moving.target.id === section.id ? moving.delta : origin;
+            const box = resizing?.id === section.id ? resizing.box : section;
+            return <div className={styles.sectionBox} data-section={section.id} data-selected={selectedSection === section.id} key={section.id}
+              ref={node => { if (node) sectionNodes.current.set(section.id, node); else sectionNodes.current.delete(section.id); }}
+              onPointerDown={event => beginMove(event, { kind: 'section', id: section.id })}
+              onClick={event => { if (effectiveTool === 'select') { event.stopPropagation(); selectSection(section.id); } }}
+              style={{ left: box.x * zoom, top: box.y * zoom, width: box.width * zoom, height: box.height * zoom, translate: translation(offset) }}>
+              <div className={styles.sectionLabel}>
+                <CanvasName name={section.name} kind="section" editable={effectiveTool === 'select'} selected={selectedSection === section.id}
+                  onSelect={() => selectSection(section.id)} onRename={name => update(current => ({ ...current, sections: current.sections.map(item => item.id === section.id ? { ...item, name } : item) }))} />
+              </div>
+            </div>;
+          })}
+          {resizeOverlay && selectedSection !== null && <div className={styles.resizeOverlay} style={{
+            left: resizeOverlay.x, top: resizeOverlay.y, width: resizeOverlay.width, height: resizeOverlay.height,
+          }}>{resizeHandles(selectedSection)}</div>}
+          {sectionSketch && <div className={styles.sectionBox} data-sketch style={{ left: sectionSketch.x * zoom, top: sectionSketch.y * zoom, width: sectionSketch.width * zoom, height: sectionSketch.height * zoom }} />}
           <div className={styles.frames}>
             {screens.map(key => {
               const { w, h, label } = size(board, key);
               const active = selected === key;
-              return <article key={key} className={styles.frame} style={{ width: w * zoom }} data-selected={active}>
+              const offset = plus(board.frameOffsets[key], moving?.frames.includes(key) ? moving.delta : origin);
+              const name = board.names[key];
+              return <article key={key} className={styles.frame} style={{ width: w * zoom, translate: translation(offset) }} data-selected={active}
+                data-screen={key} ref={node => { if (node) frameNodes.current.set(key, node); else frameNodes.current.delete(key); }}
+                onPointerDown={event => {
+                  if (!(event.target as Element).closest('[data-movable-pin]')) beginMove(event, { kind: 'frame', key });
+                }}>
                 <header className={styles.frameHeader}>
-                  <button className={styles.frameTitle} onClick={() => selectFrame(key)} aria-pressed={active}>{screenNames[key]}</button>
+                  <CanvasName name={name} kind="frame" selected={active} editable={effectiveTool === 'select'}
+                    onSelect={() => { if (!suppressClick.current && effectiveTool === 'select') selectFrame(key); }}
+                    onRename={value => update(current => ({ ...current, names: { ...current.names, [key]: value } }))} />
                   <div className={styles.frameActions} data-canvas-control>
-                    <ToolButton label={`Refresh ${screenNames[key]}`} onClick={() => setRefresh(previous => ({ ...previous, [key]: previous[key] + 1 }))}><RotateCw /></ToolButton>
+                    <ToolButton label={`Refresh ${name}`} onClick={() => setRefresh(previous => ({ ...previous, [key]: previous[key] + 1 }))}><RotateCw /></ToolButton>
                   </div>
                 </header>
                 <div className={styles.frameBody} style={{ height: h * zoom }}>
-                  <iframe key={refresh[key]} title={screenNames[key]} ref={node => { frameRefs.current[key] = node; }} tabIndex={-1} sandbox="allow-same-origin" srcDoc={renderScreen(files, key)} style={{ width: w, height: h, transform: `scale(${zoom})` }} />
-                  <button type="button" className={styles.frameOverlay} aria-label={tool === 'comment' ? `Comment on ${screenNames[key]}` : `Select ${screenNames[key]} frame`} aria-pressed={tool === 'select' ? active : undefined}
+                  <iframe key={refresh[key]} title={name} ref={node => { frameRefs.current[key] = node; }} tabIndex={-1} sandbox="allow-same-origin" srcDoc={frameDocuments[key]} style={{ width: w, height: h, transform: `scale(${zoom})` }} />
+                  <button type="button" data-movable-frame className={styles.frameOverlay} aria-label={tool === 'comment' ? `Comment on ${name}` : `Select ${name} frame`} aria-pressed={tool === 'select' ? active : undefined}
                     onClick={event => {
                       if ((suppressClick.current && event.detail > 0) || effectiveTool === 'pan') return;
                       if (effectiveTool === 'text') {
@@ -386,24 +893,36 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
                       selectFrame(key);
                       markFrame(event, key);
                     }} onDoubleClick={() => { if (effectiveTool === 'select') onPreview(key); }} />
-                  {pins.filter(pin => pin.screen === key).map(pin => <button key={pin.id} type="button" data-canvas-control className={styles.pin} aria-pressed={activePin === pin.id}
-                    style={{ left: `${(pin.viewport?.x ?? Math.min(pin.x / w, 1)) * 100}%`, top: `${(pin.viewport?.y ?? Math.min(pin.y / h, 1)) * 100}%` }}
-                    aria-label={`Open comment: ${pin.body}`} title={pin.body} onClick={() => { selectFrame(key); onOpenPin(pin.id); }}><MessageCircle size={13} /></button>)}
-                  {draft?.kind === 'comment' && draft.screen === key && <span className={styles.pin} data-draft style={{ left: `${draft.viewport.x * 100}%`, top: `${draft.viewport.y * 100}%` }}><MessageCircle size={13} /></span>}
+                  {pins.map(pin => {
+                    const anchor = board.pinAnchors[pin.id];
+                    if (anchor ? 'point' in anchor : pin.canvasPoint) return null;
+                    const frameAnchor = anchor && 'screen' in anchor ? anchor : null;
+                    if ((frameAnchor?.screen ?? pin.screen) !== key) return null;
+                    const viewport = frameAnchor?.viewport ?? pin.viewport ?? { x: pin.x / w, y: pin.y / h };
+                    return pinButton(pin, { left: `${Math.min(viewport.x, 1) * 100}%`, top: `${Math.min(viewport.y, 1) * 100}%` });
+                  })}
+                  {draft?.kind === 'comment' && draft.viewport && draft.screen === key && <span className={styles.pin} data-draft style={{ left: `${draft.viewport.x * 100}%`, top: `${draft.viewport.y * 100}%` }}><MessageCircle size={13} /></span>}
                   {active && <span aria-hidden className={styles.handles}><i /><i /><i /><i /></span>}
                 </div>
                 <div className={styles.frameMeta}>{label}<span>{w} × {h}</span></div>
               </article>;
             })}
           </div>
+          {pins.map(pin => {
+            const anchor = board.pinAnchors[pin.id];
+            const point = anchor ? ('point' in anchor ? anchor.point : undefined) : pin.canvasPoint;
+            return point ? pinButton(pin, { left: point.x * zoom, top: point.y * zoom }) : null;
+          })}
+          {draft?.kind === 'comment' && !draft.viewport && <span className={styles.pin} data-draft style={{ left: draft.point.x * zoom, top: draft.point.y * zoom }}><MessageCircle size={13} /></span>}
           {board.notes.map(note => <CanvasText
             key={note.id}
+            elementRef={node => { if (node) noteNodes.current.set(note.id, node); else noteNodes.current.delete(note.id); }}
             note={note}
             zoom={zoom}
             selected={note.id === activeNote}
             enabled={effectiveTool === 'select'}
             editing={note.id === editingNote}
-            onSelect={() => { setActiveNote(note.id); setSelected(null); setDeviceMenu(false); }}
+            onSelect={() => { setActiveNote(note.id); setSelected(null); setSelectedSection(null); setDeviceMenu(false); }}
             onEdit={() => setEditingNote(note.id)}
             onEditEnd={() => setEditingNote(null)}
             onChange={patch => changeNote(note.id, patch)}
@@ -411,11 +930,16 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
         </div>
       </div>
     </div>
+    {activeThread && <ThreadPopup key={activeThread.id} thread={activeThread} actions={commentActions} popupRef={popupRef}
+      position={popupPosition} onClose={closeThread} />}
     <div className={styles.layersDock}>
       <ToolButton label="Toggle layers" pressed={layers} onClick={() => setLayers(!layers)}><Layers /></ToolButton>
-      {layers && <aside className={styles.layers} aria-label="Layers"><strong>Layers</strong><div><Folder size={14} /> Field guide</div>{screens.map(key => <button key={key} aria-current={key === selected} onClick={() => { chooseTool('select'); selectFrame(key); }}><Square size={13} />{screenNames[key]}</button>)}</aside>}
+      {layers && <aside className={styles.layers} aria-label="Layers"><strong>Layers</strong><CanvasLayerTree items={layerItems()} selected={selectedLayer} /></aside>}
     </div>
     <div className={styles.bottom}>
+      {selectedSection !== null && effectiveTool === 'select' && <div className={styles.selectedTools} aria-label="Selected section actions">
+        <ToolButton label="Delete section" onClick={deleteSection}><Trash2 /></ToolButton>
+      </div>}
       {selectedNote && effectiveTool === 'select' && <TextControls
         note={selectedNote}
         onChange={patch => changeNote(selectedNote.id, patch)}
@@ -440,26 +964,32 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
       </div>
       {!draft && tool === 'text' && <span className={styles.hint} role="status">Click to add text</span>}
       {!draft && tool === 'section' && <span className={styles.hint} role="status">Drag to draw a section</span>}
-      {!draft && tool === 'comment' && <span className={styles.hint} role="status">Click on a screen to leave a comment</span>}
+      {!draft && tool === 'comment' && <span className={styles.hint} role="status">Click anywhere on the canvas to leave a comment</span>}
     </div>
-    {draft && composerPosition && <form className={styles.addForm} style={{ left: composerPosition.x, top: composerPosition.y }} onSubmit={event => {
+    {draft && composerPosition && <form className={styles.addForm} data-kind={draft.kind} style={{ left: composerPosition.x, top: composerPosition.y }} onSubmit={event => {
       event.preventDefault();
       const value = text.trim();
       if (!value) return;
       let newNoteId: number | null = null;
+      let newSectionId: number | null = null;
       if (draft.kind === 'text') {
         const note: CanvasNote = { ...draft.point, id: nextNoteId.current++, text: value, size: 32, bold: false, italic: false, align: 'left' };
         newNoteId = note.id;
         update(current => ({ ...current, notes: [...current.notes, note] }));
       }
-      if (draft.kind === 'section') update(current => ({ ...current, sections: [...current.sections, { ...draft.box, name: value }] }));
-      if (draft.kind === 'comment') onComment(draft.screen, draft.point, draft.viewport, value);
+      if (draft.kind === 'section') {
+        const section = { ...draft.box, name: value, id: nextSectionId.current++ };
+        newSectionId = section.id;
+        update(current => ({ ...current, sections: [...current.sections, section] }));
+      }
       chooseTool('select');
+      if (draft.kind === 'comment') onComment(draft.screen, draft.point, draft.viewport, value);
+      if (newSectionId !== null) { setSelected(null); setSelectedSection(newSectionId); }
       if (newNoteId !== null) { setActiveNote(newNoteId); setSelected(null); }
       focusCanvas();
     }}>
-      <input key={draft.kind} aria-label={labels[draft.kind]} placeholder={labels[draft.kind]} autoFocus value={text} onChange={event => setText(event.target.value)} maxLength={240} />
-      <button type="submit" disabled={!text.trim()}>{draft.kind === 'comment' ? 'Post' : 'Add'}</button>
+      <input key={draft.kind} aria-label={labels[draft.kind]} placeholder={draft.kind === 'comment' ? 'Add a comment…' : labels[draft.kind]} autoFocus value={text} onChange={event => setText(event.target.value)} maxLength={240} />
+      <button type="submit" aria-label={draft.kind === 'comment' ? 'Post comment' : undefined} disabled={!text.trim()}>{draft.kind === 'comment' ? <ArrowUp size={15} /> : 'Add'}</button>
       <ToolButton label="Cancel" onClick={() => { chooseTool('select'); focusCanvas(); }}><X /></ToolButton>
     </form>}
     <div className={styles.fullscreen}><ToolButton label="Toggle fullscreen canvas" onClick={() => {
@@ -477,7 +1007,7 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
     <dialog ref={dialog} className={styles.exportDialog} aria-labelledby="atlas-export-title" onClose={() => { exportRequest.current = null; setCopied(false); }}>
       <header><FigmaMark size={19} /><h2 id="atlas-export-title">Export to Figma</h2><form method="dialog"><button aria-label="Close export"><X size={17} /></button></form></header>
       <ol>
-        <li><span className={styles.exportStep}>1</span><div><strong>Copy design data</strong><p>{exporting ? screenNames[exporting] : ''} · Editable layers</p></div><Button type="button" size="sm" className={styles.exportAction} data-copied={copied} aria-label={copied ? 'Copied!' : exportStatus === 'failed' ? 'Retry' : 'Copy'} aria-disabled={copied || undefined} onClick={() => void copyFrame()}>
+        <li><span className={styles.exportStep}>1</span><div><strong>Copy design data</strong><p>{exporting ? board.names[exporting] : ''} · Editable layers</p></div><Button type="button" size="sm" className={styles.exportAction} data-copied={copied} aria-label={copied ? 'Copied!' : exportStatus === 'failed' ? 'Retry' : 'Copy'} aria-disabled={copied || undefined} onClick={() => void copyFrame()}>
           {copied ? <><CircleCheck size={15} /> Copied!</> : <><Copy size={14} />{exportStatus === 'failed' ? 'Retry' : 'Copy'}</>}
         </Button></li>
         <li><span className={styles.exportStep}>2</span><div><strong>Paste in Figma</strong><p>Press ⌘V or Ctrl+V in a design file.</p></div><a href="https://www.figma.com/files" target="_blank" rel="noreferrer">Open Figma <ExternalLink size={13} /></a></li>

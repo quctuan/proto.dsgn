@@ -10,6 +10,7 @@ supplement the repository instructions below.
   Read the local skill files and applicable recipes. Reuse project primitives
   and tokens, check hierarchy and interaction states, respect reduced motion,
   and verify the rendered UI against the agreed direction.
+- **UI components:** Check the [BeUI catalog](https://beui.dev/components/motion) before building a component. Reuse a matching component already integrated in the repo or adapt the upstream BeUI source to the product tokens and behavior. Build a custom component only when no suitable match exists.
 - **Every design task:** Read [design tracks](skills/mew-design/rules/design-tracks.md),
   [explore vs. final](skills/mew-design/rules/explore-vs-final.md), and
   [designer in the loop](skills/mew-design/rules/designer-in-the-loop.md).

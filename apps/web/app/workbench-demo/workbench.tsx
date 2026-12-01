@@ -11,6 +11,9 @@ import styles from './workbench.module.css';
 import { Button as ArcButton } from './arc/button';
 import { PromptBox } from './prompt-box';
 import { ScreensBoard } from './screens-board';
+import { CommentsPanel, type CommentThread, type CommentActions } from './comment-thread';
+
+const commentStorageKey = 'proto.dsgn:atlas:comments:v1';
 
 const demoEffort = [{ id: 'quick', label: 'Quick' }];
 
@@ -21,7 +24,6 @@ type Panel = 'Agent' | 'Visual Edit' | 'Comments';
 type Revision = { id: number; label: string; files: Files };
 type Turn = { prompt: string; response: string; revision?: number };
 type Selection = { path: number[]; tag: string; text: string; color: string; size: string; width: number; height: number; editable: boolean };
-type Thread = { id: number; screen: Screen; revision: number; x: number; y: number; body: string; replies: string[]; resolved: boolean; viewport?: { x: number; y: number } };
 
 const devices = {
   responsive: { label: 'Responsive', width: undefined, icon: Monitor },
@@ -56,10 +58,12 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
   const [turns, setTurns] = useState<Turn[]>([]);
   const [commentPoint, setCommentPoint] = useState<{ x: number; y: number } | null>(null);
   const [commentDraft, setCommentDraft] = useState('');
-  const [threads, setThreads] = useState<Thread[]>([]);
+  const [threads, setThreads] = useState<CommentThread[]>([]);
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
   const [currentThread, setCurrentThread] = useState<number | null>(null);
   const [showResolved, setShowResolved] = useState(false);
-  const [reply, setReply] = useState('');
+  const [commentRequest, setCommentRequest] = useState<{ tool: 'select' | 'comment' } | null>(null);
+  const nextCommentId = useRef(0);
   const [scrollTop, setScrollTop] = useState(0);
   const [activeRect, setActiveRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const [notice, setNotice] = useState('');
@@ -75,9 +79,50 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
   const readOnly = revision.id !== latest.id;
   const files = revision.files;
   const doc = useMemo(() => renderScreen(files, screen), [files, screen]);
-  const visibleThreads = threads.filter(item => item.revision === revisionId && (showResolved || !item.resolved));
-  const thread = visibleThreads.find(item => item.id === currentThread);
+  const revisionThreads = threads.filter(item => item.revision === revisionId);
+  const visibleThreads = revisionThreads.filter(item => item.resolved === showResolved);
   const nextDevice = devices[device];
+
+  useEffect(() => {
+    function restoreLink(saved: CommentThread[]) {
+      const match = /^#comment-(\d+)(?:-reply-(\d+))?$/.exec(window.location.hash);
+      if (!match) return;
+      const target = saved.find(item => item.id === Number(match[1]));
+      if (!target) return;
+      setScreen(target.screen);
+      setTab('Screens');
+      setPanel('Comments');
+      setCollapsed(false);
+      setShowResolved(target.resolved);
+      setCurrentThread(target.id);
+    }
+
+    function readSaved(): CommentThread[] {
+      try {
+        const data: unknown = JSON.parse(localStorage.getItem(commentStorageKey) ?? '[]');
+        return Array.isArray(data) ? data : [];
+      } catch {
+        return [];
+      }
+    }
+
+    const saved = readSaved();
+    setThreads(saved);
+    setCommentsLoaded(true);
+    restoreLink(saved);
+    const onHashChange = () => restoreLink(readSaved());
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    if (!commentsLoaded) return;
+    try {
+      localStorage.setItem(commentStorageKey, JSON.stringify(threads.filter(item => item.revision === 1)));
+    } catch {
+      // Commenting remains available in the current session.
+    }
+  }, [threads, commentsLoaded]);
 
   useEffect(() => {
     if (tab === 'Preview') attachPreview();
@@ -123,7 +168,7 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
     setPanel(next);
     setCollapsed(false);
     if (next === 'Visual Edit' || (next === 'Comments' && tab === 'Code')) setTab('Preview');
-    if (next !== 'Comments') setCommentPoint(null);
+    if (next !== 'Comments') { setCommentPoint(null); setCurrentThread(null); }
   }
 
   function navigate(next: Screen) {
@@ -187,7 +232,6 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
         setActiveRect({ x: rect.left, y: rect.top + browser.scrollY, width: rect.width, height: rect.height });
       } else if (action === 'Comments') {
         setCurrentThread(null);
-        setReply('');
         setCommentPoint({ x: event.clientX, y: event.clientY + browser.scrollY });
       } else if (link?.dataset.route === 'home' || link?.dataset.route === 'guide') {
         navigate(link.dataset.route);
@@ -250,18 +294,54 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
     setContext([]);
   }
 
+  function addThread(key: Screen, point: { x: number; y: number }, body: string, viewport?: { x: number; y: number }, canvasPoint?: { x: number; y: number }) {
+    const id = Math.max(Date.now(), nextCommentId.current + 1);
+    nextCommentId.current = id;
+    setThreads(previous => [...previous, { ...point, id, screen: key, revision: revisionId, viewport, canvasPoint, body, replies: [], resolved: false }]);
+    setCurrentThread(id);
+    setShowResolved(false);
+    setPanel('Comments');
+    setCollapsed(false);
+  }
+
   function addComment() {
     if (!commentPoint || !commentDraft.trim()) return;
-    const id = Date.now();
-    setThreads(previous => [...previous, { ...commentPoint, id, screen, revision: revisionId, body: commentDraft.trim(), replies: [], resolved: false }]);
-    setCurrentThread(id);
+    addThread(screen, commentPoint, commentDraft.trim());
     setCommentPoint(null);
     setCommentDraft('');
   }
 
-  function updateThread(id: number, update: (item: Thread) => Thread) {
-    setThreads(previous => previous.map(item => item.id === id ? update(item) : item));
+  function updateComment(id: number, replyId: number | undefined, edit: (message: { body: string; liked?: boolean; resolved?: boolean }) => { body?: string; liked?: boolean; resolved?: boolean }) {
+    setThreads(previous => previous.map(item => {
+      if (item.id !== id) return item;
+      if (replyId === undefined) {
+        const { body = item.body, liked = item.liked, resolved = item.resolved } = edit(item);
+        return { ...item, body, liked, resolved };
+      }
+      return { ...item, replies: item.replies.map(reply => reply.id === replyId ? { ...reply, ...edit(reply) } : reply) };
+    }));
   }
+
+  const commentActions: CommentActions = {
+    onEdit: (id, body, replyId) => updateComment(id, replyId, () => ({ body })),
+    onDelete: (id, replyId) => {
+      if (replyId !== undefined) {
+        setThreads(previous => previous.map(item => item.id === id ? { ...item, replies: item.replies.filter(reply => reply.id !== replyId) } : item));
+        return;
+      }
+      setThreads(previous => previous.filter(item => item.id !== id));
+      setCurrentThread(current => current === id ? null : current);
+    },
+    onReact: (id, replyId) => updateComment(id, replyId, item => ({ liked: !item.liked })),
+    onReply: (id, body) => {
+      const createdAt = Date.now();
+      const replyId = Math.max(createdAt, nextCommentId.current + 1);
+      nextCommentId.current = replyId;
+      setThreads(previous => previous.map(item => item.id === id ? { ...item, replies: [...item.replies, { id: replyId, body, createdAt }] } : item));
+    },
+    onResolve: (id, replyId) => updateComment(id, replyId, item => ({ resolved: !item.resolved })),
+    onAddToChat: addContext,
+  };
 
   function exportHtml() {
     const url = URL.createObjectURL(new Blob([doc.replaceAll('src="/workbench-demo/', `src="${window.location.origin}/workbench-demo/`)], { type: 'text/html' }));
@@ -273,7 +353,7 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
     setNotice('Downloaded current screen HTML');
   }
 
-  const markers = visibleThreads.filter(item => item.screen === screen);
+  const markers = visibleThreads.filter(item => item.screen === screen && !item.canvasPoint);
   const codeValue = codeDrafts[codeFile] ?? files[codeFile];
 
   return (
@@ -314,7 +394,11 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
                 <span className={styles.rule} />
               </>}
               <IconButton label="Visual Edit" active={!collapsed && panel === 'Visual Edit'} onClick={() => openPanel(panel === 'Visual Edit' && !collapsed ? 'Agent' : 'Visual Edit')}><Pencil /></IconButton>
-              <IconButton label="Comments" active={!collapsed && panel === 'Comments'} onClick={() => openPanel(panel === 'Comments' && !collapsed ? 'Agent' : 'Comments')}><MessageCircle /></IconButton>
+              <IconButton label="Comments" active={!collapsed && panel === 'Comments'} onClick={() => {
+                const opening = panel !== 'Comments' || collapsed;
+                openPanel(opening ? 'Comments' : 'Agent');
+                if (tab === 'Screens') setCommentRequest({ tool: opening ? 'comment' : 'select' });
+              }}><MessageCircle /></IconButton>
             </div>
           </div>
 
@@ -323,7 +407,7 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
               <div className={styles.previewFrame} style={{ width: nextDevice.width ?? '100%' }}>
                 <iframe key={frameEpoch} ref={iframeRef} title={`Atlas preview · ${screenNames[screen]}`} sandbox="allow-same-origin" srcDoc={doc} onLoad={attachPreview} data-panel={collapsed ? 'Agent' : panel} />
                 {!collapsed && panel === 'Visual Edit' && activeRect && <div className={styles.outline} style={{ left: activeRect.x, top: activeRect.y - scrollTop, width: activeRect.width, height: activeRect.height }}><span>{selection?.tag}</span></div>}
-                {!collapsed && panel === 'Comments' && markers.map(item => <button className={styles.marker} key={item.id} style={{ left: item.x, top: item.y - scrollTop }} aria-label={`Open comment: ${item.body}`} onClick={() => { setCurrentThread(item.id); setCommentPoint(null); setReply(''); }}><MessageCircle /></button>)}
+                {!collapsed && panel === 'Comments' && markers.map(item => <button className={styles.marker} key={item.id} style={{ left: item.x, top: item.y - scrollTop }} aria-label={`Open comment: ${item.body}`} onClick={() => { setCurrentThread(item.id); setCommentPoint(null); }}><MessageCircle /></button>)}
                 {!collapsed && panel === 'Comments' && commentPoint && <form className={styles.inlineComment} style={{ left: Math.max(8, Math.min(commentPoint.x, (iframeRef.current?.clientWidth ?? 400) - 250)), top: Math.max(8, Math.min(commentPoint.y - scrollTop, (iframeRef.current?.clientHeight ?? 400) - 58)) }} onSubmit={event => { event.preventDefault(); addComment(); }}><input autoFocus aria-label="New comment" placeholder="Add a comment…" value={commentDraft} onChange={event => setCommentDraft(event.target.value)} /><button aria-label="Post comment" disabled={!commentDraft.trim()}><ArrowUp size={15} /></button><IconButton label="Cancel comment" onClick={() => setCommentPoint(null)}><X /></IconButton></form>}
               </div>
             </div>}
@@ -332,19 +416,14 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
               <ScreensBoard files={files} revision={revisionId} screen={screen} onSelect={navigate} onPreview={key => {
                 navigate(key);
                 setTab('Preview');
-              }} pins={visibleThreads} activePin={currentThread} onOpenPin={id => {
-                setCurrentThread(id);
-                setReply('');
-                setPanel('Comments');
-                setCollapsed(false);
-              }} onComment={(key, point, viewport, body) => {
-                const id = Date.now();
-                setThreads(previous => [...previous, { id, screen: key, ...point, viewport, revision: revisionId, body, replies: [], resolved: false }]);
-                setCurrentThread(id);
-                setReply('');
-                setPanel('Comments');
-                setCollapsed(false);
-              }} />
+              }} pins={visibleThreads} activePin={panel === 'Comments' ? currentThread : null} commentRequest={commentRequest}
+                commentActions={commentActions} onClosePin={() => setCurrentThread(null)}
+                onCommentTool={() => openPanel('Comments')}
+                onOpenPin={id => {
+                  setCurrentThread(id);
+                  openPanel('Comments');
+                }}
+                onComment={(key, point, viewport, body) => addThread(key, point, body, viewport, viewport ? undefined : point)} />
             </div>
 
             {tab === 'Code' && <div className={styles.code}>
@@ -358,7 +437,6 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
               </div>
             </div>}
           </div>
-          <div className={styles.status}><span>{readOnly ? `Viewing v${revisionId} · read only` : `v${revisionId} · Atlas Field Guide`}</span><span className={styles.statusRight}>{tab === 'Preview' ? screenNames[screen] : tab === 'Screens' ? 'Atlas / Field guide' : codeFile}<a className={styles.credits} href="https://rareui.com" target="_blank" rel="noreferrer">Rare UI</a></span></div>
         </section>
 
         {!collapsed && <aside className={styles.panel} aria-label={panel}>
@@ -405,16 +483,15 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
             <div className={styles.inspectorActions}><button className={styles.button} onClick={() => addContext(`<${selection.tag}> · ${screenFile(screen)}`)}>Add to chat</button><ArcButton size="sm" className={styles.primary} disabled={readOnly} onClick={saveVisual}>Save changes</ArcButton></div>
           </div> : <div className={styles.empty}><MousePointer2 size={23} /><b>Select an element</b><p>Click the preview to inspect or edit. Hold Shift to select the parent.</p></div>)}
 
-          {panel === 'Comments' && <div className={styles.comments}>
-            <label className={styles.commentFilter}><span>Version v{revisionId}</span><span><input type="checkbox" checked={showResolved} onChange={event => setShowResolved(event.target.checked)} /> Resolved</span></label>
-            {thread ? <div className={styles.thread}>
-              <button className={styles.button} onClick={() => { setCurrentThread(null); setReply(''); }}><ArrowLeft size={14} /> All comments</button>
-              <h2>{screenNames[thread.screen]}</h2><p>{thread.body}</p>
-              {thread.replies.map((text, index) => <p className={styles.reply} key={index}>{text}</p>)}
-              <form onSubmit={event => { event.preventDefault(); if (!reply.trim()) return; updateThread(thread.id, item => ({ ...item, replies: [...item.replies, reply.trim()] })); setReply(''); }}><input aria-label="Reply" placeholder="Write a reply…" value={reply} onChange={event => setReply(event.target.value)} /><button className={styles.button} disabled={!reply.trim()}>Reply</button></form>
-              <div className={styles.inspectorActions}><button className={styles.button} onClick={() => updateThread(thread.id, item => ({ ...item, resolved: !item.resolved }))}>{thread.resolved ? 'Reopen' : 'Resolve'}</button><ArcButton size="sm" className={styles.primary} onClick={() => addContext(thread.body)}>Add to chat</ArcButton></div>
-            </div> : visibleThreads.length ? <div className={styles.threadList}>{visibleThreads.map(item => <button key={item.id} onClick={() => { navigate(item.screen); setCurrentThread(item.id); }}><MessageCircle size={15} /><span><small>{screenNames[item.screen]}</small><strong>{item.body}</strong><small>{item.resolved ? 'Resolved · ' : ''}{item.replies.length} replies</small></span></button>)}</div> : <div className={styles.empty}><MessageCircle size={23} /><b>No comments yet</b><p>{tab === 'Screens' ? 'Choose Comment in the canvas toolbar, then click a screen.' : 'Click the preview to start a thread.'}</p></div>}
-          </div>}
+          {panel === 'Comments' && (
+            <CommentsPanel threads={revisionThreads} activeId={currentThread} showResolved={showResolved} onFilter={setShowResolved}
+              actions={commentActions} onSelect={item => { navigate(item.screen); setCurrentThread(item.id); }}
+              onNew={() => {
+                setCurrentThread(null);
+                if (tab === 'Screens') setCommentRequest({ tool: 'comment' });
+                else iframeRef.current?.focus();
+              }} />
+          )}
         </aside>}
       </div>
       <div className={styles.notice} role="status">{notice}</div>
