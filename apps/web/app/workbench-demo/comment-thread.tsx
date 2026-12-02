@@ -2,7 +2,7 @@
 
 import { ArrowUp, Check, ListFilter, Link2, MoreHorizontal, Pencil, SmilePlus, Trash2, MessageCircle, MessageSquarePlus, RotateCcw, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { screenNames, type Screen } from './fixture';
+import { screenName, type Screen } from './fixture';
 import styles from './comment-thread.module.css';
 import { BeuiInput } from './beui-input';
 
@@ -136,7 +136,7 @@ export function ThreadCard({ thread, selected, onSelect, actions }: {
 }) {
   const [draft, setDraft] = useState('');
   const { id, body, replies, resolved } = thread;
-  const location = thread.canvasPoint ? 'Canvas' : screenNames[thread.screen];
+  const location = thread.canvasPoint ? 'Canvas' : screenName(thread.screen);
 
   function sendReply() {
     const value = draft.trim();
@@ -187,7 +187,7 @@ export function CommentsPanel({ threads, activeId, onSelect, onNew, showResolved
   const [sortOpen, setSortOpen] = useState(false);
   const activeCard = useRef<HTMLDivElement>(null);
   const query = search.toLowerCase().trim();
-  const filtered = threads.filter(thread => thread.resolved === showResolved).filter(thread => !query || [thread.body, thread.canvasPoint ? 'Canvas' : screenNames[thread.screen], ...thread.replies.map(reply => reply.body)]
+  const filtered = threads.filter(thread => thread.resolved === showResolved).filter(thread => !query || [thread.body, thread.canvasPoint ? 'Canvas' : screenName(thread.screen), ...thread.replies.map(reply => reply.body)]
     .some(text => text.toLowerCase().includes(query))).sort((a, b) => sort === 'newest' ? b.id - a.id : a.id - b.id);
 
   useEffect(() => {

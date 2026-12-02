@@ -1,0 +1,27 @@
+* { box-sizing: border-box; }
+:root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #203332; background: #f3f2e9; }
+body { margin: 0; }
+header, main { width: min(1050px, calc(100% - 48px)); margin: auto; }
+header { min-height: 84px; display: flex; justify-content: space-between; align-items: center; gap: 16px; border-bottom: 1px solid #cbd1c7; }
+.brand { font-weight: 780; letter-spacing: -.04em; font-size: 24px; color: inherit; text-decoration: none; }
+header small { color: #526560; }
+main { padding: 54px 0 72px; }
+main.single { width: min(710px, calc(100% - 48px)); margin-inline: max(24px, calc((100% - 1050px) / 2)); }
+.eyebrow { margin: 0 0 10px; color: #4f645b; font-size: 12px; font-weight: 750; text-transform: uppercase; letter-spacing: .12em; }
+h1 { font: 500 clamp(44px, 6vw, 80px)/1.02 Georgia, serif; letter-spacing: -.055em; margin: 0 0 18px; text-wrap: balance; }
+h2 { margin: 0 0 12px; font-size: 18px; }
+.lead { margin: 0 0 26px; max-width: 51ch; color: #4c6058; text-wrap: pretty; }
+.columns { display: grid; grid-template-columns: 1.4fr 1fr; gap: 24px; align-items: start; }
+.card { padding: 22px; background: #fffdf6; border: 1px solid #cbd1c7; border-radius: 11px; }
+.rows { display: grid; gap: 10px; }
+.line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; border-bottom: 1px solid #e0e2d8; padding: 0 0 9px; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-top: 18px; }
+.button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 16px; border-radius: 7px; background: #263c34; color: white; font: inherit; font-weight: 650; text-decoration: none; border: 0; cursor: pointer; }
+.secondary { color: #234337; font-weight: 650; text-underline-offset: 3px; }
+.button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid #318a75; outline-offset: 3px; }
+.tag { display: inline-block; background: #dbe9d7; color: #284134; padding: 5px 9px; border-radius: 5px; font-size: 13px; font-weight: 650; }
+.tag.alert { background: #fce0d7; color: #8a392e; }
+form label { display: grid; gap: 4px; margin-bottom: 12px; font-weight: 650; }
+input { font: inherit; padding: 8px 10px; min-height: 40px; border: 1px solid #809189; border-radius: 6px; background: white; }
+.money { font-variant-numeric: tabular-nums; }
+@media (max-width: 620px) { .columns { grid-template-columns: 1fr; } main { padding-top: 32px; } .card { padding: 16px; } }

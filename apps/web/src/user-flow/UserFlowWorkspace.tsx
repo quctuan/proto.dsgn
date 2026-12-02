@@ -1,0 +1,346 @@
+import { useEffect, useMemo, useRef, useState, createContext, useContext } from 'react';
+import {
+  Background, Controls, Handle, MarkerType, Position, ReactFlow,
+  type Connection, type Edge, type Node, type NodeChange, type NodeProps, type NodePositionChange,
+} from '@xyflow/react';
+import { ArrowUpRight, GitBranch, Layers, Plus, Sparkles, Trash2 } from 'lucide-react';
+import type { WorkspaceCollabContext } from '@open-design/contracts';
+import type { ProjectFile } from '../types';
+import { fetchProjectFileText, writeProjectTextFileDetailed } from '../providers/registry';
+import { emptyFlow, flowChanges, proposeFlow, readUserFlow, USER_FLOW_FILE, type FlowBranch, type FlowScreen, type FlowStep, type UserFlow } from './model';
+import '@xyflow/react/dist/style.css';
+import styles from './user-flow.module.css';
+
+interface Props {
+  active: boolean;
+  projectId: string;
+  files: ProjectFile[];
+  browserStorageKey?: string;
+  renderThumbnail: (screen: FlowScreen) => string;
+  screens: FlowScreen[];
+  workspaceContext?: WorkspaceCollabContext | null;
+  openScreen: (id: string) => void;
+}
+
+type StepNode = Node<{ step: FlowStep }, 'step'>;
+const thumbnailWidth = 218;
+const thumbnailHeight = 128;
+const ScreenContext = createContext<{
+  screens: FlowScreen[];
+  openScreen: Props['openScreen'];
+  renderThumbnail: Props['renderThumbnail'];
+} | null>(null);
+
+function ScreenThumbnail({ screen }: { screen: FlowScreen }) {
+  const { openScreen, renderThumbnail } = useContext(ScreenContext)!;
+  const html = useMemo(() => renderThumbnail(screen), [renderThumbnail, screen]);
+  const scale = Math.min(thumbnailWidth / screen.width, thumbnailHeight / screen.height);
+  return <div className={styles.thumbnail}>
+    {html ? <iframe
+      title={`${screen.label} thumbnail`} srcDoc={html} sandbox="" referrerPolicy="no-referrer" tabIndex={-1} aria-hidden="true"
+      style={{ width: screen.width, height: screen.height, transform: `scale(${scale})` }}
+    /> : <span>Thumbnail unavailable</span>}
+    <button type="button" className={`${styles.openScreen} nodrag nopan`} aria-label={`Open ${screen.label} in Preview`} onClick={event => {
+      event.stopPropagation();
+      openScreen(screen.id);
+    }}><ArrowUpRight size={16} aria-hidden="true" /></button>
+  </div>;
+}
+
+function StepCard({ data: { step }, selected }: NodeProps<StepNode>) {
+  const { screens } = useContext(ScreenContext)!;
+  const screen = screens.find(item => item.id === step.screenId);
+  const status = step.kind === 'business' ? 'Business step' : screen ? 'Screen' : step.candidates.length > 1 ? 'Choose screen' : 'Needs design';
+  return <article className={styles.step} data-selected={selected}>
+    <Handle type="target" position={Position.Left} />
+    <div className={`${styles.stepHeader} flow-step-drag`}>
+      {step.kind === 'business' ? <GitBranch size={16} aria-hidden="true" /> : <Layers size={16} aria-hidden="true" />}
+      <div><strong>{step.label}</strong><small data-status={!screen && step.kind === 'screen' ? 'missing' : undefined}>{status}</small></div>
+    </div>
+    {screen && <ScreenThumbnail screen={screen} />}
+    <Handle type="source" position={Position.Right} />
+  </article>;
+}
+const nodeTypes = { step: StepCard };
+
+export function UserFlowWorkspace({ active, projectId, files, browserStorageKey, renderThumbnail, screens, workspaceContext, openScreen }: Props) {
+  const [flow, setFlow] = useState<UserFlow>(emptyFlow);
+  const [ready, setReady] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [selection, setSelection] = useState<{ type: 'step' | 'branch'; id: string }>();
+  const [spec, setSpec] = useState('');
+  const [specFile, setSpecFile] = useState('');
+  const [loadingSpec, setLoadingSpec] = useState(false);
+  const [specError, setSpecError] = useState('');
+  const [proposal, setProposal] = useState<UserFlow>();
+  const [nextTarget, setNextTarget] = useState('');
+  const [nextLabel, setNextLabel] = useState('');
+  const baseline = useRef<string>();
+  const writeInProgress = useRef(false);
+  const editCount = useRef(0);
+  const specRequest = useRef(0);
+  const specDialog = useRef<HTMLDialogElement>(null);
+  const reviewDialog = useRef<HTMLDialogElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const storedFile = files.some(file => file.name === USER_FLOW_FILE);
+  const [unreadableFlow, setUnreadableFlow] = useState(false);
+  const context = useMemo(() => ({ screens, openScreen, renderThumbnail }), [screens, openScreen, renderThumbnail]);
+  const selectedStep = selection?.type === 'step' ? flow.steps.find(step => step.id === selection.id) : undefined;
+  const selectedBranch = selection?.type === 'branch' ? flow.branches.find(branch => branch.id === selection.id) : undefined;
+  const changes = useMemo(() => proposal ? flowChanges(flow, proposal) : [], [flow, proposal]);
+
+  useEffect(() => {
+    if (!active || ready) return;
+    const abort = new AbortController();
+    async function load() {
+      try {
+        const raw = browserStorageKey ? localStorage.getItem(browserStorageKey) : storedFile
+          ? await fetchProjectFileText(projectId, USER_FLOW_FILE, { cache: 'no-store', signal: abort.signal, workspaceContext })
+          : null;
+        if (abort.signal.aborted) return;
+        if (raw === null && storedFile) throw new Error('Missing flow.');
+        if (raw !== null) {
+          const saved = readUserFlow(raw);
+          baseline.current = raw;
+          setFlow(saved);
+        }
+      } catch {
+        setUnreadableFlow(true);
+        setError('Could not read the saved flow. Reload the project to retry.');
+      } finally {
+        if (!abort.signal.aborted) setReady(true);
+      }
+    }
+    void load();
+    return () => abort.abort();
+  }, [active, browserStorageKey, projectId, ready, storedFile, workspaceContext]);
+
+  function edit(change: (previous: UserFlow) => UserFlow) {
+    editCount.current++;
+    setFlow(change);
+    setDirty(true);
+    setNotice('');
+  }
+
+  function moveNodes(changes: NodeChange<StepNode>[]) {
+    for (const change of changes) {
+      if (change.type === 'select' && change.selected && selectedStep?.id !== change.id) select('step', change.id);
+    }
+    const moved = changes.filter((change): change is NodePositionChange => change.type === 'position' && change.position !== undefined);
+    if (!moved.length) return;
+    edit(previous => ({ ...previous, steps: previous.steps.map(step => {
+      const position = moved.find(change => change.id === step.id)?.position;
+      return position ? { ...step, position } : step;
+    }) }));
+  }
+
+  function select(type: 'step' | 'branch', id: string) {
+    setSelection({ type, id });
+    setNextTarget('');
+    setNextLabel('');
+  }
+
+  function addBranch(source: string, target: string, label = 'Continue') {
+    if (!source || !target || source === target || flow.branches.some(edge => edge.source === source && edge.target === target)) return;
+    if (flow.branches.length >= 240) { setError('This flow has reached the 240 connection limit.'); return; }
+    const branch = { id: `manual:${crypto.randomUUID()}`, source, target, label, manual: true };
+    edit(previous => ({ ...previous, branches: [...previous.branches, branch] }));
+    select('branch', branch.id);
+  }
+
+  function removeBranch(branch: FlowBranch) {
+    edit(previous => ({
+      ...previous,
+      branches: previous.branches.filter(edge => edge.id !== branch.id),
+      removedBranches: branch.manual ? previous.removedBranches : [...previous.removedBranches, branch.id],
+    }));
+    setSelection(undefined);
+  }
+
+  function updateStep(id: string, transform: (step: FlowStep) => FlowStep) {
+    edit(previous => ({ ...previous, steps: previous.steps.map(step => step.id === id ? transform(step) : step) }));
+  }
+
+  async function save() {
+    if (writeInProgress.current) return;
+    writeInProgress.current = true;
+    setSaving(true);
+    setError('');
+    const savedEditCount = editCount.current;
+    const serialized = JSON.stringify(flow, null, 2) + '\n';
+    try {
+      if (browserStorageKey) localStorage.setItem(browserStorageKey, serialized);
+      else {
+        const result = await writeProjectTextFileDetailed(projectId, USER_FLOW_FILE, serialized, { expectedContent: baseline.current }, workspaceContext);
+        if (!result.ok) throw new Error(result.message);
+      }
+      baseline.current = serialized;
+      setDirty(editCount.current !== savedEditCount);
+      setNotice('Flow saved to this project.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not save the flow.');
+    } finally {
+      writeInProgress.current = false;
+      setSaving(false);
+    }
+  }
+
+  function apply(next: UserFlow) {
+    edit(previous => ({ ...next, viewport: previous.viewport }));
+    setSelection(undefined);
+    setProposal(undefined);
+  }
+
+  function generate() {
+    try {
+      const next = proposeFlow(spec, screens, flow);
+      setSpecError('');
+      specDialog.current?.close();
+      if (flow.steps.length) {
+        setProposal(next);
+        reviewDialog.current?.showModal();
+      } else {
+        apply(next);
+        buttonRef.current?.focus();
+      }
+    } catch (cause) {
+      setSpecError(cause instanceof Error ? cause.message : 'Could not generate this flow.');
+    }
+  }
+
+  async function loadSpec(path: string) {
+    setSpecFile(path);
+    setSpecError('');
+    const request = ++specRequest.current;
+    setLoadingSpec(Boolean(path));
+    if (!path) return;
+    const source = await fetchProjectFileText(projectId, path, { cache: 'no-store', workspaceContext });
+    if (request !== specRequest.current) return;
+    setLoadingSpec(false);
+    if (source === null) { setSpecError('Could not read this spec. You can paste it below.'); return; }
+    setSpec(source);
+  }
+
+  const nodes: StepNode[] = flow.steps.map(step => ({
+    id: step.id, type: 'step', data: { step }, position: step.position, dragHandle: '.flow-step-drag',
+    selected: selectedStep?.id === step.id, ariaLabel: step.label,
+  }));
+  const edges: Edge[] = flow.branches.map(branch => ({
+    ...branch, type: 'smoothstep', selected: selectedBranch?.id === branch.id,
+    interactionWidth: 22, markerEnd: { type: MarkerType.ArrowClosed, color: "var(--flow-edge)" },
+    labelShowBg: true, labelBgPadding: [6, 4], labelBgBorderRadius: 4,
+    ariaLabel: branch.label,
+  }));
+  function validConnection(connection: Pick<Connection, 'source' | 'target'>) {
+    return connection.source !== connection.target && !flow.branches.some(edge => edge.source === connection.source && edge.target === connection.target);
+  }
+  return <section id="workspace-user-flow" aria-label="User Flow" hidden={!active} className={styles.workspace} aria-busy={saving || !ready}>
+    <header className={styles.toolbar}>
+      <div className={styles.identity}><GitBranch size={19} aria-hidden="true" /><div><h2>User Flow</h2>{nodes.length > 0 && <span>{nodes.length} steps · {edges.length} connections</span>}</div></div>
+      <div className={styles.toolbarActions}>
+        {dirty && <span className={styles.unsaved}>Unsaved changes</span>}
+        <button ref={buttonRef} type="button" disabled={!ready || saving || unreadableFlow} onClick={() => {
+          setSpec(flow.spec);
+          setSpecFile('');
+          setSpecError('');
+          specDialog.current?.showModal();
+        }}><Sparkles size={15} aria-hidden="true" />{nodes.length ? 'Regenerate' : 'Generate user flow'}</button>
+        {nodes.length > 0 && <button type="button" className={styles.primary} disabled={!dirty || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save flow'}</button>}
+      </div>
+    </header>
+    {(error || notice) && <p className={styles.status} role={error ? 'alert' : 'status'}>{error || notice}</p>}
+    <div className={styles.body}>
+      <div className={styles.canvas}>
+        {active && nodes.length > 0 ? <ScreenContext.Provider value={context}>
+          <ReactFlow<StepNode>
+            nodes={nodes} edges={edges} nodeTypes={nodeTypes} colorMode="dark"
+            onNodesChange={moveNodes}
+            onEdgesChange={changes => {
+              for (const change of changes) {
+                if (change.type === 'select' && change.selected && selectedBranch?.id !== change.id) select('branch', change.id);
+              }
+            }}
+            onPaneClick={() => setSelection(undefined)}
+            onConnect={({ source, target }) => addBranch(source, target)} isValidConnection={validConnection}
+            onDelete={({ edges: removed }) => { const branch = flow.branches.find(edge => edge.id === removed[0]?.id); if (branch) removeBranch(branch); }}
+            onBeforeDelete={async ({ nodes: removed }) => removed.length === 0}
+            onMoveEnd={(_, viewport) => {
+              if (flow.viewport?.x === viewport.x && flow.viewport?.y === viewport.y && flow.viewport?.zoom === viewport.zoom) return;
+              edit(previous => ({ ...previous, viewport }));
+            }}
+            defaultViewport={flow.viewport} fitView={!flow.viewport} fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
+            minZoom={0.1} maxZoom={2} multiSelectionKeyCode={null} onlyRenderVisibleElements
+          >
+            <Background gap={20} size={1.2} color="var(--flow-grid)" />
+            <Controls showInteractive={false} position="bottom-left" />
+          </ReactFlow>
+        </ScreenContext.Provider> : ready && !unreadableFlow && <div className={styles.empty}>
+          <GitBranch size={25} aria-hidden="true" />
+          <h3>Build a flow from a spec</h3>
+          <p>Choose a project spec or paste its steps and decisions. Matched screens appear on the canvas.</p>
+        </div>}
+      </div>
+      {(selectedStep || selectedBranch) && <aside className={styles.inspector} aria-label="Flow properties">
+        <div className={styles.inspectorTitle}><h3>{selectedStep ? 'Step' : 'Connection'}</h3><button type="button" onClick={() => setSelection(undefined)}>Close</button></div>
+        {selectedStep && <div className={styles.fields}>
+          <label>Step label<input key={selectedStep.id} defaultValue={selectedStep.label} maxLength={120} onBlur={event => {
+            const label = event.currentTarget.value.trim() || selectedStep.label;
+            event.currentTarget.value = label;
+            if (label !== selectedStep.label) updateStep(selectedStep.id, step => ({ ...step, label, manual: { ...step.manual, label: true } }));
+          }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
+          {selectedStep.kind === 'screen' && <label>Screen<select value={screens.some(screen => screen.id === selectedStep.screenId) ? selectedStep.screenId! : ''} onChange={event => {
+            const screenId = event.target.value || null;
+            updateStep(selectedStep.id, step => ({ ...step, screenId, manual: { ...step.manual, screen: true } }));
+          }}>
+            <option value="">{selectedStep.candidates.length > 1 ? 'Choose a matching screen' : 'Needs design'}</option>
+            {selectedStep.candidates.length > 1 && <optgroup label="Suggested screens">{screens.filter(screen => selectedStep.candidates.includes(screen.id)).map(screen => <option key={screen.id} value={screen.id}>{screen.id}</option>)}</optgroup>}
+            <optgroup label="Project screens">{screens.filter(screen => selectedStep.candidates.length <= 1 || !selectedStep.candidates.includes(screen.id)).map(screen => <option key={screen.id} value={screen.id}>{screen.id}</option>)}</optgroup>
+          </select></label>}
+          <form key={selectedStep.id} className={styles.fields} onSubmit={event => {
+            event.preventDefault();
+            addBranch(selectedStep.id, nextTarget, nextLabel.trim() || 'Continue');
+          }}>
+            <label>Connect to<select value={nextTarget} onChange={event => setNextTarget(event.target.value)}><option value="">Choose a step</option>{flow.steps.filter(step => validConnection({ source: selectedStep.id, target: step.id })).map(step => <option key={step.id} value={step.id}>{step.label}</option>)}</select></label>
+            {nextTarget && <label>Connection label<input value={nextLabel} maxLength={120} placeholder="Continue" onChange={event => setNextLabel(event.target.value)} /></label>}
+            <button type="submit" disabled={!nextTarget}><Plus size={15} aria-hidden="true" /> Add connection</button>
+          </form>
+        </div>}
+        {selectedBranch && <div className={styles.fields}>
+          <p>{flow.steps.find(step => step.id === selectedBranch.source)?.label} → {flow.steps.find(step => step.id === selectedBranch.target)?.label}</p>
+          <label>Connection label<input key={selectedBranch.id} defaultValue={selectedBranch.label} maxLength={120} onBlur={event => {
+            const label = event.currentTarget.value.trim() || selectedBranch.label;
+            event.currentTarget.value = label;
+            if (label !== selectedBranch.label) edit(previous => ({ ...previous, branches: previous.branches.map(edge => edge.id === selectedBranch.id ? { ...edge, label, labelEdited: true } : edge) }));
+          }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
+          <button type="button" className={styles.danger} onClick={() => removeBranch(selectedBranch)}><Trash2 size={15} aria-hidden="true" /> Remove connection</button>
+        </div>}
+      </aside>}
+    </div>
+    <dialog ref={specDialog} className={styles.dialog} aria-labelledby="user-flow-spec-title" onClose={() => {
+      specRequest.current++;
+      setLoadingSpec(false);
+    }}>
+      <form className={styles.fields} onSubmit={event => { event.preventDefault(); generate(); }}>
+        <h3 id="user-flow-spec-title">Generate user flow</h3>
+        <label>Project spec<select value={specFile} onChange={event => void loadSpec(event.target.value)}><option value="">Paste a spec</option>{files.filter(file => file.type !== 'dir' && /\.(?:md|txt)$/i.test(file.name)).map(file => <option key={file.name}>{file.name}</option>)}</select></label>
+        <label>Spec<textarea autoFocus value={spec} onChange={event => setSpec(event.target.value)} rows={10} maxLength={30000} placeholder={'## Checkout\nCheckout -> Order confirmed : Payment accepted\nCheckout -> Payment failed : Card declined'} aria-describedby="user-flow-spec-help" /></label>
+        <p id="user-flow-spec-help">Use headings or a numbered list for steps. Write branches as <code>Step → Next step : Condition</code>. Use <code>Screen: path.html</code> for a specific state or <code>Type: business</code> for a step without UI.</p>
+        {specError && <p role="alert" className={styles.danger}>{specError}</p>}
+        <div className={styles.dialogActions}><button type="button" onClick={() => specDialog.current?.close()}>Cancel</button><button className={styles.primary} disabled={loadingSpec || !spec.trim()} type="submit">{loadingSpec ? 'Loading spec…' : 'Generate'}</button></div>
+      </form>
+    </dialog>
+    <dialog ref={reviewDialog} className={styles.dialog} aria-labelledby="user-flow-review-title" onClose={() => { setProposal(undefined); buttonRef.current?.focus(); }}>
+      <div className={styles.fields}>
+        <h3 id="user-flow-review-title">Review flow changes</h3>
+        {changes.length ? <ul className={styles.changes}>{changes.map((change, index) => <li key={index}>{change}</li>)}</ul> : <p>No steps or connections changed. Apply to keep the updated spec.</p>}
+        <div className={styles.dialogActions}><button type="button" onClick={() => reviewDialog.current?.close()}>Cancel</button><button type="button" className={styles.primary} onClick={() => {
+          if (proposal) apply(proposal);
+          reviewDialog.current?.close();
+        }}>Apply changes</button></div>
+      </div>
+    </dialog>
+  </section>;
+}

@@ -1,0 +1,109 @@
+.workspace {
+  color-scheme: dark;
+  --flow-canvas: #111214;
+  --flow-surface: #1a1c20;
+  --flow-raised: #252831;
+  --flow-border: #363a43;
+  --flow-edge: #929db5;
+  --flow-grid: #32353d;
+  --flow-text: #f3f4f7;
+  --flow-muted: #adb3c0;
+  --flow-accent: #c1d2ff;
+  --flow-alert: #f5cc99;
+  display: flex;
+  position: absolute;
+  inset: 0;
+  flex-direction: column;
+  background: var(--flow-canvas);
+  color: var(--flow-text);
+  overflow: hidden;
+}
+
+.workspace[hidden] { display: none; }
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 14px;
+  background: var(--flow-surface);
+  border-bottom: 1px solid var(--flow-border);
+}
+.identity, .toolbarActions, .inspectorTitle, .dialogActions { display: flex; align-items: center; gap: 9px; }
+.identity h2, .workspace h3 { margin: 0; font-size: 14px; font-weight: 650; }
+.identity span, .unsaved { color: var(--flow-muted); font-variant-numeric: tabular-nums; }
+.toolbarActions { flex-wrap: wrap; }
+
+.workspace button:not(:global(.react-flow__controls-button)) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 5px 10px;
+  color: var(--flow-text);
+  background: var(--flow-raised);
+  border: 1px solid var(--flow-border);
+  border-radius: 7px;
+}
+.workspace button.primary { background: var(--flow-accent); border-color: var(--flow-accent); color: #1b2c52; font-weight: 650; }
+.workspace button:focus-visible, .workspace :is(input, select, textarea):focus-visible { outline: 2px solid var(--flow-accent); outline-offset: 2px; }
+
+@media (hover: hover) {
+  .workspace button:not(:disabled):not(.primary):not(.openScreen):not(:global(.react-flow__controls-button)):hover { background: #343947; }
+  .workspace button.primary:not(:disabled):hover { background: #d5e0ff; }
+}
+
+.status { margin: 0; padding: 8px 14px; color: var(--flow-muted); background: var(--flow-surface); }
+.status[role=alert], .workspace .danger { color: #ffb2b8; }
+.body { min-height: 0; flex: 1; display: flex; }
+.canvas { flex: 1; min-width: 0; min-height: 0; position: relative; }
+.empty { display: grid; align-content: center; justify-items: center; gap: 9px; height: 100%; padding: 24px; text-align: center; }
+.empty p { margin: 0; max-width: 260px; color: var(--flow-muted); text-wrap: pretty; }
+
+.step { width: 236px; border: 1px solid var(--flow-border); background: var(--flow-surface); border-radius: 12px; }
+.step[data-selected=true] { border-color: var(--flow-accent); box-shadow: 0 0 0 1px var(--flow-accent); }
+.stepHeader { display: flex; align-items: center; cursor: grab; gap: 9px; min-height: 54px; padding: 8px 11px; }
+.stepHeader:active { cursor: grabbing; }
+.stepHeader > svg { color: var(--flow-muted); flex: none; }
+.stepHeader div { display: grid; min-width: 0; gap: 2px; }
+.stepHeader strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.stepHeader small { font-size: 11px; color: var(--flow-muted); }
+.stepHeader small[data-status=missing] { color: var(--flow-alert); }
+.thumbnail { position: relative; display: grid; place-items: center; width: 218px; height: 128px; margin: 0 auto 8px; overflow: hidden; border-radius: 6px; background: var(--flow-canvas); color: var(--flow-muted); }
+.thumbnail iframe { position: absolute; top: 0; left: 50%; translate: -50% 0; transform-origin: center top; border: 0; pointer-events: none; }
+.workspace button.openScreen { position: absolute; inset: 0; min-height: 0; padding: 0; border: 0; background: transparent; align-items: end; justify-content: end; }
+.openScreen svg { box-sizing: content-box; margin: 6px; padding: 4px; border-radius: 5px; background: var(--flow-surface); color: var(--flow-text); }
+.workspace button.openScreen:focus-visible { outline-offset: -3px; }
+@media (hover: hover) {
+  .workspace button.openScreen:not(:disabled):hover { background: #14182338; }
+}
+
+.workspace :global(.react-flow) { --xy-edge-stroke-default: var(--flow-edge); --xy-edge-label-color-default: var(--flow-text); --xy-edge-label-background-color-default: var(--flow-raised); --xy-handle-background-color-default: var(--flow-accent); }
+.workspace :global(.react-flow__handle) { width: 11px; height: 11px; border: 2px solid var(--flow-surface); }
+.workspace :global(.react-flow__edge.selected .react-flow__edge-path) { stroke: var(--flow-accent); stroke-width: 2px; }
+.workspace :global(.react-flow__controls) { border: 1px solid var(--flow-border); border-radius: 8px; overflow: hidden; }
+.workspace :global(.react-flow__controls-button) { padding: 5px; border-radius: 0; background: var(--flow-surface); color: var(--flow-text); }
+.workspace :global(.react-flow__controls-button:focus-visible) { outline-offset: -2px; }
+
+.inspector { width: 218px; flex: none; padding: 12px; overflow: auto; overscroll-behavior: contain; border-left: 1px solid var(--flow-border); background: var(--flow-surface); }
+.inspectorTitle { justify-content: space-between; margin-bottom: 12px; }
+.fields { display: grid; gap: 12px; }
+.fields label { display: grid; gap: 5px; min-width: 0; font-weight: 550; }
+.fields :is(input, textarea, select) { width: 100%; min-width: 0; min-height: 34px; border: 1px solid #606775; border-radius: 7px; padding: 6px 8px; color: var(--flow-text); background: var(--flow-canvas); font: inherit; font-weight: 400; }
+.fields textarea { resize: vertical; min-height: 110px; max-height: 40dvh; line-height: 1.5; }
+.fields p { margin: 0; color: var(--flow-muted); line-height: 1.5; text-wrap: pretty; }
+.dialog { width: min(540px, calc(100vw - 32px)); padding: 18px; border: 1px solid var(--flow-border); border-radius: 14px; background: var(--flow-surface); color: var(--flow-text); overscroll-behavior: contain; }
+.dialog::backdrop { background: #0008; }
+.dialogActions { justify-content: end; }
+.changes { max-height: 42dvh; overflow: auto; overscroll-behavior: contain; padding-inline-start: 22px; margin: 0; }
+.changes li { padding: 4px 0; overflow-wrap: anywhere; }
+
+@media (max-width: 800px) { .inspector { width: 174px; } }
+@media (max-width: 680px) {
+  .body { position: relative; }
+  .inspector { position: absolute; inset: auto 0 0 auto; max-height: 55%; width: min(220px, 75%); border-top: 1px solid var(--flow-border); }
+  .unsaved { display: none; }
+}

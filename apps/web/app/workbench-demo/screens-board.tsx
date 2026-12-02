@@ -2,7 +2,7 @@
 
 import { ArrowUp, Check, ChevronDown, CircleCheck, Copy, ExternalLink, Folder, Hand, Layers, MessageCircle, Minus, Monitor, MousePointer2, Pencil, Plus, Redo2, RotateCw, ScanLine, Smartphone, Square, Tablet, Trash2, Type, Undo2, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
-import { renderScreen, screenNames, type Files, type Screen } from './fixture';
+import { renderScreen, screenName, type Files, type Screen } from './fixture';
 import { Button } from './arc/button';
 import { CanvasLayerTree, type Layer } from './canvas-layer-tree';
 import { CanvasName } from './canvas-name';
@@ -13,7 +13,6 @@ import { prepareFigmaFrame } from './figma-export';
 import { SharedLayoutBg } from './shared-layout-bg';
 import styles from './screens-board.module.css';
 
-const screens = ['home', 'guide'] as const;
 const presets = [
   { label: 'Responsive', w: 900, h: 600, icon: Monitor },
   { label: 'Tablet', w: 768, h: 1024, icon: Tablet },
@@ -49,7 +48,6 @@ type Board = {
   sections: Section[];
   pinAnchors: Partial<Record<number, PinAnchor>>;
 };
-const boardStorageKey = 'proto.dsgn:atlas:board-layout:v1';
 const origin: Point = { x: 0, y: 0 };
 const plus = (a: Point, b: Point): Point => ({ x: a.x + b.x, y: a.y + b.y });
 const contains = (outer: DOMRect, inner: DOMRect) =>
@@ -59,15 +57,22 @@ const sectionBox = (start: Point, end: Point): Box => ({
   width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y),
 });
 const shortcuts: Record<string, string> = { Select: 'V', Pan: 'H / Space', Text: 'T', Section: 'S', Comment: 'C', Edit: 'E' };
-const initialBoard: Board = {
-  presets: { home: 0, guide: 0 }, names: { ...screenNames }, frameOffsets: { home: origin, guide: origin },
-  groupName: 'Field guide', groupOffset: origin, notes: [], sections: [], pinAnchors: {},
-};
-const size = (board: Board, key: Screen) => presets[board.presets[key]] ?? presets[0];
+function createBoard(screens: readonly Screen[], groupName: string): Board {
+  return {
+    presets: {}, names: Object.fromEntries(screens.map(key => [key, screenName(key)])), frameOffsets: {},
+    groupName, groupOffset: origin, notes: [], sections: [], pinAnchors: {},
+  };
+}
+const size = (board: Board, key: Screen) => presets[board.presets[key] ?? 0] ?? presets[0];
 const clamp = (value: number) => Math.min(2, Math.max(.04, value));
 
 type Props = {
   files: Files;
+  screens: readonly Screen[];
+  active: boolean;
+  projectKey: string;
+  groupName: string;
+  baseHref?: string;
   revision: number;
   screen: Screen;
   onSelect: (screen: Screen) => void;
@@ -93,13 +98,12 @@ function ToolButton({ label, children, pressed, disabled, onClick }: { label: st
   return <Button type="button" size="sm" variant="ghost" className={styles.tool} aria-label={label} title={shortcuts[label] ? `${label} (${shortcuts[label]})` : label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>{children}</Button>;
 }
 
-export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onComment, pins, activePin, onOpenPin, commentRequest, commentActions, previewPinMove, onPinAnchorsChange, onCommentTool, onClosePin, visualEdit, onVisualTool, onVisualToolExit, onVisualPick, onVisualHover }: Props) {
-  const [history, setHistory] = useState({ past: [] as Board[], board: initialBoard, future: [] as Board[] });
+export function ScreensBoard({ files, screens, active: boardVisible, projectKey, groupName, baseHref, revision, screen, onSelect, onPreview, onComment, pins, activePin, onOpenPin, commentRequest, commentActions, previewPinMove, onPinAnchorsChange, onCommentTool, onClosePin, visualEdit, onVisualTool, onVisualToolExit, onVisualPick, onVisualHover }: Props) {
+  const [history, setHistory] = useState(() => ({ past: [] as Board[], board: createBoard(screens, groupName), future: [] as Board[] }));
   const { board } = history;
-  const frameDocuments = useMemo(() => ({
-    home: renderScreen(files, 'home'),
-    guide: renderScreen(files, 'guide'),
-  }), [files]);
+  const frameDocuments = useMemo(() => boardVisible ? Object.fromEntries(screens.map(key => [key, renderScreen(files, key, baseHref)])) : {}, [boardVisible, files, screens, baseHref]);
+  const boardStorageKey = `proto.dsgn:${projectKey}:board-layout:v1`;
+  const nameOf = (key: Screen) => board.names[key] ?? screenName(key);
   const [boardLoaded, setBoardLoaded] = useState(false);
   const [fitPending, setFitPending] = useState(false);
   const [tool, setTool] = useState<Tool>('select');
@@ -123,7 +127,7 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [manualZoom, setManualZoom] = useState<number | null>(null);
   const [bounds, setBounds] = useState({ w: 820, h: 560 });
-  const [refresh, setRefresh] = useState({ home: 0, guide: 0 });
+  const [refresh, setRefresh] = useState<Record<Screen, number>>({});
   const [heldSpace, setHeldSpace] = useState(false);
   const [draggingPan, setDraggingPan] = useState(false);
   const [sketch, setSketch] = useState<Box | null>(null);
@@ -172,7 +176,7 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
       // The canvas remains usable without browser storage.
     }
     setBoardLoaded(true);
-  }, []);
+  }, [boardStorageKey]);
 
   useEffect(() => {
     if (!boardLoaded) return;
@@ -444,7 +448,7 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
     setCopied(false);
     setExportStatus('preparing');
     const request = frame
-      ? prepareFigmaFrame(frame, { revision, name: board.names[key], width: w, height: h })
+      ? prepareFigmaFrame(frame, { revision, name: nameOf(key), width: w, height: h })
       : Promise.reject(new Error('Screen is still loading.'));
     exportRequest.current = request;
     void request.then(() => {
@@ -553,7 +557,7 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
         select: () => { chooseTool('select'); suppressClick.current = false; selectSection(id); },
       })),
       ...visibleScreens.map((key): Layer => ({
-        id: `frame-${key}`, kind: 'frame', name: board.names[key],
+        id: `frame-${key}`, kind: 'frame', name: nameOf(key),
         select: () => { chooseTool('select'); selectFrame(key); },
       })),
       ...board.notes.map((note): Layer => ({
@@ -711,7 +715,7 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
     } else {
       update(current => {
         const frameOffsets = { ...current.frameOffsets };
-        for (const key of frames) frameOffsets[key] = plus(frameOffsets[key], delta);
+        for (const key of frames) frameOffsets[key] = plus(frameOffsets[key] ?? origin, delta);
         if (target.kind === 'group') return { ...current, frameOffsets, groupOffset: plus(current.groupOffset, delta) };
         if (target.kind === 'section') return { ...current, frameOffsets, sections: current.sections.map(section =>
           section.id === target.id ? { ...section, ...plus(section, delta) } : section) };
@@ -734,7 +738,7 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
     const frameId = element.closest<HTMLElement>('[data-screen]')?.dataset.screen;
     let target: MoveTarget | undefined;
     if (pinId) target = { kind: 'pin', id: Number(pinId) };
-    else if (element.matches('[data-movable-frame]') && (frameId === 'home' || frameId === 'guide')) target = { kind: 'frame', key: frameId };
+    else if (element.matches('[data-movable-frame]') && frameId && screens.includes(frameId)) target = { kind: 'frame', key: frameId };
     else if (element.matches('[data-canvas-name]') && sectionId) target = sectionId === 'group' ? { kind: 'group' } : { kind: 'section', id: Number(sectionId) };
     if (!target) return;
     event.preventDefault();
@@ -881,7 +885,7 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
         setDraggingPan(false);
       }}>
       <div className={styles.world}>
-        <div ref={group} className={styles.group} aria-label="Field guide flow" style={{ translate: `${pan.x}px ${pan.y}px` }} data-canvas-world>
+        <div ref={group} className={styles.group} aria-label={groupName} style={{ translate: `${pan.x}px ${pan.y}px` }} data-canvas-world>
           {!board.groupDeleted && <div className={styles.groupBackdrop} data-section="group" data-selected={selectedSection === 'group'}
             ref={node => { if (node) sectionNodes.current.set('group', node); else sectionNodes.current.delete('group'); }}
             style={{
@@ -919,8 +923,8 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
             {visibleScreens.map(key => {
               const { w, h, label } = size(board, key);
               const active = (visualEdit ? screen : selected) === key;
-              const offset = plus(board.frameOffsets[key], moving?.frames.includes(key) ? moving.delta : origin);
-              const name = board.names[key];
+              const offset = plus(board.frameOffsets[key] ?? origin, moving?.frames.includes(key) ? moving.delta : origin);
+              const name = nameOf(key);
               return <article key={key} className={styles.frame} style={{ width: w * zoom, translate: translation(offset) }} data-selected={active}
                 data-screen={key} ref={node => { if (node) frameNodes.current.set(key, node); else frameNodes.current.delete(key); }}
                 onPointerDown={event => {
@@ -931,11 +935,11 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
                     onSelect={() => { if (!suppressClick.current && effectiveTool === 'select') selectFrame(key); }}
                     onRename={value => update(current => ({ ...current, names: { ...current.names, [key]: value } }))} />
                   <div className={styles.frameActions} data-canvas-control>
-                    <ToolButton label={`Refresh ${name}`} onClick={() => setRefresh(previous => ({ ...previous, [key]: previous[key] + 1 }))}><RotateCw /></ToolButton>
+                    <ToolButton label={`Refresh ${name}`} onClick={() => setRefresh(previous => ({ ...previous, [key]: (previous[key] ?? 0) + 1 }))}><RotateCw /></ToolButton>
                   </div>
                 </header>
                 <div className={styles.frameBody} style={{ height: h * zoom }}>
-                  <iframe key={refresh[key]} title={name} ref={node => { frameRefs.current[key] = node; }} tabIndex={-1} sandbox="allow-same-origin" srcDoc={frameDocuments[key]} style={{ width: w, height: h, transform: `scale(${zoom})` }} />
+                  {boardVisible && <iframe key={refresh[key]} title={name} ref={node => { frameRefs.current[key] = node; }} tabIndex={-1} sandbox="allow-same-origin" srcDoc={frameDocuments[key]} style={{ width: w, height: h, transform: `scale(${zoom})` }} />}
                   <button type="button" data-movable-frame className={styles.frameOverlay} aria-label={effectiveTool === 'edit' ? `Pick an element on ${name}` : tool === 'comment' ? `Comment on ${name}` : `Select ${name} frame`} aria-pressed={effectiveTool === 'select' ? active : undefined}
                     onPointerMove={event => {
                       const frame = frameRefs.current[key];
@@ -1081,7 +1085,7 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
     <dialog ref={dialog} className={styles.exportDialog} aria-labelledby="atlas-export-title" onClose={() => { exportRequest.current = null; setCopied(false); }}>
       <header><FigmaMark size={19} /><h2 id="atlas-export-title">Export to Figma</h2><form method="dialog"><button aria-label="Close export"><X size={17} /></button></form></header>
       <ol>
-        <li><span className={styles.exportStep}>1</span><div><strong>Copy design data</strong><p>{exporting ? board.names[exporting] : ''} · Editable layers</p></div><Button type="button" size="sm" className={styles.exportAction} data-copied={copied} aria-label={copied ? 'Copied!' : exportStatus === 'failed' ? 'Retry' : 'Copy'} aria-disabled={copied || undefined} onClick={() => void copyFrame()}>
+        <li><span className={styles.exportStep}>1</span><div><strong>Copy design data</strong><p>{exporting ? nameOf(exporting) : ''} · Editable layers</p></div><Button type="button" size="sm" className={styles.exportAction} data-copied={copied} aria-label={copied ? 'Copied!' : exportStatus === 'failed' ? 'Retry' : 'Copy'} aria-disabled={copied || undefined} onClick={() => void copyFrame()}>
           {copied ? <><CircleCheck size={15} /> Copied!</> : <><Copy size={14} />{exportStatus === 'failed' ? 'Retry' : 'Copy'}</>}
         </Button></li>
         <li><span className={styles.exportStep}>2</span><div><strong>Paste in Figma</strong><p>Press ⌘V or Ctrl+V in a design file.</p></div><a href="https://www.figma.com/files" target="_blank" rel="noreferrer">Open Figma <ExternalLink size={13} /></a></li>

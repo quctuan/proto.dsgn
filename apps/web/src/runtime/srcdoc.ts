@@ -75,6 +75,8 @@ import { ANNOTATED_SELECTOR_HELPERS } from './annotated-selector';
 import { COMMENT_IDENTITY_HELPERS } from '@open-design/contracts';
 
 export type SrcdocOptions = {
+  /** Let the host handle prototype forms while blocking native network submission. */
+  blockFormNavigation?: boolean;
   /** Host-scoped local progress, seeded before authored scripts by the lazy shell. */
   previewStorage?: boolean;
   previewStorageSeed?: { generation: string; values: Record<string, string> };
@@ -371,7 +373,9 @@ export function buildSrcdoc(
   // accept. Only the title text changes; visible page content is untouched.
   const motionSource = options.motionPreview && !options.freezeMotion ? markMotionHostedPreview(wrapped) : wrapped;
   const withSafeTitle = sanitizeTitleInDoc(options.freezeMotion ? motionSource : injectMotionSourcePlayer(motionSource));
-  const withVisibilityGuard = injectAfterHeadOpen(withSafeTitle, buildPreviewVisibilityGuard());
+  const withFormGuard = options.blockFormNavigation ? injectAfterHeadOpen(withSafeTitle,
+    `<meta http-equiv="Content-Security-Policy" content="form-action 'none'">`) : withSafeTitle;
+  const withVisibilityGuard = injectAfterHeadOpen(withFormGuard, buildPreviewVisibilityGuard());
   const withOdIds = annotateMissingOdIds(withVisibilityGuard);
   const withSourcePaths = options.editBridge ? annotateManualEditSourcePaths(withOdIds) : withOdIds;
   const withBase = options.baseHref ? injectBaseHref(withSourcePaths, options.baseHref) : withSourcePaths;

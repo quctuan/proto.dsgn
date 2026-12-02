@@ -195,3 +195,5 @@
 .fileTree { background: var(--surface); padding: 14px 9px; flex: 0 0 140px; border-right: 1px solid var(--stroke); }
 .fileTree b { display: block; padding: 0 7px 9px; }
 .fileTree button[aria-current="true"] { background: var(--accent-surface); color: var(--accent); }
+
+.projectLoad { margin: auto; padding: 24px; }

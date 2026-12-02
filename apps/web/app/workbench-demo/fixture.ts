@@ -1,6 +1,9 @@
-export type Screen = 'home' | 'guide';
+import { buildSrcdoc } from '../../src/runtime/srcdoc';
+import { screenLabel } from '../../src/user-flow/model';
 
-export const screenNames: Record<Screen, string> = { home: 'Overview', guide: 'Trail detail' };
+export type Screen = string;
+export const atlasScreens = ['home', 'guide'] as const;
+export const screenName = (screen: Screen) => screen === 'home' ? 'Overview' : screen === 'guide' ? 'Trail detail' : screenLabel(screen);
 
 const navigation = `<header><a class="wordmark" href="#home" data-route="home">▲ &nbsp; ATLAS</a><a href="#guide" data-route="guide">Trail guide ↗</a></header>`;
 
@@ -52,15 +55,22 @@ footer { display: flex; justify-content: space-between; gap: 10px; padding: 16px
 `,
 };
 
-export type Files = typeof initialFiles;
-export type FileName = keyof Files;
+export type Files = Record<string, string>;
+export type FileName = string;
 
-export function screenFile(screen: Screen): 'index.html' | 'trail.html' {
-  return screen === 'home' ? 'index.html' : 'trail.html';
+export function screenFile(screen: Screen): string {
+  return screen === 'home' ? 'index.html' : screen === 'guide' ? 'trail.html' : screen;
 }
 
-export function renderScreen(files: Files, screen: Screen) {
-  const css = files['styles.css'].replace(/<\/style/gi, '<\\/style');
+export function renderScreen(files: Files, screen: Screen, baseHref?: string, freezeMotion = false) {
+  const file = screenFile(screen);
+  const source = files[file];
+  if (source === undefined) return '';
+  if (!atlasScreens.some(key => key === screen)) {
+    const directory = file.slice(0, file.lastIndexOf('/') + 1);
+    return buildSrcdoc(source, { baseHref: baseHref && new URL(directory || './', baseHref).href, freezeMotion, blockFormNavigation: true });
+  }
+  const css = (files['styles.css'] ?? '').replace(/<\/style/gi, '<\\/style');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}
-html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; }</style></head><body>${files[screenFile(screen)]}</body></html>`;
+html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; }</style></head><body>${source}</body></html>`;
 }
