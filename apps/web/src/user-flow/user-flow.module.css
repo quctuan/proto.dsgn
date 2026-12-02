@@ -11,8 +11,9 @@
   --flow-accent: #c1d2ff;
   --flow-alert: #f5cc99;
   display: flex;
-  position: absolute;
-  inset: 0;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   flex-direction: column;
   background: var(--flow-canvas);
   color: var(--flow-text);
