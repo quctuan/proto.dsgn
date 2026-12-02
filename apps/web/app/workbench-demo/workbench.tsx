@@ -22,10 +22,9 @@ import { PreviewComments } from './preview-comments';
 import { CommentsPanel, type CommentThread, type CommentActions } from './comment-thread';
 import { highlightWorkbenchTarget, previewWorkbenchDraft, targetInDocument, workbenchTarget } from './visual-selection';
 
-import dynamic from 'next/dynamic';
+import { UserFlowWorkspace } from '../../src/user-flow/UserFlowWorkspace';
 import type { FlowScreen } from '../../src/user-flow/model';
 
-const UserFlowWorkspace = dynamic(() => import('../../src/user-flow/UserFlowWorkspace').then(module => module.UserFlowWorkspace), { ssr: false });
 const tabs = ['Preview', 'Screens', 'User Flow', 'Code'] as const;
 export type Tab = typeof tabs[number];
 export interface WorkbenchSource {
