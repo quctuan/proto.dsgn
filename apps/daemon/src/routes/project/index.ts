@@ -7934,7 +7934,9 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
         if (rejectInternalVersionPath(res, name)) return;
         const desiredName = sanitizePath(name);
         if (rejectInternalVersionPath(res, desiredName)) return;
-        const requestedSource = uploadProject && /\.html?$/i.test(desiredName)
+        const versionableHtml = /\.html?$/i.test(desiredName);
+        // Conditional writes use the same per-file lock for project data as for HTML.
+        const requestedSource = uploadProject && (versionableHtml || expectedContentHash !== undefined)
           ? requestProjectFileVersionUploadSource(req.body)
           : null;
         if (artifactManifest !== undefined && artifactManifest !== null) {
@@ -7960,7 +7962,7 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
           typeof expectedContentHash !== 'string' || !/^[a-f0-9]{64}$/.test(expectedContentHash)
         )) return sendApiError(res, 400, 'BAD_REQUEST', 'Invalid manual edit base hash');
         const writeAndCapture = async (versionLock?: HtmlVersionLock) => {
-          const parentVersionId = uploadProject && requestedSource === 'manual' && versionLock
+          const parentVersionId = uploadProject && versionableHtml && requestedSource === 'manual' && versionLock
             ? await matchedHtmlParentVersionId(
               uploadProject,
               desiredName,

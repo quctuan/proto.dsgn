@@ -182,7 +182,11 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
     try {
       if (browserStorageKey) localStorage.setItem(browserStorageKey, serialized);
       else {
-        const result = await writeProjectTextFileDetailed(projectId, USER_FLOW_FILE, serialized, { expectedContent: baseline.current, versionSource: 'manual' }, workspaceContext);
+        const result = await writeProjectTextFileDetailed(projectId, USER_FLOW_FILE, serialized, {
+          expectedContent: baseline.current,
+          overwrite: baseline.current === undefined ? false : undefined,
+          versionSource: 'manual',
+        }, workspaceContext);
         if (!result.ok) throw new Error(result.message);
       }
       baseline.current = serialized;

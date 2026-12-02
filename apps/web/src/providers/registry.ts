@@ -3170,6 +3170,7 @@ export async function writeProjectTextFileDetailed(
     versionPrompt?: string | null;
     parentVersionId?: string;
     expectedContent?: string;
+    overwrite?: boolean;
   },
   workspaceContext?: WorkspaceCollabContext | null,
 ): Promise<WriteProjectTextFileResult> {
@@ -3193,6 +3194,7 @@ export async function writeProjectTextFileDetailed(
         versionPrompt: options?.versionPrompt,
         parentVersionId: options?.parentVersionId,
         expectedContentHash,
+        overwrite: options?.overwrite,
       }),
     });
     if (!resp.ok) {
