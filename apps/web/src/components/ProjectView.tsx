@@ -15142,6 +15142,7 @@ export function ProjectView({
             shareRequest, downloadRequest,
             projectName: currentProject.name,
           }}
+          onEditWithAI={handleBrowserUsePrompt}
           onCreatePrototype={(prompt) => handleSend(prompt, [], [])}
           onRefresh={() => { void refreshFileWorkspace(); }}
         /> : <FileWorkspace

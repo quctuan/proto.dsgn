@@ -285,6 +285,34 @@ function findEditableElement(doc: Document, id: string): Element | null {
   );
 }
 
+/** Describe only fields with a unique static source target. Runtime-generated
+ * elements can still be inspected but cannot be mistaken for an HTML element. */
+export function inspectVisualEditSource(source: string, target: { id: string; tagName: string }) {
+  const doc = parseSource(source);
+  if (!doc || !target.id || target.id === '__body__') return null;
+  const element = findEditableElement(doc, target.id);
+  if (!element || element.tagName.toLowerCase() !== target.tagName.toLowerCase()) return null;
+  const explicitId = element.getAttribute('data-od-id');
+  if (explicitId && doc.querySelectorAll(`[data-od-id="${cssEscape(explicitId)}"]`).length !== 1) return null;
+  if (element.closest('script, style, template, textarea, option') && !element.matches('textarea, option')) return null;
+  const isTextContainer = element.matches('button, a, p, span, label, li, td, th, h1, h2, h3, h4, h5, h6, strong, em, small');
+  const leafText = element.children.length === 0 && (isTextContainer || Boolean(element.textContent?.trim()));
+  const node = leafText || isTextContainer ? findSoleMeaningfulTextNode(element) : null;
+  const textPath: number[] = [];
+  for (let child: Node | null = node; child && child !== element && child.parentNode; child = child.parentNode) {
+    textPath.unshift(Array.from(child.parentNode.childNodes).indexOf(child as ChildNode));
+  }
+  const style = (element as HTMLElement).style;
+  return {
+    text: node?.nodeValue ?? (leafText && !element.textContent ? '' : null),
+    textPath: node ? textPath : undefined,
+    attributes: Object.fromEntries(['href', 'src', 'alt', 'placeholder'].map((name) => [name, element.getAttribute(name) ?? ''])),
+    styles: style ? Object.fromEntries([...new Set([
+      ...Array.from(style), ...MANUAL_EDIT_STYLE_PROPS.map(camelToKebab),
+    ])].map((key) => [key, style.getPropertyValue(key)])) : {},
+  };
+}
+
 function applyDynamicBrandKitPatch(doc: Document, patch: ManualEditPatch): { ok: boolean } {
   if (!doc.getElementById('od-brand-payload')) return { ok: false };
   if (patch.kind === 'set-style') {

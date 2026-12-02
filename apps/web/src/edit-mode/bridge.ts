@@ -172,6 +172,10 @@ export function buildManualEditBridge(enabled: boolean): string {
   return `<script data-od-edit-bridge>(function(){
   var enabled = ${JSON.stringify(enabled)};
   var discoverySelector = ${JSON.stringify(MANUAL_EDIT_DISCOVERY_SELECTOR)};
+  var visualDiscoverySelector = discoverySelector + ', input, textarea, select, svg, canvas, video, audio, iframe, picture, form';
+  var visualRuntimeIds = new WeakMap();
+  var visualRuntimeElements = new Map();
+  var nextVisualRuntimeId = 0;
   var hostNodeSelector = ${JSON.stringify(MANUAL_EDIT_HOST_NODE_SELECTOR)};
   var sourcePathAttr = ${JSON.stringify(MANUAL_EDIT_SOURCE_PATH_ATTR)};
   var styleProps = ['fontFamily','fontSize','fontWeight','color','textAlign','lineHeight','letterSpacing','width','height','minHeight','gap','flexDirection','justifyContent','alignItems','backgroundColor','opacity','padding','paddingTop','paddingRight','paddingBottom','paddingLeft','margin','marginTop','marginRight','marginBottom','marginLeft','border','borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','borderStyle','borderColor','borderRadius','transform','display'];
@@ -192,8 +196,19 @@ export function buildManualEditBridge(enabled: boolean): string {
   }
   function stableId(el){
     var explicit = el.getAttribute('data-od-id');
+    var sourcePath = el.getAttribute(sourcePathAttr);
+    var anchor = explicit || sourcePath;
+    if (visualEdit && (!anchor || document.querySelectorAll('[' + (explicit ? 'data-od-id' : sourcePathAttr) + '="' + cssEscapeId(anchor) + '"]').length !== 1)) {
+      var runtimeId = visualRuntimeIds.get(el);
+      if (!runtimeId) {
+        runtimeId = 'visual-runtime-' + (++nextVisualRuntimeId);
+        visualRuntimeIds.set(el, runtimeId);
+      }
+      visualRuntimeElements.set(runtimeId, el);
+      return runtimeId;
+    }
     if (explicit) return explicit;
-    var generated = el.getAttribute(sourcePathAttr) || el.getAttribute('data-od-runtime-id') || domPath(el);
+    var generated = sourcePath || el.getAttribute('data-od-runtime-id') || domPath(el);
     if (generated) el.setAttribute('data-od-runtime-id', generated);
     return generated || 'unknown';
   }
@@ -268,7 +283,8 @@ export function buildManualEditBridge(enabled: boolean): string {
     });
   }
   function isDiscoveryTarget(el){
-    return !!(el && el.matches && el.matches(discoverySelector));
+    return !!(el && el.matches && !isHostNode(el) && (!visualEdit || !el.closest('[data-od-edit-guides-layer]'))
+      && el.matches(visualEdit ? visualDiscoverySelector : discoverySelector));
   }
   function isTextLeaf(el){
     var text = (el.textContent || '').trim();
@@ -305,7 +321,7 @@ export function buildManualEditBridge(enabled: boolean): string {
   function stylesFor(el){
     var computed = window.getComputedStyle(el);
     var styles = {};
-    styleProps.forEach(function(prop){ styles[prop] = el.style[prop] || computed[prop] || ''; });
+    styleProps.forEach(function(prop){ styles[prop] = (el.style && el.style[prop]) || computed[prop] || ''; });
     return styles;
   }
   function rectFor(el){
@@ -320,6 +336,13 @@ export function buildManualEditBridge(enabled: boolean): string {
   }
   function computedSummaryFor(el){
     var computed = window.getComputedStyle(el);
+    if (visualEdit) {
+      var summary = {};
+      styleProps.concat(['position', 'fontStyle', 'textDecorationLine', 'left', 'top', 'backgroundImage', 'flexWrap']).forEach(function(prop){
+        summary[prop] = computed[prop] || '';
+      });
+      return summary;
+    }
     return {
       display: computed.display || '',
       position: computed.position || '',
@@ -469,9 +492,11 @@ export function buildManualEditBridge(enabled: boolean): string {
       rect: { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) },
       fields: fields,
       attributes: attrsFor(el),
+      colorTokens: visualEdit && includeOuterHtml ? colorTokensFor(el) : undefined,
       styles: stylesFor(el),
       computedSummary: computedSummaryFor(el),
       parentRect: parentRect,
+      parentDisplay: el.parentElement ? window.getComputedStyle(el.parentElement).display : undefined,
       siblingRects: siblingRects,
       measurements: measurementsFor(ownRect, parentRect, siblingRects),
       alignmentGuides: alignmentGuidesFor(ownRect, parentRect),
@@ -480,9 +505,20 @@ export function buildManualEditBridge(enabled: boolean): string {
       outerHtml: includeOuterHtml ? (el.outerHTML || '').replace(/\\sdata-od-runtime-id="[^"]*"/g, '').replace(/\\sdata-od-source-path="[^"]*"/g, '').replace(/\\sdata-od-id="path-[^"]*"/g, '').replace(/\\sdata-od-edit-selected="[^"]*"/g, '') : ''
     };
   }
+  function colorTokensFor(el){
+    var css = window.getComputedStyle(el), colors = {};
+    for (var i = 0; i < css.length; i++) {
+      var name = css[i];
+      if (!/^--[a-zA-Z0-9_-]+$/.test(name)) continue;
+      var value = css.getPropertyValue(name).trim();
+      if (value && CSS.supports('color', value)) colors[name] = value;
+      if (Object.keys(colors).length >= 100) break;
+    }
+    return colors;
+  }
   function allTargets(){
     annotateBrandKitRuntimeTargets();
-    var nodes = document.body ? document.body.querySelectorAll(discoverySelector) : [];
+    var nodes = document.body ? document.body.querySelectorAll(visualEdit ? visualDiscoverySelector : discoverySelector) : [];
     var targets = [];
     for (var i = 0; i < nodes.length; i++) {
       var rect = nodes[i].getBoundingClientRect();
@@ -570,9 +606,18 @@ export function buildManualEditBridge(enabled: boolean): string {
     });
   }
   function renderSelectedChrome(layer, target){
-    if (!target || !target.rect) return;
+    if (!target || !target.rect || (visualEdit && target.isHidden)) return;
     renderBox(layer, target, 'selected');
     var rect = target.rect;
+    if (visualEdit) {
+      addGuideNode(layer, 'od-visual-tag', { left: rect.x + 'px', top: Math.max(0, rect.y - 20) + 'px' }, target.tagName);
+      if (visualResizeSize(findById(target.id), target.id)) {
+        addGuideNode(layer, 'od-edit-guide-handle od-visual-resize-handle', {
+          left: (rect.x + rect.width) + 'px', top: (rect.y + rect.height) + 'px'
+        });
+      }
+      return;
+    }
     var points = [
       [rect.x, rect.y],
       [rect.x + rect.width / 2, rect.y],
@@ -755,7 +800,7 @@ export function buildManualEditBridge(enabled: boolean): string {
     annotateBrandKitRuntimeTargets();
     var el = event.target;
     while (el && el !== document.documentElement) {
-      if (el !== document.body && el !== document.documentElement && isSourceMappable(el) && isDiscoveryTarget(el)) {
+      if (el !== document.body && (visualEdit || isSourceMappable(el)) && isDiscoveryTarget(el)) {
         return el;
       }
       el = el.parentElement;
@@ -865,6 +910,10 @@ export function buildManualEditBridge(enabled: boolean): string {
   function findById(id){
     if (!id) return null;
     if (id === '__body__') return document.body;
+    if (visualEdit && id.indexOf('visual-runtime-') === 0) {
+      var runtimeEl = visualRuntimeElements.get(id);
+      return runtimeEl && runtimeEl.isConnected ? runtimeEl : null;
+    }
     var el = document.querySelector('[data-od-id="' + cssEscapeId(id) + '"]')
           || document.querySelector('[data-od-runtime-id="' + cssEscapeId(id) + '"]')
           || document.querySelector('[' + sourcePathAttr + '="' + cssEscapeId(id) + '"]');
@@ -903,10 +952,138 @@ export function buildManualEditBridge(enabled: boolean): string {
       window.parent.postMessage({ type: 'od-edit-preview-style-applied', id: id, version: Number(version) || 0, ok: false, error: e && e.message ? String(e.message) : 'Could not apply preview styles' }, '*');
     }
   }
+  var visualEdit = false;
+  var visualReverts = [];
+  var visualResize = null;
+  function visualResizeSize(el, id){
+    if (!el || !el.style || id.indexOf('visual-runtime-') === 0) return null;
+    var css = window.getComputedStyle(el);
+    if (css.transform !== 'none' || (css.display === 'inline' && el.tagName !== 'IMG') || css.display === 'contents' || css.aspectRatio !== 'auto') return null;
+    if (el.parentElement && /flex|grid/.test(window.getComputedStyle(el.parentElement).display)) return null;
+    if (el.style.getPropertyPriority('width') || el.style.getPropertyPriority('height')) return null;
+    var width = parseFloat(css.width), height = parseFloat(css.height);
+    return width > 0 && height > 0 ? { width: width, height: height } : null;
+  }
+  function finishVisualResize(commit){
+    var resize = visualResize;
+    if (!resize) return;
+    visualResize = null;
+    if (resize.applied === resize.el.style.cssText) resize.el.style.cssText = resize.original;
+    if (document.documentElement.hasPointerCapture(resize.pointer)) document.documentElement.releasePointerCapture(resize.pointer);
+    if (commit && resize.next) {
+      justDragged = true;
+      setTimeout(function(){ justDragged = false; }, 0);
+      window.parent.postMessage({ type: 'od-visual-resize', id: resize.id, width: resize.next.width, height: resize.next.height }, '*');
+    }
+    renderSelectedChromeForCurrent();
+  }
+  document.addEventListener('pointerdown', function(ev){
+    if (!visualEdit || !enabled || ev.button !== 0 || !ev.target.closest || !ev.target.closest('.od-visual-resize-handle')) return;
+    var el = findById(selectedTargetId);
+    var size = visualResizeSize(el, selectedTargetId || '');
+    if (!size) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    document.documentElement.setPointerCapture(ev.pointerId);
+    visualResize = { el: el, id: selectedTargetId, size: size, original: el.style.cssText, applied: el.style.cssText,
+      pointer: ev.pointerId, x: ev.clientX, y: ev.clientY, next: null };
+  }, true);
+  document.addEventListener('pointermove', function(ev){
+    if (!visualResize || visualResize.pointer !== ev.pointerId) return;
+    ev.stopImmediatePropagation();
+    var resize = visualResize, dx = ev.clientX - resize.x, dy = ev.clientY - resize.y;
+    if (!resize.next && Math.abs(dx) + Math.abs(dy) < 3) return;
+    var width = Math.max(1, Math.round(resize.size.width + dx));
+    var height = Math.max(1, Math.round(resize.size.height + dy));
+    if (ev.shiftKey || resize.el.tagName === 'IMG') {
+      var factor = Math.abs(dx / resize.size.width) >= Math.abs(dy / resize.size.height) ? width / resize.size.width : height / resize.size.height;
+      width = Math.max(1, Math.round(resize.size.width * factor));
+      height = Math.max(1, Math.round(resize.size.height * factor));
+    }
+    resize.el.style.width = width + 'px';
+    resize.el.style.height = height + 'px';
+    resize.applied = resize.el.style.cssText;
+    resize.next = { width: width, height: height };
+    renderSelectedChromeForCurrent();
+  }, true);
+  document.addEventListener('pointerup', function(ev){
+    if (!visualResize || visualResize.pointer !== ev.pointerId) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    finishVisualResize(true);
+  }, true);
+  ['pointercancel', 'lostpointercapture'].forEach(function(type){
+    document.addEventListener(type, function(ev){
+      if (visualResize && visualResize.pointer === ev.pointerId) finishVisualResize(false);
+    }, true);
+  });
+  function resetVisualPreview(){
+    finishVisualResize(false);
+    visualReverts.reverse().forEach(function(revert){ revert(); });
+    visualReverts = [];
+  }
+  function applyVisualPreview(edits, requestId){
+    resetVisualPreview();
+    var missing = false;
+    edits.forEach(function(change){
+      var el = findById(change.target.id);
+      if (!el || !el.isConnected || el.tagName.toLowerCase() !== change.target.tagName) { missing = true; return; }
+      if (change.key === 'text') {
+        var node = el;
+        if (change.textPath) change.textPath.forEach(function(index){ node = node && node.childNodes[index]; });
+        if (node && node.nodeType === 3 && node.nodeValue === change.before) {
+          var text = node.nodeValue;
+          visualReverts.push(function(){ if (node.nodeValue === change.value) node.nodeValue = text; });
+          node.nodeValue = change.value;
+        } else if (!change.textPath && el.children.length === 0 && !el.textContent) {
+          visualReverts.push(function(){ if (el.textContent === change.value) el.textContent = ''; });
+          el.textContent = change.value;
+        } else missing = true;
+      } else if (['href', 'src', 'alt', 'placeholder'].includes(change.key)) {
+        var previous = el.getAttribute(change.key);
+        visualReverts.push(function(){
+          if (el.getAttribute(change.key) !== (change.value || null)) return;
+          if (previous === null) el.removeAttribute(change.key);
+          else el.setAttribute(change.key, previous);
+        });
+        if (change.value) el.setAttribute(change.key, change.value);
+        else el.removeAttribute(change.key);
+      } else if (el.style) {
+        var property = camelToKebab(change.key);
+        var value = el.style.cssText;
+        if (change.value) el.style.setProperty(property, change.value);
+        else el.style.removeProperty(property);
+        var applied = el.style.cssText;
+        visualReverts.push(function(){ if (el.style.cssText === applied) el.style.cssText = value; });
+      }
+    });
+    if (missing) resetVisualPreview();
+    renderSelectedChromeForCurrent();
+    var selected = findById(selectedTargetId);
+    window.parent.postMessage({
+      type: 'od-visual-preview-result', requestId: requestId, ok: !missing,
+      target: selected ? targetFrom(selected, true) : null
+    }, '*');
+  }
   window.addEventListener('message', function(ev){
     if (!ev.data) return;
+    if ((visualEdit || ev.data.visualEdit || ev.data.type === 'od-visual-preview' || ev.data.type === 'od-visual-pick') && ev.source !== window.parent) return;
+    if (ev.data.type === 'od-visual-preview' && visualEdit && enabled && Array.isArray(ev.data.changes)) {
+      applyVisualPreview(ev.data.changes, ev.data.requestId);
+      return;
+    }
+    if (ev.data.type === 'od-visual-pick' && visualEdit && enabled) {
+      var candidate = findById(ev.data.id || '');
+      if (candidate) {
+        if (ev.data.hover) renderHoverRelation(targetFrom(candidate, false));
+        else selectVisualTarget(candidate, []);
+      } else if (ev.data.hover) renderSelectedChromeForCurrent();
+      return;
+    }
     if (ev.data.type === 'od-edit-mode') {
       enabled = !!ev.data.enabled;
+      visualEdit = !!ev.data.visualEdit;
+      if (!enabled) resetVisualPreview();
       document.documentElement.toggleAttribute('data-od-edit-mode', enabled);
       if (!enabled) {
         // Leaving edit mode commits the pending inline edit rather than
@@ -1013,7 +1190,7 @@ export function buildManualEditBridge(enabled: boolean): string {
   // pointermove/pointerup. We don't preventDefault here so a plain press that
   // never moves still behaves as a normal click (select / enter text-edit).
   document.addEventListener('pointerdown', function(ev){
-    if (!enabled || activeTextEdit) return;
+    if (!enabled || visualEdit || activeTextEdit) return;
     if (ev.button !== undefined && ev.button !== 0) return;
     if (ev.target && ev.target.closest && ev.target.closest('[data-od-editing="true"]')) return;
     var el = closestTarget(ev);
@@ -1043,13 +1220,49 @@ export function buildManualEditBridge(enabled: boolean): string {
     if (drag.bumpedDisplay) msg.display = 'inline-block';
     window.parent.postMessage(msg, '*');
   }, true);
+  function selectVisualTarget(el, candidates){
+    visualRuntimeElements.forEach(function(node, id){ if (!node.isConnected) visualRuntimeElements.delete(id); });
+    var target = targetFrom(el, true);
+    var ancestry = [];
+    for (var node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+      if (isDiscoveryTarget(node)) ancestry.unshift(targetFrom(node, false));
+    }
+    setSelectedTarget(target.id);
+    window.parent.postMessage({ type: 'od-edit-select', target: target, ancestry: ancestry, candidates: candidates }, '*');
+  }
+  document.addEventListener('keydown', function(ev){
+    if (!visualEdit || !enabled || ev.isComposing || ev.repeat) return;
+    var key = ev.key.toLowerCase();
+    if (visualResize && key === 'escape') {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      finishVisualResize(false);
+      return;
+    }
+    if (ev.altKey || ((ev.metaKey || ev.ctrlKey) ? !['enter','z'].includes(key) : !['escape','v','h','c','e'].includes(key))) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    window.parent.postMessage({ type:'od-visual-shortcut', key:key, modifier:ev.metaKey || ev.ctrlKey, shift:ev.shiftKey }, '*');
+  }, true);
   document.addEventListener('click', function(ev){
     if (!enabled) return;
     if (justDragged) { justDragged = false; ev.preventDefault(); ev.stopPropagation(); return; }
     if (ev.target && ev.target.closest && ev.target.closest('[data-od-editing="true"]')) return;
     ev.preventDefault();
-    ev.stopPropagation();
+    ev.stopImmediatePropagation();
     var el = closestTarget(ev);
+    if (visualEdit && el) {
+      var candidates = (document.elementsFromPoint ? document.elementsFromPoint(ev.clientX, ev.clientY) : [el])
+        .filter(function(node){ return node !== document.body && isDiscoveryTarget(node); })
+        .slice(0, 12).map(function(node){ return targetFrom(node, false); });
+      if (ev.shiftKey) {
+        var parent = el.parentElement;
+        while (parent && parent !== document.body && !isDiscoveryTarget(parent)) parent = parent.parentElement;
+        if (parent && parent !== document.body) el = parent;
+      }
+      selectVisualTarget(el, candidates);
+      return;
+    }
     if (!el) {
       // Clicking empty canvas (no source-mapped ancestor) is the gesture for
       // page-level styles; commit any in-flight edit first so the host and
@@ -1224,12 +1437,15 @@ export function buildManualEditBridge(enabled: boolean): string {
     : function(cb){ return setTimeout(cb, 16); };
   // Guides are drawn in viewport (fixed) coordinates, so any scroll — page or
   // inner container — invalidates them; re-measure the tracked hover element.
-  window.addEventListener('scroll', function(){
+  function refreshGuides(){
     if (!enabled || hoverGuidesScrollScheduled) return;
     hoverGuidesScrollScheduled = true;
     scheduleGuideFrame(function(){
       hoverGuidesScrollScheduled = false;
-      if (!lastHoverEl) return;
+      if (!lastHoverEl) {
+        if (visualEdit) renderSelectedChromeForCurrent();
+        return;
+      }
       if (!lastHoverEl.isConnected) {
         lastHoverEl = null;
         clearGuidesLayer();
@@ -1237,7 +1453,9 @@ export function buildManualEditBridge(enabled: boolean): string {
       }
       renderHoverRelation(targetFrom(lastHoverEl, false));
     });
-  }, true);
+  }
+  window.addEventListener('scroll', refreshGuides, true);
+  window.addEventListener('resize', refreshGuides);
   // Double-tap Command screenshot hotkey (edit mode only). Keyboard focus can
   // live inside the sandboxed iframe, where the host's window listener never
   // hears the keys — detect here and delegate the capture to the host. Two
@@ -1332,6 +1550,18 @@ html[data-od-edit-mode] [data-od-editing="true"] {
   border-radius: 999px;
   background: Canvas;
   box-sizing: border-box;
+}
+html[data-od-edit-mode] [data-od-edit-guides-layer] .od-visual-resize-handle {
+  pointer-events: auto;
+  cursor: nwse-resize !important;
+  touch-action: none;
+}
+[data-od-edit-guides-layer] .od-visual-tag {
+  position: fixed;
+  border-radius: 4px;
+  padding: 2px 5px;
+  color: #fff;
+  background: #177cb2;
 }
 [data-od-edit-guides-layer] .od-edit-guide-line {
   position: fixed;

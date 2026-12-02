@@ -24,6 +24,8 @@ import { SharePanelHeader } from './share/SharePanelHeader';
 import { ShareMoreMenu } from './share/ShareMoreMenu';
 import shareEntryStyles from './share/ShareEntry.module.css';
 import { AnchoredMenuShell } from './chat/AnchoredMenuShell';
+import { VisualEditPanel, type VisualEditControls } from './VisualEditPanel';
+import type { VisualEditChange } from '../edit-mode/visual-edit';
 import { createPortal, flushSync } from 'react-dom';
 import { Button, Input, Select } from '@open-design/components';
 import {
@@ -1768,7 +1770,7 @@ function getPreviewDocumentEpoch(key: string): string {
 }
 
 interface Props {
-  workspaceView?: { commentsOpen?: boolean; openComments?: () => void; commentTool?: boolean; mode: 'preview' | 'source'; viewport: 'desktop' | 'tablet' | 'mobile'; inspect?: boolean; inspectSelection?: string | null };
+  workspaceView?: WorkspaceViewerView;
   onInspectTargetChange?: (target: InspectTarget | null) => void;
   projectId: string;
   projectKind: TrackingProjectKind;
@@ -1840,6 +1842,24 @@ interface Props {
   ) => void;
   /** Prevent a second retained viewer from entering Manual Edit. */
   manualEditEntryAllowed?: boolean;
+}
+
+interface WorkspaceViewerView {
+  commentsOpen?: boolean;
+  openComments?: () => void;
+  commentTool?: boolean;
+  mode: 'preview' | 'source';
+  viewport: 'desktop' | 'tablet' | 'mobile';
+  inspect?: boolean;
+  inspectSelection?: string | null;
+  visualEdit?: {
+    enabled: boolean;
+    host: HTMLElement | null;
+    register: (controls: VisualEditControls | null) => void;
+    exit: () => void;
+    shortcut: (key: 'select' | 'pan' | 'comment' | 'edit') => void;
+    openAI?: (prompt: string) => void;
+  };
 }
 
 function FileViewerLoadingSkeleton() {
@@ -7347,7 +7367,7 @@ function HtmlViewer({
   onInspectTargetChange,
   manualEditEntryAllowed = true,
 }: {
-  workspaceView?: { commentsOpen?: boolean; openComments?: () => void; commentTool?: boolean; mode: 'preview' | 'source'; viewport: 'desktop' | 'tablet' | 'mobile'; inspect?: boolean; inspectSelection?: string | null };
+  workspaceView?: WorkspaceViewerView;
   onInspectTargetChange?: (target: InspectTarget | null) => void;
   projectId: string;
   projectKind: TrackingProjectKind;
@@ -8774,6 +8794,22 @@ function HtmlViewer({
   // for hint managing hint box state
   const [openHintBox, setOpenHintBox] = useState(true);
   const [manualEditMode, setManualEditModeRaw] = useState(false);
+  const visualEdit = workspaceView?.visualEdit;
+  const visualEditRef = useRef(visualEdit);
+  visualEditRef.current = visualEdit;
+  const visualControls = useRef<VisualEditControls | null>(null);
+  const visualPreview = useRef<VisualEditChange[]>([]);
+  const visualPreviewRequest = useRef(0);
+  const [visualPreviewError, setVisualPreviewError] = useState('');
+  const [visualAncestry, setVisualAncestry] = useState<ManualEditTarget[]>([]);
+  const [visualCandidates, setVisualCandidates] = useState<ManualEditTarget[]>([]);
+  function postVisualPreview(changes: VisualEditChange[], target = iframeRef.current) {
+    visualPreview.current = changes;
+    const requestId = ++visualPreviewRequest.current;
+    if (!changes.length) setVisualPreviewError('');
+    target?.contentWindow?.postMessage({ type: 'od-visual-preview', requestId, changes }, '*');
+  }
+
   const manualEditLiveStylesRef = useRef<Map<string, {
     styles: Partial<ManualEditStyles>;
     version: number;
@@ -11612,11 +11648,14 @@ function HtmlViewer({
       enabled: boardMode,
       mode: boardTool,
     }, '*');
-    win.postMessage({ type: 'od-edit-mode', enabled: manualEditMode }, '*');
+    win.postMessage({ type: 'od-edit-mode', enabled: manualEditMode, visualEdit: Boolean(visualEditRef.current) }, '*');
     win.postMessage({
       type: 'od-edit-selected-target',
       id: manualEditMode ? selectedManualEditTarget?.id ?? null : null,
     }, '*');
+    if (manualEditMode && visualEditRef.current && visualPreview.current.length) {
+      win.postMessage({ type: 'od-visual-preview', requestId: visualPreviewRequest.current, changes: visualPreview.current }, '*');
+    }
     if (manualEditMode) {
       for (const [id, preview] of manualEditLiveStylesRef.current) {
         win.postMessage({
@@ -12815,7 +12854,7 @@ function HtmlViewer({
     ) {
       postAndConsumePreviewRuntimeState(target);
     }
-    win.postMessage({ type: 'od-edit-mode', enabled: manualEditMode }, '*');
+    win.postMessage({ type: 'od-edit-mode', enabled: manualEditMode, visualEdit: Boolean(visualEditRef.current) }, '*');
     postSelectedManualEditTargetToIframe(manualEditMode ? selectedManualEditTarget?.id ?? null : null);
   }, [
     manualEditMode,
@@ -13366,14 +13405,49 @@ function HtmlViewer({
         && data.type !== 'od-edit-text-commit'
         && data.type !== 'od-edit-text-session'
       ) return;
+      if (visualEditRef.current) {
+        if (ev.source !== iframeRef.current?.contentWindow) return;
+        const message = ev.data;
+        if (message.type === 'od-visual-preview-result') {
+          if (message.requestId !== visualPreviewRequest.current) return;
+          if (message.target?.id === selectedManualEditTargetIdRef.current) {
+            setSelectedManualEditTarget(message.target);
+          }
+          setVisualPreviewError(message.ok ? '' : 'The target changed in this preview. Discard the draft and select the element again.');
+          return;
+        }
+        if (message.type === 'od-visual-resize') {
+          visualControls.current?.resize(message.id, message.width, message.height);
+          return;
+        }
+        if (message.type === 'od-visual-shortcut') {
+          if (message.modifier && message.key === 'enter') visualControls.current?.save();
+          else if (message.modifier && message.key === 'z') visualControls.current?.undo(Boolean(message.shift));
+          else if (message.key === 'escape') visualControls.current?.escape();
+          else {
+            const tools = { v: 'select', h: 'pan', c: 'comment', e: 'edit' } as const;
+            const tool = tools[message.key as keyof typeof tools];
+            if (tool) visualEditRef.current.shortcut(tool);
+          }
+          return;
+        }
+        if (data.type === 'od-edit-select') {
+          setVisualAncestry(Array.isArray(message.ancestry) ? message.ancestry : []);
+          setVisualCandidates(Array.isArray(message.candidates) ? message.candidates : []);
+        }
+        if (data.type === 'od-edit-text-commit' || data.type === 'od-edit-drag-commit') return;
+      }
       if (data.type === 'od-edit-targets' && Array.isArray(data.targets)) {
         setManualEditTargets(data.targets);
         // Target broadcasts can be briefly empty while the iframe/save path is
         // settling; keep the user's inspector selection unless a fresh copy is
         // available to update its metadata.
-        setSelectedManualEditTarget((current) =>
-          current ? data.targets.find((target) => target.id === current.id) ?? current : current,
-        );
+        setSelectedManualEditTarget((current) => {
+          if (!current) return current;
+          const updated = data.targets.find((target) => target.id === current.id);
+          if (!updated) return current;
+          return visualEditRef.current ? { ...updated, colorTokens: current.colorTokens } : updated;
+        });
         const selectedId = selectedManualEditTargetIdRef.current;
         if (selectedId) setTimeout(() => postSelectedManualEditTargetToIframe(selectedId), 0);
         return;
@@ -13400,6 +13474,10 @@ function HtmlViewer({
         // Clicking empty canvas deselects and opens the compact page-styles
         // card — only meaningful for full HTML documents.
         setManualEditHoverTarget(null);
+        if (visualEditRef.current) {
+          void clearManualEditTargetSelection();
+          return;
+        }
         if (typeof source === 'string' && isManualEditFullHtmlDocument(source)) {
           void clearManualEditTargetSelection();
           setManualEditPageStylesOpen(true);
@@ -13786,9 +13864,19 @@ function HtmlViewer({
   exitManualEditModeAfterFlushRef.current = exitManualEditModeAfterFlush;
   const manualEditSafeExitInFlightRef = useRef<Promise<boolean> | null>(null);
   const requestManualEditSafeExitRef = useRef<() => Promise<boolean>>(async () => true);
+  const registerVisualControls = useCallback((controls: VisualEditControls | null) => {
+    visualControls.current = controls;
+    visualEditRef.current?.register(controls ? {
+      ...controls,
+      leave: () => requestManualEditSafeExitRef.current(),
+    } : null);
+  }, []);
   requestManualEditSafeExitRef.current = () => {
     if (manualEditSafeExitInFlightRef.current) return manualEditSafeExitInFlightRef.current;
-    const pending = exitManualEditModeAfterFlushRef.current().finally(() => {
+    const pending = (async () => {
+      if (visualControls.current && !(await visualControls.current.leave())) return false;
+      return exitManualEditModeAfterFlushRef.current();
+    })().finally(() => {
       if (manualEditSafeExitInFlightRef.current === pending) {
         manualEditSafeExitInFlightRef.current = null;
       }
@@ -14049,7 +14137,7 @@ function HtmlViewer({
     }
   }
 
-  async function applyManualEdit(patch: ManualEditPatch, label: string): Promise<boolean> {
+  async function applyManualEdit(patch: ManualEditPatch, label: string, expectedSource?: string): Promise<boolean> {
     const startedAt = performance.now();
     let resultTracked = false;
     const finish = (
@@ -14073,13 +14161,18 @@ function HtmlViewer({
     setManualEditError(null);
     try {
       const baseSource = sourceRef.current;
+      if (expectedSource !== undefined && baseSource !== expectedSource) {
+        setManualEditError('The file has changed. Discard this draft to edit the latest version.');
+        finish('failed', 'source_conflict');
+        return false;
+      }
       const result = applyManualEditPatch(baseSource, patch);
       if (!result.ok) {
         setManualEditError(result.error ?? 'Could not apply edit.');
         finish('failed', 'patch_invalid');
         return false;
       }
-      if (!(await confirmManualEditHistorySource(
+      if (expectedSource === undefined && !(await confirmManualEditHistorySource(
         baseSource,
         'The file changed outside manual edit mode. Refreshing before applying manual edits.',
       ))) {
@@ -14099,12 +14192,20 @@ function HtmlViewer({
         artifactManifest: file.artifactManifest,
         versionSource: 'manual',
         versionLabel: label,
+        expectedContent: expectedSource,
         ...(parentVersionId ? { parentVersionId } : {}),
       }, workspaceContext);
       if (!saved.ok) {
         const status = 'status' in saved ? saved.status : undefined;
         const code = 'code' in saved ? saved.code : undefined;
         const message = 'message' in saved ? saved.message : 'Unknown save error';
+        if (expectedSource !== undefined && status === 409) {
+          const conflict = 'The file has changed. Discard this draft to edit the latest version.';
+          await confirmManualEditHistorySource(expectedSource, conflict);
+          setManualEditError(conflict);
+          finish('failed', 'source_conflict');
+          return false;
+        }
         setManualEditError(
           `Could not save the edited file${status ? ` (${status}${code ? ` ${code}` : ''})` : ''}: ${message}`,
         );
@@ -14119,6 +14220,7 @@ function HtmlViewer({
         afterSource: result.source,
         createdAt: Date.now(),
       };
+      if (expectedSource !== undefined) visualPreview.current = [];
       setSource(result.source);
       sourceRef.current = result.source;
       setInlinedSource(null);
@@ -14177,7 +14279,9 @@ function HtmlViewer({
       syncRetainedManualEditDocument(result.source, patch);
       setManualEditError(null);
       finish('success');
-      await onFileSaved?.();
+      if (expectedSource !== undefined) {
+        try { await onFileSaved?.(); } catch { setManualEditError('Changes saved. Refresh the workspace to update the file list.'); }
+      } else await onFileSaved?.();
       return true;
     } catch (error) {
       finish('failed', 'unknown');
@@ -14198,6 +14302,7 @@ function HtmlViewer({
     setSource(persisted);
     sourceRef.current = persisted;
     setInlinedSource(null);
+    if (visualEditRef.current?.enabled) setManualEditFrozenSource(persisted);
     manualEditPersistedDocumentRef.current = null;
     setManualEditHistory([]);
     setManualEditUndone([]);
@@ -14247,6 +14352,7 @@ function HtmlViewer({
         artifactManifest: file.artifactManifest,
         versionSource: 'manual',
         versionLabel: `Undo ${latest.label}`,
+        expectedContent: visualEditRef.current ? latest.afterSource : undefined,
         ...(parentVersionId ? { parentVersionId } : {}),
       }, workspaceContext);
       if (!saved.ok) {
@@ -14311,6 +14417,7 @@ function HtmlViewer({
         artifactManifest: file.artifactManifest,
         versionSource: 'manual',
         versionLabel: `Redo ${latest.label}`,
+        expectedContent: visualEditRef.current ? latest.beforeSource : undefined,
         ...(parentVersionId ? { parentVersionId } : {}),
       }, workspaceContext);
       if (!saved.ok) {
@@ -15652,7 +15759,7 @@ function HtmlViewer({
       manualEditActivationPendingRef.current = true;
       void capturePreviewRuntimeState(urlPreviewIframeRef.current)
         .then((state) => {
-          if (previewFileIdentityRef.current !== activationFileIdentity) return;
+          if (previewFileIdentityRef.current !== activationFileIdentity || (visualEditRef.current && !visualEditRef.current.enabled)) return;
           if (state) {
             previewRuntimeStateRef.current = state;
             previewRuntimeStateRestoreIdRef.current = null;
@@ -15667,6 +15774,12 @@ function HtmlViewer({
     closeArtifactToolMenus();
     void exitManualEditModeAfterFlush();
   }
+
+  const visualEditActivation = useRef(activateManualEditTool);
+  visualEditActivation.current = activateManualEditTool;
+  useEffect(() => {
+    if (visualEdit?.enabled && workspaceActive && !manualEditMode && !viewerOnly) visualEditActivation.current();
+  }, [visualEdit?.enabled, workspaceActive, viewerOnly]);
 
   function queueCurrentDraft() {
     const note = commentDraft.trim();
@@ -16873,7 +16986,31 @@ function HtmlViewer({
   const manualEditPanelActive =
     manualEditMode && (!!selectedManualEditTarget || manualEditPageCardActive);
   const manualEditResetAvailable = selectedManualEditTarget ? manualEditDraftDirty : false;
-  const manualEditPanel = manualEditPanelActive ? (
+  const workspaceVisualPanel = visualEdit?.enabled && visualEdit.host && workspaceActive
+    ? createPortal(<VisualEditPanel
+      source={source} fileName={file.name} target={manualEditMode ? selectedManualEditTarget : null}
+      ancestry={visualAncestry} candidates={visualCandidates}
+      busy={manualEditSaving} readOnly={Boolean(viewerOnly)} error={manualEditError} previewError={visualPreviewError}
+      preview={postVisualPreview}
+      persist={async (base, next) => {
+        const ok = await applyManualEdit({ kind: 'set-full-source', source: next }, 'Visual Edit', base);
+        if (ok) visualPreview.current = [];
+        return ok;
+      }}
+      pick={(id, hover) => iframeRef.current?.contentWindow?.postMessage({ type: 'od-visual-pick', id, hover }, '*')}
+      onClose={visualEdit.exit} register={registerVisualControls} openAI={visualEdit.openAI}
+      onClearSelection={() => void clearManualEditTargetSelection()}
+      history={{ undo: manualEditHistory.length > 0, redo: manualEditUndone.length > 0, run: (redo) => {
+        void (redo ? redoManualEdit() : undoManualEdit()).catch(() => setManualEditError('Could not restore the edit.'));
+      } }}
+      uploadImage={async (image) => {
+        const result = await uploadProjectFiles(projectId, [image], undefined, workspaceContext);
+        const path = result.uploaded[0]?.path;
+        return path ? toOwnerRelativePath(file.name, path) : null;
+      }}
+    />, visualEdit.host)
+    : null;
+  const manualEditPanel = !visualEdit && manualEditPanelActive ? (
     <ManualEditPanel
       targets={manualEditTargets}
       selectedTarget={selectedManualEditTarget}
@@ -18149,7 +18286,8 @@ function HtmlViewer({
             onMouseLeave={manualEditMode ? clearManualEditHover : undefined}
           >
             {manualEditPanel}
-            {manualEditHoverAffordance}
+            {workspaceVisualPanel}
+            {!visualEdit && manualEditHoverAffordance}
             {showDeckThumbnailRail && !deckThumbnailsCollapsed ? (
               <DeckThumbnailRail
                 count={deckSlideTotal}

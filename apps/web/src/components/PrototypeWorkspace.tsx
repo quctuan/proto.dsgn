@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import type { VisualEditControls } from './VisualEditPanel';
 import type { ProjectFile } from '../types';
 import { PropertiesPanel } from './PropertiesPanel';
 import type { InspectTarget } from './FileViewer';
@@ -23,17 +24,20 @@ interface Props {
   onConversationCollapsedChange?: (collapsed: boolean) => void;
   onCreatePrototype: (prompt: string) => Promise<boolean>;
   onRefresh: () => void;
+  onEditWithAI?: (prompt: string) => void;
   viewerProps?: Partial<ComponentProps<typeof FileViewer>>;
 }
 
 /** Design remains a non-interactive board; prototype revisions are separate files. */
-export function PrototypeWorkspace({ projectId, projectName, mewDesignEnabled = false, onMewDesignChange, files, revision, busy, readOnly, onCreatePrototype, onRefresh, viewerProps, presence, conversationCollapsed = false, onConversationCollapsedChange }: Props) {
+export function PrototypeWorkspace({ projectId, projectName, mewDesignEnabled = false, onMewDesignChange, files, revision, busy, readOnly, onCreatePrototype, onRefresh, onEditWithAI, viewerProps, presence, conversationCollapsed = false, onConversationCollapsedChange }: Props) {
   const projectSettingsRef = useRef<HTMLDialogElement>(null);
   const [savingPreset, setSavingPreset] = useState(false);
   const [presetError, setPresetError] = useState('');
   const [tab, setTab] = useState<'canvas' | 'preview'>('canvas');
   const [panel, setPanel] = useState<'pages' | 'comments'>('pages');
   const [tool, setTool] = useState<'select' | 'pan' | 'edit' | 'comment'>('select');
+  const [visualHost, setVisualHost] = useState<HTMLElement | null>(null);
+  const visualControls = useRef<VisualEditControls | null>(null);
   const [inspected, setInspected] = useState<InspectTarget | null>(null);
   const [propertiesCollapsed, setPropertiesCollapsed] = useState(false);
   const [dev, setDev] = useState(false);
@@ -60,7 +64,8 @@ export function PrototypeWorkspace({ projectId, projectName, mewDesignEnabled = 
   const screenDrag = useRef<{ name: string; x: number; y: number; left: number; top: number; width: number; height: number; resize: boolean } | null>(null);
   const [error, setError] = useState('');
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
-  const pages = files.filter(file => /\.html?$/i.test(file.name) && !file.name.startsWith('prototypes/'));
+  const pages = files.filter(file => /\.html?$/i.test(file.name) && !file.name.startsWith('prototypes/'))
+    .sort((first, second) => Number(/^index\.html?$/i.test(second.name)) - Number(/^index\.html?$/i.test(first.name)));
   const prototypes = files.filter(file => file.name.startsWith('prototypes/') && /\.html?$/i.test(file.name));
   const sourceFiles = tab === 'canvas' ? pages : prototypes;
   const visible = [
@@ -68,6 +73,39 @@ export function PrototypeWorkspace({ projectId, projectName, mewDesignEnabled = 
     ...copies.flatMap(copy => { const file = sourceFiles.find(item => item.name === copy.fileName); return file ? [{ ...file, boardId: copy.id }] : []; }),
   ].filter(file => !hidden.includes(file.boardId));
   const current = visible.find(file => file.boardId === selected) ?? visible[0];
+  function afterVisualEdit(action: () => void) {
+    const controls = visualControls.current;
+    if (!controls) { action(); return; }
+    void controls.leave().then((allowed) => { if (allowed) action(); });
+  }
+  function changeTool(next: typeof tool) {
+    if (next === 'edit' && (readOnly || !current)) return;
+    if (next === tool && next !== 'edit') return;
+    afterVisualEdit(() => {
+      if (next === 'edit' && tool !== 'edit') {
+        setDev(false);
+        setSelected(current?.boardId ?? null);
+        setTool('edit');
+        return;
+      }
+      setTool(next === 'edit' ? 'select' : next);
+      if (next === 'comment') setPanel('comments');
+    });
+  }
+  function changeTab(next: typeof tab) {
+    if (tab === next) { setWorkspaceMenu(false); return; }
+    afterVisualEdit(() => {
+      setTool('select');
+      setTab(next);
+      setSelected(null);
+      setViewMode('preview');
+      setWorkspaceMenu(false);
+    });
+  }
+  function selectFrame(id: string | null, action?: () => void) {
+    if (id === current?.boardId) { action?.(); return; }
+    afterVisualEdit(() => { setSelected(id); action?.(); });
+  }
   useEffect(() => { setInspected(null); }, [selected, projectId, tab]);
   function frameGeometry(id: string, index = 0) { return geometry[id] ?? { x: index * 1280, y: 0, width: 1200, height: 900 }; }
   function responsiveName(width: number) { return width >= 1024 ? 'Desktop' : width >= 600 ? 'Tablet' : 'Mobile'; }
@@ -150,18 +188,18 @@ export function PrototypeWorkspace({ projectId, projectName, mewDesignEnabled = 
     } catch { setError('Could not create prototype. Try again.'); }
     finally { setCreating(false); }
   }
-  return <section ref={rootRef} className={`proto-workspace ${styles.workspace}`} aria-label="Project workspace" data-sidebar-collapsed={sidebarCollapsed} data-conversation-collapsed={conversationCollapsed} data-dev-mode={dev} onKeyDown={event => { if ((event.target as Element).closest('input, textarea, select, [contenteditable="true"]')) return; if (event.key === 'Escape') { setMenu(null); setZoomMenu(false); setSelected(null); setInspected(null); } if (event.metaKey || event.ctrlKey) { if (['+', '=', '-', '0', '1', '2'].includes(event.key)) { event.preventDefault(); if (event.key === '0') zoomAt(1); else if (event.key === '1') fit(); else if (event.key === '2') fit(true); else zoomAt(zoom * (event.key === '-' ? 1 / 1.2 : 1.2)); } } }}>
+  return <section ref={rootRef} className={`proto-workspace ${styles.workspace}`} aria-label="Project workspace" data-sidebar-collapsed={sidebarCollapsed} data-conversation-collapsed={conversationCollapsed} data-dev-mode={dev} data-visual-edit={tool === 'edit'} onKeyDown={event => { if ((event.target as Element).closest('input, textarea, select, [contenteditable="true"]')) return; if (event.key === 'Escape' && tool === 'edit') { visualControls.current?.escape(); return; } if (event.key === 'Escape') { setMenu(null); setZoomMenu(false); setSelected(null); setInspected(null); } if (event.metaKey || event.ctrlKey) { if (tool === 'edit' && ['z', 'Enter'].includes(event.key)) { event.preventDefault(); if (event.key === 'z') visualControls.current?.undo(event.shiftKey); else visualControls.current?.save(); return; } if (['+', '=', '-', '0', '1', '2'].includes(event.key)) { event.preventDefault(); if (event.key === '0') zoomAt(1); else if (event.key === '1') fit(); else if (event.key === '2') fit(true); else zoomAt(zoom * (event.key === '-' ? 1 / 1.2 : 1.2)); } } }}>
       {sidebarCollapsed && <div className={styles.compactProject} data-board-menu>
       {onMewDesignChange && <button type="button" className={styles.projectSettingsButton} aria-label="Project settings" title="Project settings" onClick={() => { setPresetError(''); projectSettingsRef.current?.showModal(); }}><Icon name="settings" size={16} /></button>}
         <button className={styles.projectMenuTrigger} aria-label="Workspace menu" aria-haspopup="menu" aria-expanded={workspaceMenu} onClick={() => setWorkspaceMenu(!workspaceMenu)}><Icon name="folder" size={16} /><strong>{projectName || 'Untitled project'}</strong><Icon name="chevron-down" size={12} /></button>
         <button type="button" aria-label="Expand sidebar" title="Expand sidebar" aria-controls={`flows-${projectId}`} aria-expanded={false} onClick={() => setSidebarCollapsed(false)}><Icon name="panel-left" size={16} /></button>
-        {workspaceMenu && <div className={styles.workspaceMenu} role="menu" aria-label="Workspace views"><button role="menuitemradio" aria-checked={tab === 'canvas'} onClick={() => { setTab('canvas'); setSelected(null); setViewMode('preview'); setWorkspaceMenu(false); }}>Screens</button><button role="menuitemradio" aria-checked={tab === 'preview'} onClick={() => { setTab('preview'); setSelected(null); setViewMode('preview'); setWorkspaceMenu(false); }}>Prototype</button></div>}
+        {workspaceMenu && <div className={styles.workspaceMenu} role="menu" aria-label="Workspace views"><button role="menuitemradio" aria-checked={tab === 'canvas'} onClick={() => changeTab('canvas')}>Screens</button><button role="menuitemradio" aria-checked={tab === 'preview'} onClick={() => changeTab('preview')}>Prototype</button></div>}
       </div>}
     <header className="proto-workspace__bar" aria-label="Workspace toolbar" hidden={sidebarCollapsed}>
       <div className={styles.viewControls}>
         <div className={styles.segment} role="tablist" aria-label="Project mode">
-          <button role="tab" aria-selected={tab === 'canvas'} onClick={() => { setTab('canvas'); setSelected(null); setViewMode('preview'); }}><Icon name="eye" size={16} />Screens</button>
-          <button role="tab" aria-selected={tab === 'preview'} onClick={() => { setTab('preview'); setSelected(null); setViewMode('preview'); }}><Icon name="file-code" size={16} />Prototype</button>
+          <button role="tab" aria-selected={tab === 'canvas'} onClick={() => changeTab('canvas')}><Icon name="eye" size={16} />Screens</button>
+          <button role="tab" aria-selected={tab === 'preview'} onClick={() => changeTab('preview')}><Icon name="file-code" size={16} />Prototype</button>
         </div>
         <ResponsiveDevicePicker value={current ? responsiveName(frameGeometry(current.boardId, visible.indexOf(current)).width).toLowerCase() as ResponsiveDevice : viewport} onChange={(value, width) => { setViewport(value); if (current) { const g = frameGeometry(current.boardId, visible.indexOf(current)); setGeometry(old => ({ ...old, [current.boardId]: { ...g, width } })); } }} />
       </div>
@@ -170,7 +208,7 @@ export function PrototypeWorkspace({ projectId, projectName, mewDesignEnabled = 
       {presence}
       {onMewDesignChange && <button type="button" className={styles.projectSettingsButton} aria-label="Project settings" title="Project settings" onClick={() => { setPresetError(''); projectSettingsRef.current?.showModal(); }}><Icon name="settings" size={16} /></button>}
       <div id={APP_CHROME_FILE_ACTIONS_ID} className="proto-workspace__publish" data-app-chrome-file-actions="true" />
-      {tab === 'canvas' && <button className={`proto-workspace__create ${styles.create}`} disabled={busy || creating || readOnly || !pages.length} onClick={() => void createPrototype()}>{busy || creating ? 'Creating…' : 'Create prototype'}</button>}</div>
+      {tab === 'canvas' && <button className={`proto-workspace__create ${styles.create}`} disabled={busy || creating || readOnly || !pages.length} onClick={() => afterVisualEdit(() => { setTool('select'); void createPrototype(); })}>{busy || creating ? 'Creating…' : 'Create prototype'}</button>}</div>
     </header>
       <dialog ref={projectSettingsRef} className={styles.projectSettings} aria-labelledby="proto-project-settings-title">
         <h2 id="proto-project-settings-title">Project settings</h2>
@@ -191,25 +229,35 @@ export function PrototypeWorkspace({ projectId, projectName, mewDesignEnabled = 
         {presetError && <p role="alert">{presetError}</p>}
         <form method="dialog"><button type="submit">Done</button></form>
       </dialog>
-    {!dev && conversationCollapsed && <div className={styles.agentRestore}><strong>Agent</strong><button type="button" aria-label="Expand conversation pane" title="Expand conversation pane" onClick={() => onConversationCollapsedChange?.(false)}><Icon name="panel-left" size={18} /></button></div>}
+    {tool === 'edit' && <div ref={setVisualHost} className={styles.visualEditHost} />}
+    {!dev && tool !== 'edit' && conversationCollapsed && <div className={styles.agentRestore}><strong>Agent</strong><button type="button" aria-label="Expand conversation pane" title="Expand conversation pane" onClick={() => onConversationCollapsedChange?.(false)}><Icon name="panel-left" size={18} /></button></div>}
     {dev && (propertiesCollapsed ? <div className={styles.agentRestore}><strong>Properties</strong><button aria-label="Expand properties" onClick={() => setPropertiesCollapsed(false)}><Icon name="panel-left" size={18} /></button></div> : <PropertiesPanel target={inspected} fileName={current?.name} frame={current ? frameGeometry(current.boardId, visible.indexOf(current)) : null} onCollapse={() => setPropertiesCollapsed(true)} onPage={() => setInspected(null)} />)}
     {error && <div role="alert" className="proto-workspace__error">{error}</div>}
     <div className="proto-workspace__body">
       <div ref={stageRef} className={`proto-workspace__stage is-${tab} tool-${tool}`} tabIndex={0} aria-label="Infinite canvas"
-        onPointerDown={event => { if (!event.currentTarget.contains(event.target as Node)) return; if (event.button === 2) return; if (event.target === event.currentTarget) setSelected(null); if (tool !== 'pan' && event.button !== 1 && event.target !== event.currentTarget) return; event.currentTarget.setPointerCapture(event.pointerId); drag.current = { x: event.clientX, y: event.clientY, left: offset.x, top: offset.y }; }}
+        onPointerDown={event => { if (!event.currentTarget.contains(event.target as Node)) return; if (event.button === 2) return; if (event.target === event.currentTarget && tool !== 'edit') setSelected(null); if (tool !== 'pan' && event.button !== 1 && event.target !== event.currentTarget) return; event.currentTarget.setPointerCapture(event.pointerId); drag.current = { x: event.clientX, y: event.clientY, left: offset.x, top: offset.y }; }}
         onPointerMove={event => { const screen = screenDrag.current; if (screen) { const dx = (event.clientX - screen.x) / zoom; const dy = (event.clientY - screen.y) / zoom; setGeometry(value => ({ ...value, [screen.name]: { x: screen.left + (screen.resize ? 0 : dx), y: screen.top + (screen.resize ? 0 : dy), width: Math.max(320, screen.width + (screen.resize ? dx : 0)), height: Math.max(240, screen.height + (screen.resize ? dy : 0)) } })); } if (drag.current) setOffset({ x: drag.current.left + event.clientX - drag.current.x, y: drag.current.top + event.clientY - drag.current.y }); }}
         onPointerUp={() => { drag.current = null; commitGeometry(); }} onPointerCancel={() => { drag.current = null; }}>
         {visible.length ? <div className="proto-workspace__world" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`, "--comment-world-zoom": zoom } as React.CSSProperties}>
-          {(tab === 'preview' ? (current ? [current] : []) : visible).map((file, index) => <article key={file.boardId} data-frame-id={file.boardId} aria-label={`Screen ${aliases[file.boardId] || file.name}`} className={`proto-workspace__screen${selected === file.boardId ? ' is-selected' : ''}`} style={{ left: frameGeometry(file.boardId, index).x, top: frameGeometry(file.boardId, index).y, width: frameGeometry(file.boardId, index).width, height: frameGeometry(file.boardId, index).height }} onContextMenu={event => { event.preventDefault(); setSelected(file.boardId); setMenu({ x: Math.min(event.clientX, window.innerWidth - 210), y: Math.min(event.clientY, window.innerHeight - 200) }); }} onPointerDown={event => { if (!event.currentTarget.contains(event.target as Node)) return; setSelected(file.boardId); if (!dev && event.button === 0 && tab === 'canvas' && tool === 'select') { event.currentTarget.setPointerCapture(event.pointerId); const g = frameGeometry(file.boardId, index); screenDrag.current = { name: file.boardId, x: event.clientX, y: event.clientY, left: g?.x ?? index * 1280, top: g?.y ?? 0, width: g?.width ?? 1024, height: g?.height ?? 768, resize: false }; } }}>
+          {(tab === 'preview' ? (current ? [current] : []) : visible).map((file, index) => <article key={file.boardId} data-frame-id={file.boardId} aria-label={`Screen ${aliases[file.boardId] || file.name}`} className={`proto-workspace__screen${selected === file.boardId ? ' is-selected' : ''}`} style={{ left: frameGeometry(file.boardId, index).x, top: frameGeometry(file.boardId, index).y, width: frameGeometry(file.boardId, index).width, height: frameGeometry(file.boardId, index).height }} onContextMenu={event => { event.preventDefault(); if (tool === 'edit') return; setSelected(file.boardId); setMenu({ x: Math.min(event.clientX, window.innerWidth - 210), y: Math.min(event.clientY, window.innerHeight - 200) }); }} onPointerDown={event => { if (!event.currentTarget.contains(event.target as Node)) return; if (tool === 'edit') { selectFrame(file.boardId); return; } setSelected(file.boardId); if (!dev && event.button === 0 && tab === 'canvas' && tool === 'select') { event.currentTarget.setPointerCapture(event.pointerId); const g = frameGeometry(file.boardId, index); screenDrag.current = { name: file.boardId, x: event.clientX, y: event.clientY, left: g?.x ?? index * 1280, top: g?.y ?? 0, width: g?.width ?? 1024, height: g?.height ?? 768, resize: false }; } }}>
             <div className="proto-workspace__screen-label"><Icon name="play" size={18} /><strong>{aliases[file.boardId] || responsiveName(frameGeometry(file.boardId, index).width)}</strong><span>{Math.round(frameGeometry(file.boardId, index).width)}</span></div>
-            <div className="proto-workspace__render"><FileViewer {...viewerProps} onInspectTargetChange={current?.boardId === file.boardId ? setInspected : undefined} workspaceView={{ commentsOpen: panel === 'comments', openComments: () => setPanel('comments'), commentTool: tool === 'comment', inspect: dev, inspectSelection: inspected?.selector ?? null, mode: viewMode, viewport: responsiveName(frameGeometry(file.boardId, index).width).toLowerCase() as typeof viewport }} workspaceActive={current?.boardId === file.boardId} shareRequest={current?.boardId === file.boardId ? viewerProps?.shareRequest : null} downloadRequest={current?.boardId === file.boardId ? viewerProps?.downloadRequest : null} commentPortalId={`proto-comments-${projectId}`} projectId={projectId} projectKind="prototype" file={file} filesRefreshKey={revision} onFileSaved={onRefresh} />{!dev && viewMode === 'preview' && tab === 'canvas' && (tool === 'select' || tool === 'pan') && <div className="proto-workspace__shield" aria-label="Static design screen" />}</div>
+            <div className="proto-workspace__render"><FileViewer {...viewerProps} onInspectTargetChange={current?.boardId === file.boardId ? setInspected : undefined} workspaceView={{ commentsOpen: panel === 'comments', openComments: () => setPanel('comments'), commentTool: tool === 'comment', inspect: dev,
+              visualEdit: {
+                enabled: tool === 'edit' && current?.boardId === file.boardId,
+                host: visualHost,
+                register: (controls) => { visualControls.current = controls; },
+                exit: () => changeTool('select'),
+                shortcut: changeTool,
+                openAI: onEditWithAI ? (prompt) => afterVisualEdit(() => { setTool('select'); onEditWithAI(prompt); }) : undefined,
+              },
+              inspectSelection: inspected?.selector ?? null, mode: viewMode, viewport: responsiveName(frameGeometry(file.boardId, index).width).toLowerCase() as typeof viewport }} workspaceActive={current?.boardId === file.boardId} shareRequest={current?.boardId === file.boardId ? viewerProps?.shareRequest : null} downloadRequest={current?.boardId === file.boardId ? viewerProps?.downloadRequest : null} commentPortalId={`proto-comments-${projectId}`} projectId={projectId} projectKind="prototype" file={file} filesRefreshKey={revision} onFileSaved={onRefresh} />{((!dev && viewMode === 'preview' && tab === 'canvas' && (tool === 'select' || tool === 'pan')) || (tool === 'edit' && current?.boardId !== file.boardId)) && <div className="proto-workspace__shield" aria-label="Static design screen" />}</div>
             {tab === 'canvas' && !readOnly && <button className="proto-workspace__resize" aria-label={`Resize ${file.name}`} onPointerDown={event => { event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); const g = frameGeometry(file.boardId, index); screenDrag.current = { name: file.boardId, x: event.clientX, y: event.clientY, left: g?.x ?? index * 1280, top: g?.y ?? 0, width: g?.width ?? 1024, height: g?.height ?? 768, resize: true }; }} />}
           </article>)}
         </div> : <div className="proto-workspace__empty"><strong>{tab === 'canvas' ? 'Your design starts here' : busy ? 'Creating your prototype' : 'Bring your design to life'}</strong><p>{tab === 'canvas' ? 'Add a brief or reference in chat. Ask your agent to create static screens.' : busy ? 'New prototype revisions will appear here when the agent finishes.' : 'Create static screens in Canvas, then choose Create prototype.'}</p></div>}
         <div className="proto-workspace__dock" onPointerDown={event => event.stopPropagation()}>
-          {(['select', 'pan', 'comment', 'edit'] as const).map(item => <button key={item} aria-label={({ select: 'Select', pan: 'Hand', comment: 'Comment', edit: 'Edit' })[item]} title={({ select: 'Select', pan: 'Hand', comment: 'Comment', edit: 'Edit' })[item]} aria-pressed={tool === item} disabled={item === 'edit' && readOnly} onClick={event => { setTool(item); if (item === 'comment') setPanel('comments'); const root = event.currentTarget.closest('.proto-workspace'); const selector = item === 'edit' ? '[data-testid=manual-edit-mode-toggle]' : null; if (selector) (root?.querySelector(`.proto-workspace__screen.is-selected ${selector}`) as HTMLButtonElement | null)?.click(); }}>{item === 'select' || item === 'pan' ? <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{item === 'select' ? <path d="m4 3 16 8-7 2-3 8L4 3Z" /> : <path d="M8 12V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6c0 4-2.5 6-6 6h-1c-2 0-3.5-1-5-3l-4-5a1.5 1.5 0 0 1 2-2l2 2Z" />}</svg> : <Icon name={item === 'comment' ? 'comment' : 'pencil'} size={20} />}</button>)}
+          {(['select', 'pan', 'comment', 'edit'] as const).map(item => <button key={item} aria-label={({ select: 'Select', pan: 'Hand', comment: 'Comment', edit: 'Edit' })[item]} aria-keyshortcuts={({ select: 'V', pan: 'H', comment: 'C', edit: 'E' })[item]} title={({ select: 'Select', pan: 'Hand', comment: 'Comment', edit: 'Edit' })[item]} aria-pressed={tool === item} disabled={item === 'edit' && (readOnly || !current)} onClick={() => changeTool(item)}>{item === 'select' || item === 'pan' ? <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{item === 'select' ? <path d="m4 3 16 8-7 2-3 8L4 3Z" /> : <path d="M8 12V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-5a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v6c0 4-2.5 6-6 6h-1c-2 0-3.5-1-5-3l-4-5a1.5 1.5 0 0 1 2-2l2 2Z" />}</svg> : <Icon name={item === 'comment' ? 'comment' : 'pencil'} size={20} />}</button>)}
           <span className="proto-workspace__divider" />
-          <div className={styles.modeSwitch} role="group" aria-label="Workspace mode"><button aria-label="View mode" title="View mode" aria-pressed={!dev} onClick={() => { setDev(false); setViewMode('preview'); setInspected(null); }}><Icon name="layout" size={18} /></button><button aria-label="Dev mode" title="Dev mode" aria-pressed={dev} onClick={() => { setDev(true); setViewMode('preview'); setPropertiesCollapsed(false); setInspected(null); }}><Icon name="file-code" size={18} /></button></div>
+          <div className={styles.modeSwitch} role="group" aria-label="Workspace mode"><button aria-label="View mode" title="View mode" aria-pressed={!dev} onClick={() => afterVisualEdit(() => { setTool('select'); setDev(false); setViewMode('preview'); setInspected(null); })}><Icon name="layout" size={18} /></button><button aria-label="Dev mode" title="Dev mode" aria-pressed={dev} onClick={() => afterVisualEdit(() => { setTool('select'); setDev(true); setViewMode('preview'); setPropertiesCollapsed(false); setInspected(null); })}><Icon name="file-code" size={18} /></button></div>
           <div className={styles.zoomControl} data-board-menu>
             <button aria-label="Zoom options" aria-haspopup="menu" aria-expanded={zoomMenu} onClick={() => setZoomMenu(!zoomMenu)}>{Math.round(zoom * 100)}%<Icon name="chevron-down" size={14} /></button>
             {zoomMenu && <div role="menu" aria-label="Zoom" className={styles.zoomMenu}>
@@ -227,7 +275,7 @@ export function PrototypeWorkspace({ projectId, projectName, mewDesignEnabled = 
       <aside id={`flows-${projectId}`} className="proto-workspace__inspector" hidden={sidebarCollapsed}>
         <div className={styles.sidebarHeader}><strong>{projectName || 'Untitled project'}</strong><button type="button" aria-label="Collapse sidebar" title="Collapse sidebar" aria-controls={`flows-${projectId}`} aria-expanded={true} onClick={() => setSidebarCollapsed(true)}><Icon name="panel-left" size={18} /></button></div>
         <div className="proto-workspace__panel-tabs" role="tablist" aria-label="Project navigation"><button role="tab" aria-selected={panel === 'pages'} onClick={() => setPanel('pages')}>Flows</button><button role="tab" aria-selected={panel === 'comments'} onClick={() => setPanel('comments')}>Comment</button></div>
-        {panel === 'pages' ? <><div className="proto-workspace__section-label">{tab === 'canvas' ? 'Design screens' : 'Prototype revisions'}<span>{visible.length}</span></div>{visible.map((file, index) => <button key={file.boardId} className="proto-workspace__page" aria-current={selected === file.boardId ? 'page' : undefined} onClick={() => { setSelected(file.boardId); const g = frameGeometry(file.boardId, index); setOffset({ x: (sidebarCollapsed ? 80 : 280) - g.x * zoom, y: 140 - g.y * zoom }); }}><span className="proto-workspace__page-icon">▤</span><span>{aliases[file.boardId] || file.name.replace(/^prototypes\//, '')}</span></button>)}{!visible.length && <p className="proto-workspace__hint">{tab === 'canvas' ? 'Screens created by your agent appear here.' : 'Each generated revision appears here.'}</p>}</> : <div className="proto-workspace__comments"><p className="proto-workspace__hint">Click a point on a screen to leave a comment.</p><div id={`proto-comments-${projectId}`} /></div>}
+        {panel === 'pages' ? <><div className="proto-workspace__section-label">{tab === 'canvas' ? 'Design screens' : 'Prototype revisions'}<span>{visible.length}</span></div>{visible.map((file, index) => <button key={file.boardId} className="proto-workspace__page" aria-current={selected === file.boardId ? 'page' : undefined} onClick={() => selectFrame(file.boardId, () => { const g = frameGeometry(file.boardId, index); setOffset({ x: (sidebarCollapsed ? 80 : 280) - g.x * zoom, y: 140 - g.y * zoom }); })}><span className="proto-workspace__page-icon">▤</span><span>{aliases[file.boardId] || file.name.replace(/^prototypes\//, '')}</span></button>)}{!visible.length && <p className="proto-workspace__hint">{tab === 'canvas' ? 'Screens created by your agent appear here.' : 'Each generated revision appears here.'}</p>}</> : <div className="proto-workspace__comments"><p className="proto-workspace__hint">Click a point on a screen to leave a comment.</p><div id={`proto-comments-${projectId}`} /></div>}
       </aside>
     </div>
     {menu && <div role="menu" aria-label="Screen actions" data-board-menu className={styles.contextMenu} style={{ left: menu.x, top: menu.y }} onPointerDown={event => event.stopPropagation()}>

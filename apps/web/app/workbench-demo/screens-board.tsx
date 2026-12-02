@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowUp, Check, ChevronDown, CircleCheck, Copy, ExternalLink, Folder, Hand, Layers, MessageCircle, Minus, Monitor, MousePointer2, Plus, Redo2, RotateCw, ScanLine, Smartphone, Square, Tablet, Trash2, Type, Undo2, X } from 'lucide-react';
+import { ArrowUp, Check, ChevronDown, CircleCheck, Copy, ExternalLink, Folder, Hand, Layers, MessageCircle, Minus, Monitor, MousePointer2, Pencil, Plus, Redo2, RotateCw, ScanLine, Smartphone, Square, Tablet, Trash2, Type, Undo2, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
 import { renderScreen, screenNames, type Files, type Screen } from './fixture';
 import { Button } from './arc/button';
@@ -33,7 +33,7 @@ type Corner = 'nw' | 'ne' | 'sw' | 'se';
 type SectionId = number | 'group';
 type Resize = { id: SectionId; corner: Corner; start: Point; box: Box; pointer: number };
 type Section = Box & { id: number; name: string };
-type PinAnchor = { screen: Screen; viewport: Point } | { point: Point };
+export type PinAnchor = { screen: Screen; viewport: Point } | { point: Point };
 type MoveTarget = { kind: 'frame'; key: Screen } | { kind: 'section'; id: number } | { kind: 'group' } | { kind: 'pin'; id: number };
 type Move = { target: MoveTarget; start: Point; frames: Screen[]; delta: Point; tip?: Point; pointer: number; zoom: number; moved: boolean };
 type Board = {
@@ -44,6 +44,7 @@ type Board = {
   groupOffset: Point;
   groupSize?: { width: number; height: number };
   groupDeleted?: boolean;
+  deletedFrames?: Screen[];
   notes: CanvasNote[];
   sections: Section[];
   pinAnchors: Partial<Record<number, PinAnchor>>;
@@ -57,7 +58,7 @@ const sectionBox = (start: Point, end: Point): Box => ({
   x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
   width: Math.abs(end.x - start.x), height: Math.abs(end.y - start.y),
 });
-const shortcuts: Record<string, string> = { Select: 'V', Pan: 'H / Space', Text: 'T', Section: 'S', Comment: 'C' };
+const shortcuts: Record<string, string> = { Select: 'V', Pan: 'H / Space', Text: 'T', Section: 'S', Comment: 'C', Edit: 'E' };
 const initialBoard: Board = {
   presets: { home: 0, guide: 0 }, names: { ...screenNames }, frameOffsets: { home: origin, guide: origin },
   groupName: 'Field guide', groupOffset: origin, notes: [], sections: [], pinAnchors: {},
@@ -75,17 +76,24 @@ type Props = {
   pins: CommentThread[];
   commentRequest: { tool: 'select' | 'comment' } | null;
   commentActions: CommentActions;
+  previewPinMove: { id: number; anchor: PinAnchor } | null;
+  onPinAnchorsChange: (anchors: Board['pinAnchors']) => void;
   onCommentTool: () => void;
   onClosePin: () => void;
   activePin: number | null;
   onOpenPin: (id: number) => void;
+  visualEdit: boolean;
+  onVisualTool: (enabled: boolean) => void;
+  onVisualToolExit: (panel: 'Agent' | 'Comments', action: () => void) => void;
+  onVisualPick: (frame: HTMLIFrameElement, screen: Screen, x: number, y: number, parent: boolean) => void;
+  onVisualHover: (frame: HTMLIFrameElement, x: number, y: number) => void;
 };
 
 function ToolButton({ label, children, pressed, disabled, onClick }: { label: string; children: ReactNode; pressed?: boolean; disabled?: boolean; onClick: () => void }) {
   return <Button type="button" size="sm" variant="ghost" className={styles.tool} aria-label={label} title={shortcuts[label] ? `${label} (${shortcuts[label]})` : label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>{children}</Button>;
 }
 
-export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onComment, pins, activePin, onOpenPin, commentRequest, commentActions, onCommentTool, onClosePin }: Props) {
+export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onComment, pins, activePin, onOpenPin, commentRequest, commentActions, previewPinMove, onPinAnchorsChange, onCommentTool, onClosePin, visualEdit, onVisualTool, onVisualToolExit, onVisualPick, onVisualHover }: Props) {
   const [history, setHistory] = useState({ past: [] as Board[], board: initialBoard, future: [] as Board[] });
   const { board } = history;
   const frameDocuments = useMemo(() => ({
@@ -140,10 +148,11 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
   const deviceTrigger = useRef<HTMLButtonElement>(null);
   const drag = useRef<{ start: Point; pan: Point } | { start: Point; section: true } | null>(null);
   const suppressClick = useRef(false);
-  const effectiveTool = heldSpace || draggingPan ? 'pan' : tool;
+  const effectiveTool = heldSpace || draggingPan ? 'pan' : visualEdit ? 'edit' : tool;
   const focusCanvas = () => canvas.current?.focus({ preventScroll: true });
-  const rowWidth = screens.reduce((total, key) => total + size(board, key).w, 0);
-  const maxHeight = Math.max(...screens.map(key => size(board, key).h));
+  const visibleScreens = screens.filter(key => !board.deletedFrames?.includes(key));
+  const rowWidth = Math.max(1, visibleScreens.reduce((total, key) => total + size(board, key).w, 0));
+  const maxHeight = Math.max(1, ...visibleScreens.map(key => size(board, key).h));
   const fit = clamp(Math.min((bounds.w - 110) / rowWidth, (bounds.h - 181) / maxHeight, .62));
   const zoom = manualZoom ?? fit;
   const activeThread = effectiveTool === 'pan' || moving ? undefined : pins.find(pin => pin.id === activePin);
@@ -173,6 +182,18 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
       // Layout changes remain available in the current session.
     }
   }, [board, boardLoaded]);
+
+  const appliedPreviewMove = useRef(previewPinMove);
+  useEffect(() => {
+    if (!boardLoaded || !previewPinMove || appliedPreviewMove.current === previewPinMove) return;
+    appliedPreviewMove.current = previewPinMove;
+    const { id, anchor } = previewPinMove;
+    update(current => ({ ...current, pinAnchors: { ...current.pinAnchors, [id]: anchor } }));
+  }, [boardLoaded, previewPinMove]);
+
+  useEffect(() => {
+    if (boardLoaded) onPinAnchorsChange(board.pinAnchors);
+  }, [boardLoaded, board.pinAnchors, onPinAnchorsChange]);
 
   useLayoutEffect(() => {
     if (!fitPending) return;
@@ -369,6 +390,14 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
   }
 
   function chooseTool(next: Tool) {
+    if (visualEdit) {
+      onVisualToolExit(next === 'comment' ? 'Comments' : 'Agent', () => applyTool(next, false));
+      return;
+    }
+    applyTool(next, true);
+  }
+
+  function applyTool(next: Tool, notifyComment: boolean) {
     setTool(next);
     setSelectedSection(null);
     setActiveNote(null);
@@ -378,7 +407,7 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
     setSketch(null);
     setDeviceMenu(false);
     onClosePin();
-    if (next === 'comment') onCommentTool();
+    if (next === 'comment' && notifyComment) onCommentTool();
   }
 
   useEffect(() => {
@@ -523,7 +552,7 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
         id: `section-${id}`, kind: 'section', name,
         select: () => { chooseTool('select'); suppressClick.current = false; selectSection(id); },
       })),
-      ...screens.map((key): Layer => ({
+      ...visibleScreens.map((key): Layer => ({
         id: `frame-${key}`, kind: 'frame', name: board.names[key],
         select: () => { chooseTool('select'); selectFrame(key); },
       })),
@@ -583,6 +612,27 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
       ? { ...current, groupDeleted: true }
       : { ...current, sections: current.sections.filter(section => section.id !== id) });
     setSelectedSection(null);
+    focusCanvas();
+  }
+
+  function deleteSelection() {
+    if (activeThread) {
+      commentActions.onDelete(activeThread.id);
+      onClosePin();
+    } else if (selectedSection !== null) {
+      deleteSection();
+      return;
+    } else if (selectedNote) {
+      update(current => ({ ...current, notes: current.notes.filter(note => note.id !== selectedNote.id) }));
+      setActiveNote(null);
+      setEditingNote(null);
+    } else if (selected && visibleScreens.includes(selected)) {
+      update(current => ({ ...current, deletedFrames: [...(current.deletedFrames ?? []), selected] }));
+      setSelected(null);
+      setDeviceMenu(false);
+    } else {
+      return;
+    }
     focusCanvas();
   }
 
@@ -751,19 +801,24 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
     }
     if ((event.target as HTMLElement).closest('input, textarea, dialog, select, [contenteditable]')) return;
     if (event.key === 'Escape') chooseTool('select');
-    if (selectedSection !== null && effectiveTool === 'select' && (event.key === 'Delete' || event.key === 'Backspace')) {
+    if (!event.defaultPrevented && !event.repeat && !event.nativeEvent.isComposing &&
+      !event.metaKey && !event.ctrlKey && !event.altKey &&
+      (effectiveTool === 'select' || (effectiveTool === 'comment' && activeThread)) &&
+      (event.key === 'Delete' || event.key === 'Backspace')) {
       event.preventDefault();
-      deleteSection();
+      deleteSelection();
       return;
     }
     const key = event.key.toLowerCase();
     if (!event.metaKey && !event.ctrlKey && !event.altKey) {
+      if (key === 'e') { event.preventDefault(); onVisualTool(!visualEdit); return; }
       const tools: Partial<Record<string, Tool>> = { v: 'select', h: 'pan', t: 'text', s: 'section', c: 'comment' };
       const next = tools[key];
       if (next) chooseTool(next);
     }
     if (event.code === 'Digit1' && event.shiftKey) { event.preventDefault(); fitBoard(); }
     if ((event.metaKey || event.ctrlKey) && key === 'z') {
+      if (visualEdit) return;
       event.preventDefault();
       if (event.shiftKey) redo(); else undo();
     }
@@ -861,9 +916,9 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
           }}>{resizeHandles(selectedSection)}</div>}
           {sectionSketch && <div className={styles.sectionBox} data-sketch style={{ left: sectionSketch.x * zoom, top: sectionSketch.y * zoom, width: sectionSketch.width * zoom, height: sectionSketch.height * zoom }} />}
           <div className={styles.frames}>
-            {screens.map(key => {
+            {visibleScreens.map(key => {
               const { w, h, label } = size(board, key);
-              const active = selected === key;
+              const active = (visualEdit ? screen : selected) === key;
               const offset = plus(board.frameOffsets[key], moving?.frames.includes(key) ? moving.delta : origin);
               const name = board.names[key];
               return <article key={key} className={styles.frame} style={{ width: w * zoom, translate: translation(offset) }} data-selected={active}
@@ -881,9 +936,27 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
                 </header>
                 <div className={styles.frameBody} style={{ height: h * zoom }}>
                   <iframe key={refresh[key]} title={name} ref={node => { frameRefs.current[key] = node; }} tabIndex={-1} sandbox="allow-same-origin" srcDoc={frameDocuments[key]} style={{ width: w, height: h, transform: `scale(${zoom})` }} />
-                  <button type="button" data-movable-frame className={styles.frameOverlay} aria-label={tool === 'comment' ? `Comment on ${name}` : `Select ${name} frame`} aria-pressed={tool === 'select' ? active : undefined}
+                  <button type="button" data-movable-frame className={styles.frameOverlay} aria-label={effectiveTool === 'edit' ? `Pick an element on ${name}` : tool === 'comment' ? `Comment on ${name}` : `Select ${name} frame`} aria-pressed={effectiveTool === 'select' ? active : undefined}
+                    onPointerMove={event => {
+                      const frame = frameRefs.current[key];
+                      if (effectiveTool !== 'edit' || !frame) return;
+                      const bounds = frame.getBoundingClientRect();
+                      onVisualHover(frame, (event.clientX - bounds.left) / zoom, (event.clientY - bounds.top) / zoom);
+                    }}
+                    onPointerLeave={() => { const frame = frameRefs.current[key]; if (effectiveTool === 'edit' && frame) onVisualHover(frame, -1, -1); }}
                     onClick={event => {
                       if ((suppressClick.current && event.detail > 0) || effectiveTool === 'pan') return;
+                      if (effectiveTool === 'edit') {
+                        const frame = frameRefs.current[key];
+                        if (!frame) return;
+                        event.stopPropagation();
+                        focusCanvas();
+                        const bounds = frame.getBoundingClientRect();
+                        const x = event.detail ? event.clientX - bounds.left : bounds.width / 2;
+                        const y = event.detail ? event.clientY - bounds.top : bounds.height / 2;
+                        onVisualPick(frame, key, x / zoom, y / zoom, event.shiftKey);
+                        return;
+                      }
                       if (effectiveTool === 'text') {
                         const rect = event.currentTarget.getBoundingClientRect();
                         const location = event.detail ? event : { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 };
@@ -922,7 +995,7 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
             selected={note.id === activeNote}
             enabled={effectiveTool === 'select'}
             editing={note.id === editingNote}
-            onSelect={() => { setActiveNote(note.id); setSelected(null); setSelectedSection(null); setDeviceMenu(false); }}
+            onSelect={() => { onClosePin(); setActiveNote(note.id); setSelected(null); setSelectedSection(null); setDeviceMenu(false); }}
             onEdit={() => setEditingNote(note.id)}
             onEditEnd={() => setEditingNote(null)}
             onChange={patch => changeNote(note.id, patch)}
@@ -958,6 +1031,7 @@ export function ScreensBoard({ files, revision, screen, onSelect, onPreview, onC
       </div>}
       <div className={styles.toolbar} role="group" aria-label="Canvas tools">
         {([{ id: 'select', name: 'Select', Icon: MousePointer2 }, { id: 'pan', name: 'Pan', Icon: Hand }, { id: 'text', name: 'Text', Icon: Type }, { id: 'section', name: 'Section', Icon: Square }, { id: 'comment', name: 'Comment', Icon: MessageCircle }] as const).map(({ id, name, Icon }) => <ToolButton key={id} label={name} pressed={effectiveTool === id} onClick={() => { chooseTool(id); focusCanvas(); }}><Icon /></ToolButton>)}
+        <ToolButton label="Edit" pressed={effectiveTool === 'edit'} onClick={() => { onVisualTool(!visualEdit); focusCanvas(); }}><Pencil /></ToolButton>
         <span className={styles.divider} />
         <ToolButton label="Undo" disabled={!history.past.length} onClick={undo}><Undo2 /></ToolButton>
         <ToolButton label="Redo" disabled={!history.future.length} onClick={redo}><Redo2 /></ToolButton>

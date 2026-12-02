@@ -7921,6 +7921,7 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
           versionLabel,
           versionPrompt,
           parentVersionId: requestedParentVersionId,
+          expectedContentHash,
         } = req.body || {};
         if (typeof name !== 'string' || typeof content !== 'string') {
           return sendApiError(
@@ -7954,6 +7955,10 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
           encoding === 'base64'
             ? Buffer.from(content, 'base64')
             : Buffer.from(content, 'utf8');
+        if (expectedContentHash !== undefined && (
+          requestedSource !== 'manual' || artifact === true ||
+          typeof expectedContentHash !== 'string' || !/^[a-f0-9]{64}$/.test(expectedContentHash)
+        )) return sendApiError(res, 400, 'BAD_REQUEST', 'Invalid manual edit base hash');
         const writeAndCapture = async (versionLock?: HtmlVersionLock) => {
           const parentVersionId = uploadProject && requestedSource === 'manual' && versionLock
             ? await matchedHtmlParentVersionId(
@@ -7963,6 +7968,17 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
               versionLock,
             )
             : undefined;
+          if (expectedContentHash !== undefined) {
+            const current = await readProjectFile(PROJECTS_DIR, projectId, desiredName, uploadProject?.metadata);
+            const hash = createHash('sha256').update(current.buffer).digest('hex');
+            if (hash !== expectedContentHash) {
+              if (current.buffer.equals(buf)) {
+                const { buffer: _buffer, ...meta } = current;
+                return { meta, versionCapture: null };
+              }
+              return null;
+            }
+          }
           const meta = artifact === true
             ? await createProjectArtifactFile({
               projectsRoot: PROJECTS_DIR,
@@ -8009,7 +8025,7 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
             : null;
           return { meta, versionCapture };
         };
-        const { meta, versionCapture } = uploadProject && requestedSource
+        const written = uploadProject && requestedSource
           ? await withProjectFileVersionLock(
             PROJECTS_DIR,
             projectId,
@@ -8018,6 +8034,8 @@ export function registerProjectFileRoutes(app: Express, ctx: RegisterProjectFile
             (versionLock) => writeAndCapture(versionLock),
           )
           : await writeAndCapture();
+        if (!written) return sendApiError(res, 409, 'CONFLICT', 'The file changed before this edit could be saved.');
+        const { meta, versionCapture } = written;
         /** @type {import('@open-design/contracts').ProjectFileResponse} */
         const body = {
           file: meta,

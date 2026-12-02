@@ -1,29 +1,35 @@
 'use client';
 
 import {
-  ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Check, ChevronDown, Code2,
-  Eye, FileCode, History, Layers, MessageCircle, Monitor, MousePointer2,
-  PanelRight, Pencil, Plus, RotateCw, Smartphone, Tablet, X,
+  ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Code2,
+  Eye, FileCode, History, Layers, MessageCircle, Monitor,
+  PanelRight, Pencil, RotateCw, Smartphone, Tablet, X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { VisualEditPanel, type VisualEditControls } from '../../src/components/VisualEditPanel';
+import type { ManualEditTarget } from '../../src/edit-mode/types';
+import type { VisualEditChange } from '../../src/edit-mode/visual-edit';
+import type { ChatMessage } from '@open-design/contracts';
+import { fetchAgents } from '../../src/providers/registry';
+import { createWorkbenchProject, readWorkbenchFiles, runWorkbenchAgent, syncWorkbenchFiles, workbenchAgentId, type WorkbenchProject, type WorkbenchTurnRequest } from './agent-run';
 import { initialFiles, renderScreen, screenFile, screenNames, type FileName, type Files, type Screen } from './fixture';
 import styles from './workbench.module.css';
 import { Button as ArcButton } from './arc/button';
-import { PromptBox } from './prompt-box';
-import { ScreensBoard } from './screens-board';
+import { AgentComposer, type ComposerOptions, type ElementMention } from './agent-composer';
+import { ScreensBoard, type PinAnchor } from './screens-board';
+import { PreviewComments } from './preview-comments';
 import { CommentsPanel, type CommentThread, type CommentActions } from './comment-thread';
+import { highlightWorkbenchTarget, previewWorkbenchDraft, targetInDocument, workbenchTarget } from './visual-selection';
 
 const commentStorageKey = 'proto.dsgn:atlas:comments:v1';
-
-const demoEffort = [{ id: 'quick', label: 'Quick' }];
+const visualStorageKey = 'proto.dsgn:atlas:visual-revisions:v1';
 
 const tabs = ['Preview', 'Screens', 'Code'] as const;
 type Tab = typeof tabs[number];
 type Panel = 'Agent' | 'Visual Edit' | 'Comments';
 
 type Revision = { id: number; label: string; files: Files };
-type Turn = { prompt: string; response: string; revision?: number };
-type Selection = { path: number[]; tag: string; text: string; color: string; size: string; width: number; height: number; editable: boolean };
+type Turn = WorkbenchTurnRequest & { response: string; revision?: number };
 
 const devices = {
   responsive: { label: 'Responsive', width: undefined, icon: Monitor },
@@ -48,16 +54,30 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
   const [frameEpoch, setFrameEpoch] = useState(0);
   const [codeFile, setCodeFile] = useState<FileName>('index.html');
   const [codeDrafts, setCodeDrafts] = useState<Partial<Record<FileName, string>>>({});
-  const [selection, setSelection] = useState<Selection | null>(null);
-  const [editText, setEditText] = useState('');
-  const [editSize, setEditSize] = useState('');
-  const [editColor, setEditColor] = useState('');
+  const [selection, setSelection] = useState<ManualEditTarget | null>(null);
+  const [ancestry, setAncestry] = useState<ManualEditTarget[]>([]);
+  const [candidates, setCandidates] = useState<ManualEditTarget[]>([]);
+  const [visualError, setVisualError] = useState<string | null>(null);
+  const visualFrame = useRef<HTMLIFrameElement | null>(null);
+  const visualControls = useRef<VisualEditControls | null>(null);
+  const restoreVisual = useRef<(() => void) | null>(null);
+  const visualTransition = useRef(false);
+  const registerVisual = useCallback((controls: VisualEditControls | null) => { visualControls.current = controls; }, []);
   const [prompt, setPrompt] = useState('');
-  const [mode, setMode] = useState('Build');
+  const [mentions, setMentions] = useState<ElementMention[]>([]);
+  const [agentConnection, setAgentConnection] = useState<'checking' | 'ready' | 'unavailable'>('checking');
+  const [runState, setRunState] = useState<'idle' | 'preparing' | 'running'>('idle');
+  const [agentProject, setAgentProject] = useState<WorkbenchProject | null>(null);
+  const projectRef = useRef<WorkbenchProject | null>(null);
+  const pendingRun = useRef<{ cancel: AbortController; stream: AbortController } | null>(null);
+  const chatHistory = useRef<ChatMessage[]>([]);
+  const workbenchRef = useRef<HTMLElement>(null);
+  const [pickingForChat, setPickingForChat] = useState(false);
   const [context, setContext] = useState<string[]>([]);
   const [turns, setTurns] = useState<Turn[]>([]);
-  const [commentPoint, setCommentPoint] = useState<{ x: number; y: number } | null>(null);
-  const [commentDraft, setCommentDraft] = useState('');
+  const [pinAnchors, setPinAnchors] = useState<Partial<Record<number, PinAnchor>>>({});
+  const [previewPinMove, setPreviewPinMove] = useState<{ id: number; anchor: PinAnchor } | null>(null);
+  const [previewCommentTool, setPreviewCommentTool] = useState(false);
   const [threads, setThreads] = useState<CommentThread[]>([]);
   const [commentsLoaded, setCommentsLoaded] = useState(false);
   const [currentThread, setCurrentThread] = useState<number | null>(null);
@@ -73,15 +93,64 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const historyRef = useRef<HTMLDivElement>(null);
   const historyTrigger = useRef<HTMLButtonElement>(null);
-  const uploadRef = useRef<HTMLInputElement>(null);
   const revision = revisions.find(item => item.id === revisionId) ?? revisions[0]!;
   const latest = revisions[revisions.length - 1]!;
+  const latestRevision = useRef(latest.id);
+  latestRevision.current = latest.id;
   const readOnly = revision.id !== latest.id;
   const files = revision.files;
   const doc = useMemo(() => renderScreen(files, screen), [files, screen]);
   const revisionThreads = threads.filter(item => item.revision === revisionId);
   const visibleThreads = revisionThreads.filter(item => item.resolved === showResolved);
   const nextDevice = devices[device];
+  const previewPick = useRef(pickAt);
+  previewPick.current = pickAt;
+  const repaintMentions = useRef(paintMentions);
+  repaintMentions.current = paintMentions;
+
+  function checkConnection() {
+    setAgentConnection('checking');
+    void fetchAgents().then(agents => {
+      const codex = agents.find(agent => agent.id === workbenchAgentId);
+      setAgentConnection(codex?.available && codex.authStatus === 'ok' ? 'ready' : 'unavailable');
+    });
+  }
+
+  useEffect(() => {
+    checkConnection();
+    return () => pendingRun.current?.stream.abort();
+  }, []);
+
+  function paintMentions(frame: HTMLIFrameElement, key: Screen) {
+    const document = frame.contentDocument;
+    if (!document?.body) return;
+    for (const target of document.querySelectorAll('[data-proto-chat-target]')) target.removeAttribute('data-proto-chat-target');
+    const matching = mentions.filter(item => item.file === screenFile(key) && item.revision === revisionId);
+    if (!matching.length) return;
+    highlightWorkbenchTarget(frame, null, 'hover');
+    for (const mention of matching) {
+      const target = targetInDocument(document, mention.id);
+      if (target?.localName === mention.tag) target.setAttribute('data-proto-chat-target', '');
+    }
+  }
+
+  useEffect(() => {
+    if (iframeRef.current) repaintMentions.current(iframeRef.current, screen);
+    for (const key of ['home', 'guide'] as const) {
+      const frame = workbenchRef.current?.querySelector<HTMLIFrameElement>(`[data-screen="${key}"] iframe`);
+      if (frame) repaintMentions.current(frame, key);
+    }
+  }, [mentions, screen, doc, tab, revisionId]);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(visualStorageKey) ?? '[]') as Revision[];
+      if (!Array.isArray(saved) || !saved.length || !saved.every(item => item && typeof item.id === 'number'
+        && typeof item.label === 'string' && Object.keys(initialFiles).every(name => typeof item.files?.[name as FileName] === 'string'))) return;
+      setRevisions(saved);
+      setRevisionId(saved.at(-1)!.id);
+    } catch { /* Use the starter project when there is no valid local revision. */ }
+  }, []);
 
   useEffect(() => {
     function restoreLink(saved: CommentThread[]) {
@@ -90,6 +159,7 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
       const target = saved.find(item => item.id === Number(match[1]));
       if (!target) return;
       setScreen(target.screen);
+      setRevisionId(target.revision);
       setTab('Screens');
       setPanel('Comments');
       setCollapsed(false);
@@ -118,7 +188,7 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
   useEffect(() => {
     if (!commentsLoaded) return;
     try {
-      localStorage.setItem(commentStorageKey, JSON.stringify(threads.filter(item => item.revision === 1)));
+      localStorage.setItem(commentStorageKey, JSON.stringify(threads));
     } catch {
       // Commenting remains available in the current session.
     }
@@ -159,43 +229,84 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
     };
   }, [revisionMenu]);
 
+  function afterVisualEdit(action: () => void) {
+    const controls = visualControls.current;
+    if (!controls) { action(); return; }
+    if (visualTransition.current) return;
+    visualTransition.current = true;
+    void controls.leave().then(allowed => { if (allowed) action(); }).finally(() => { visualTransition.current = false; });
+  }
+
+  function clearSelection() {
+    if (visualFrame.current) {
+      highlightWorkbenchTarget(visualFrame.current, null, 'selected');
+      highlightWorkbenchTarget(visualFrame.current, null, 'hover');
+    }
+    setSelection(null);
+    setActiveRect(null);
+  }
+
   function changeTab(next: Tab) {
-    setTab(next);
-    if (next === 'Code') setCodeFile(screenFile(screen));
+    if (next === tab) return;
+    afterVisualEdit(() => {
+      clearSelection();
+      setPickingForChat(false);
+      setPreviewCommentTool(false);
+      setTab(next);
+      if (next === 'Code') { setCodeFile(screenFile(screen)); setPanel('Agent'); }
+    });
+  }
+
+  function showPanel(next: Panel) {
+    setPanel(next);
+    setPickingForChat(false);
+    setPreviewCommentTool(next === 'Comments' && tab !== 'Screens');
+    setCollapsed(false);
+    if ((next === 'Visual Edit' || next === 'Comments') && tab === 'Code') setTab('Preview');
+    if (next !== 'Comments') setCurrentThread(null);
+    if (next !== 'Visual Edit') clearSelection();
   }
 
   function openPanel(next: Panel) {
-    setPanel(next);
-    setCollapsed(false);
-    if (next === 'Visual Edit' || (next === 'Comments' && tab === 'Code')) setTab('Preview');
-    if (next !== 'Comments') { setCommentPoint(null); setCurrentThread(null); }
+    if (next === panel) { setCollapsed(false); return; }
+    afterVisualEdit(() => showPanel(next));
   }
 
-  function navigate(next: Screen) {
+  function setCurrentScreen(next: Screen) {
     setScreen(next);
-    setSelection(null);
-    setActiveRect(null);
-    setCommentPoint(null);
+    clearSelection();
     setScrollTop(0);
     setCurrentThread(null);
   }
+  function navigate(next: Screen) {
+    if (next !== screen) afterVisualEdit(() => setCurrentScreen(next));
+  }
 
   function viewRevision(id: number) {
-    if (Object.keys(codeDrafts).length && !window.confirm('Discard unsaved code changes?')) return;
-    setRevisionId(id);
-    setRevisionMenu(false);
-    setCodeDrafts({});
-    navigate(screen);
+    afterVisualEdit(() => {
+      if (Object.keys(codeDrafts).length && !window.confirm('Discard unsaved code changes?')) return;
+      setRevisionId(id);
+      setMentions([]);
+      setPickingForChat(false);
+      setRevisionMenu(false);
+      setCodeDrafts({});
+      setCurrentScreen(screen);
+    });
   }
 
   function commit(next: Files, label: string) {
     const id = latest.id + 1;
-    setRevisions(previous => [...previous, { id, label, files: next }]);
+    const nextHistory = [...revisions, { id, label, files: next }];
+    latestRevision.current = id;
+    setRevisions(nextHistory);
+    try { localStorage.setItem(visualStorageKey, JSON.stringify(nextHistory)); } catch {
+      setNotice('This revision is available for this browser session.');
+    }
     setRevisionId(id);
     setRevisionMenu(false);
-    setSelection(null);
-    setActiveRect(null);
-    setCommentPoint(null);
+    clearSelection();
+    setMentions([]);
+    setPickingForChat(false);
     return id;
   }
 
@@ -205,67 +316,152 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
     const body = frame?.contentDocument?.body;
     const browser = frame?.contentWindow;
     if (!body || !browser || frame?.contentDocument?.URL !== 'about:srcdoc') return;
+    repaintMentions.current(frame, screen);
     function onClick(event: MouseEvent) {
       const target = event.target as HTMLElement | null;
       if (!target || !body || !browser) return;
       const link = target.closest('a');
       if (link) event.preventDefault();
       const action = frame?.dataset.panel;
-      if (action === 'Visual Edit') {
-        const element = event.shiftKey ? target.parentElement ?? target : target;
-        if (element === body || !body.contains(element)) return;
-        const path: number[] = [];
-        for (let node: Element = element; node !== body;) {
-          const parent = node.parentElement;
-          if (!parent) return;
-          path.unshift(Array.from(parent.children).indexOf(node));
-          node = parent;
-        }
-        const computed = browser.getComputedStyle(element);
-        const rect = element.getBoundingClientRect();
-        const text = element.innerText.trim();
-        const editable = text.length > 0 && Array.from(element.children).every(child => child.tagName === 'BR');
-        setSelection({ path, tag: element.tagName.toLowerCase(), text, color: computed.color, size: computed.fontSize, width: Math.round(rect.width), height: Math.round(rect.height), editable });
-        setEditText(text);
-        setEditSize(String(parseFloat(computed.fontSize)));
-        setEditColor(computed.color);
-        setActiveRect({ x: rect.left, y: rect.top + browser.scrollY, width: rect.width, height: rect.height });
-      } else if (action === 'Comments') {
-        setCurrentThread(null);
-        setCommentPoint({ x: event.clientX, y: event.clientY + browser.scrollY });
+      if ((action === 'Visual Edit' || action === 'Pick for chat') && frame) {
+        event.preventDefault();
+        previewPick.current(frame, screen, event.clientX, event.clientY, event.shiftKey);
       } else if (link?.dataset.route === 'home' || link?.dataset.route === 'guide') {
         navigate(link.dataset.route);
+      } else if (action === 'Comments') {
+        setCurrentThread(null);
       }
     }
     function onScroll() { setScrollTop(browser?.scrollY ?? 0); }
+    function onPointerMove(event: PointerEvent) {
+      if (!frame || (frame.dataset.panel !== 'Visual Edit' && frame.dataset.panel !== 'Pick for chat')) return;
+      const target = event.target as Element | null;
+      highlightWorkbenchTarget(frame, target?.nodeType === 1 && body!.contains(target) && target !== body ? target : null, 'hover');
+    }
+    function onPointerLeave() {
+      if (frame && (frame.dataset.panel === 'Visual Edit' || frame.dataset.panel === 'Pick for chat')) highlightWorkbenchTarget(frame, null, 'hover');
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.repeat || event.isComposing || event.altKey || !frame) return;
+      const key = event.key.toLowerCase();
+      if (key === 'escape' && frame.dataset.panel === 'Pick for chat') {
+        event.preventDefault();
+        setPickingForChat(false);
+        promptRef.current?.focus();
+        return;
+      }
+      const controls = visualControls.current;
+      if (frame.dataset.panel === 'Visual Edit' && controls) {
+        if ((event.metaKey || event.ctrlKey) && (key === 'enter' || key === 'z')) {
+          event.preventDefault();
+          if (key === 'enter') controls.save(); else controls.undo(event.shiftKey);
+        } else if (key === 'escape') {
+          event.preventDefault();
+          controls.escape();
+        }
+      }
+      if (!event.ctrlKey && !event.metaKey && key === 'e' && !(event.target as Element)?.closest?.('input, textarea, select, [contenteditable]')) {
+        event.preventDefault();
+        afterVisualEdit(() => showPanel(frame.dataset.panel === 'Visual Edit' ? 'Agent' : 'Visual Edit'));
+      }
+    }
     body.addEventListener('click', onClick);
+    body.addEventListener('pointermove', onPointerMove);
+    body.addEventListener('pointerleave', onPointerLeave);
     browser.addEventListener('scroll', onScroll);
+    browser.addEventListener('keydown', onKeyDown);
     onScroll();
     attached.current = () => {
       body.removeEventListener('click', onClick);
+      body.removeEventListener('pointermove', onPointerMove);
+      body.removeEventListener('pointerleave', onPointerLeave);
       browser.removeEventListener('scroll', onScroll);
+      browser.removeEventListener('keydown', onKeyDown);
     };
   }
 
-  function saveVisual() {
-    if (!selection || readOnly) return;
-    const file = screenFile(screen);
-    const parsed = new DOMParser().parseFromString(files[file], 'text/html');
-    let target: Element | undefined = parsed.body;
-    for (const index of selection.path) target = target?.children[index];
-    if (!(target instanceof HTMLElement)) return;
-    if (selection.editable && editText !== selection.text) target.textContent = editText;
-    const size = Number(editSize);
-    if (size >= 8 && size <= 160 && size !== parseFloat(selection.size)) target.style.fontSize = `${size}px`;
-    if (editColor !== selection.color && CSS.supports('color', editColor)) target.style.color = editColor;
-    const liveBody = iframeRef.current?.contentDocument?.body;
-    const original = selection.path.reduce<Element | undefined>((node, index) => node?.children[index], liveBody);
-    if (target.outerHTML === original?.outerHTML) {
-      setNotice('No visual changes to save');
+  function selectElement(frame: HTMLIFrameElement, element: Element, overlapping: Element[], key = screen) {
+    if (visualFrame.current && visualFrame.current !== frame) clearSelection();
+    visualFrame.current = frame;
+    const target = workbenchTarget(element);
+    const parents = [];
+    for (let parent = element.parentElement; parent && parent !== element.ownerDocument.body; parent = parent.parentElement) {
+      parents.unshift(workbenchTarget(parent));
+    }
+    highlightWorkbenchTarget(frame, element, 'selected');
+    highlightWorkbenchTarget(frame, null, 'hover');
+    addMention(key, target, false);
+    setSelection(target);
+    setAncestry(parents);
+    setCandidates(overlapping.map(workbenchTarget));
+    setVisualError(null);
+    setActiveRect({ ...target.rect, y: target.rect.y + (frame.contentWindow?.scrollY ?? 0) });
+  }
+
+  function addMention(key: Screen, target: ManualEditTarget, toggle: boolean) {
+    const next = { file: screenFile(key), id: target.id, tag: target.tagName, label: target.label.slice(0, 120), revision: revisionId };
+    setMentions(current => {
+      const existing = current.find(item => item.file === next.file && item.id === next.id);
+      if (existing) return toggle ? current.filter(item => item !== existing) : current;
+      return [...current, next];
+    });
+  }
+
+  function pickAt(frame: HTMLIFrameElement, key: Screen, x: number, y: number, parent: boolean) {
+    const child = frame.contentDocument;
+    if (!child) return;
+    const elements = child.elementsFromPoint(x, y).filter(element => child.body.contains(element) && element !== child.body);
+    const first = elements[0];
+    const element = parent && first?.parentElement !== child.body ? first?.parentElement : first;
+    if (!element) { clearSelection(); return; }
+    if (pickingForChat) {
+      addMention(key, workbenchTarget(element), true);
       return;
     }
-    commit({ ...files, [file]: parsed.body.innerHTML }, 'Visual edit');
+    const pick = () => {
+      if (key !== screen) setCurrentScreen(key);
+      selectElement(frame, element, elements.slice(0, 12), key);
+    };
+    if (key === screen) pick(); else afterVisualEdit(pick);
+  }
+
+  function previewVisual(changes: VisualEditChange[]) {
+    restoreVisual.current?.();
+    restoreVisual.current = null;
+    const frame = visualFrame.current;
+    if (!frame) return;
+    restoreVisual.current = previewWorkbenchDraft(frame, files[screenFile(screen)], changes);
+    if (selection && frame.contentDocument) {
+      const selected = targetInDocument(frame.contentDocument, selection.id);
+      if (selected) {
+        const target = workbenchTarget(selected);
+        setSelection(target);
+        setActiveRect({ ...target.rect, y: target.rect.y + (frame.contentWindow?.scrollY ?? 0) });
+      }
+    }
+  }
+
+  async function saveVisual(base: string, next: string) {
+    const file = screenFile(screen);
+    if (readOnly || latest.files[file] !== base) {
+      setVisualError('This screen changed. Discard the draft to edit the latest version.');
+      return false;
+    }
+    const saved = { id: latest.id + 1, label: 'Visual Edit', files: { ...files, [file]: next } };
+    const history = [...revisions, saved];
+    try {
+      localStorage.setItem(visualStorageKey, JSON.stringify(history));
+    } catch {
+      setVisualError('Could not save this version in the browser. Your draft is still here.');
+      return false;
+    }
+    setVisualError(null);
+    latestRevision.current = saved.id;
+    setRevisions(history);
+    setRevisionId(saved.id);
+    setMentions(current => current.map(item => ({ ...item, revision: saved.id })));
     setNotice('Visual changes saved');
+    return true;
   }
 
   function addContext(item: string) {
@@ -273,25 +469,90 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
     openPanel('Agent');
   }
 
-  function submitPrompt(message: string) {
-    if (!message || (mode === 'Build' && readOnly)) return;
-    let result: Turn = { prompt: message, response: 'This demo uses a fixture. Use Visual Edit or Code to make a precise change.' };
-    const heading = message.match(/["“]([^"”]{1,120})["”]/)?.[1];
-    if (mode === 'Ask') result.response = 'Atlas has two linked screens, Overview and Trail detail. Both use the same stylesheet.';
-    if (mode === 'Plan') result.response = 'Start on Overview, update the heading, then confirm the result in tablet and mobile Preview.';
-    if (mode === 'Build' && heading) {
-      const file = screenFile(screen);
-      const parsed = new DOMParser().parseFromString(files[file], 'text/html');
-      const target = parsed.querySelector('h1');
-      if (target) {
-        target.textContent = heading;
-        const id = commit({ ...files, [file]: parsed.body.innerHTML }, 'Demo heading update');
-        result = { prompt: message, response: 'Updated the heading on the selected screen.', revision: id };
+  function toggleChatPicker() {
+    if (pickingForChat) {
+      setPickingForChat(false);
+      promptRef.current?.focus();
+      return;
+    }
+    afterVisualEdit(() => {
+      showPanel('Agent');
+      setTab('Preview');
+      setPickingForChat(true);
+    });
+  }
+
+  function removeMention(mention: ElementMention) {
+    setMentions(current => current.filter(item => item !== mention));
+  }
+
+  async function submitPrompt(message: string, options: ComposerOptions) {
+    if (!message || agentConnection !== 'ready' || pendingRun.current || readOnly) return false;
+    const controls = visualControls.current;
+    if (controls) {
+      if (visualTransition.current) return false;
+      visualTransition.current = true;
+      try {
+        if (!(await controls.leave())) return false;
+      } finally { visualTransition.current = false; }
+      if (latestRevision.current !== latest.id) {
+        setNotice('Visual changes saved. Send your message again when ready.');
+        return false;
       }
     }
-    setTurns(previous => [...previous, result]);
-    setPrompt('');
+    if (pendingRun.current) return false;
+    const active = { cancel: new AbortController(), stream: new AbortController() };
+    pendingRun.current = active;
+    setRunState('preparing');
+    let project: WorkbenchProject;
+    try {
+      project = projectRef.current ?? await createWorkbenchProject();
+      projectRef.current = project;
+      setAgentProject(project);
+      await syncWorkbenchFiles(project, files);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Could not prepare the agent project.');
+      pendingRun.current = null;
+      setRunState('idle');
+      return false;
+    }
+
+    const turn: Turn = { id: crypto.randomUUID(), message, mentions, context, options, response: '' };
+    const updateTurn = (patch: Partial<Turn>) =>
+      setTurns(previous => previous.map(item => item.id === turn.id ? { ...item, ...patch } : item));
+    showPanel('Agent');
+    setTurns(previous => [...previous, turn]);
+    setMentions([]);
     setContext([]);
+    setRunState('running');
+
+    void (async () => {
+      try {
+        const result = await runWorkbenchAgent(project, turn, chatHistory.current, active.stream.signal, active.cancel.signal,
+          response => updateTurn({ response }));
+        const reply = result.error?.message || result.text || (result.status === 'canceled' ? 'Stopped.' : 'Codex returned no message.');
+        updateTurn({ response: reply });
+        if (result.status === 'succeeded') {
+          chatHistory.current = [...chatHistory.current, { id: turn.id, role: 'user', content: message },
+            { id: crypto.randomUUID(), role: 'assistant', content: reply, agentId: workbenchAgentId }];
+        }
+        const next = await readWorkbenchFiles(project);
+        project.synced = next;
+        if (options.mode === 'Build' && Object.keys(next).some(key => next[key as FileName] !== files[key as FileName])) {
+          if (latestRevision.current === latest.id) {
+            updateTurn({ revision: commit(next, 'Codex edit') });
+          } else {
+            setNotice('The canvas changed during the run. Open the agent project to review the files.');
+          }
+        }
+      } catch (error) {
+        updateTurn({ response: error instanceof Error ? error.message : 'Could not complete the Codex run.' });
+      } finally {
+        pendingRun.current = null;
+        setRunState('idle');
+      }
+    })();
+    return true;
   }
 
   function addThread(key: Screen, point: { x: number; y: number }, body: string, viewport?: { x: number; y: number }, canvasPoint?: { x: number; y: number }) {
@@ -302,13 +563,6 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
     setShowResolved(false);
     setPanel('Comments');
     setCollapsed(false);
-  }
-
-  function addComment() {
-    if (!commentPoint || !commentDraft.trim()) return;
-    addThread(screen, commentPoint, commentDraft.trim());
-    setCommentPoint(null);
-    setCommentDraft('');
   }
 
   function updateComment(id: number, replyId: number | undefined, edit: (message: { body: string; liked?: boolean; resolved?: boolean }) => { body?: string; liked?: boolean; resolved?: boolean }) {
@@ -353,21 +607,58 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
     setNotice('Downloaded current screen HTML');
   }
 
-  const markers = visibleThreads.filter(item => item.screen === screen && !item.canvasPoint);
+  const positionedThreads = revisionThreads.map(thread => {
+    const anchor = pinAnchors[thread.id];
+    if (!anchor) return thread;
+    return 'screen' in anchor
+      ? { ...thread, screen: anchor.screen, viewport: anchor.viewport, canvasPoint: undefined }
+      : { ...thread, viewport: undefined, canvasPoint: anchor.point };
+  });
+  const markers = positionedThreads.filter(item => item.screen === screen && !item.canvasPoint && item.resolved === showResolved);
   const codeValue = codeDrafts[codeFile] ?? files[codeFile];
 
   return (
-    <main className={styles.shell}>
+    <main ref={workbenchRef} className={styles.shell} onKeyDown={event => {
+      if (event.defaultPrevented || event.nativeEvent.isComposing || event.repeat || event.altKey) return;
+      if (event.key === 'Escape' && pickingForChat) {
+        event.preventDefault();
+        setPickingForChat(false);
+        promptRef.current?.focus();
+        return;
+      }
+      if ((event.target as Element).closest('input, textarea, select, [contenteditable], [role="dialog"]')) return;
+      if (event.metaKey || event.ctrlKey) {
+        const key = event.key.toLowerCase();
+        if (panel === 'Visual Edit' && (key === 'z' || key === 'enter')) {
+          event.preventDefault();
+          if (key === 'z') visualControls.current?.undo(event.shiftKey); else visualControls.current?.save();
+        }
+        return;
+      }
+      if (event.key.toLowerCase() === 'e') {
+        event.preventDefault();
+        openPanel(panel === 'Visual Edit' && !collapsed ? 'Agent' : 'Visual Edit');
+      }
+      if (tab === 'Preview' && event.key.toLowerCase() === 'c') {
+        event.preventDefault();
+        if (panel === 'Comments' && !collapsed) setPreviewCommentTool(value => !value);
+        else openPanel('Comments');
+      }
+    }}>
       <header className={styles.header}>
         <div className={styles.breadcrumb}><a href="/" aria-label="Dashboard" className={styles.brand}><span />proto.dsgn</a><span className={styles.slash}>/</span><strong>Atlas Field Guide</strong></div>
         <div className={styles.headerActions}>
-          <span className={styles.demoLabel}><i /> Local demo</span>
+          <span className={styles.demoLabel}>
+            {agentConnection === 'ready' ? 'Codex connected' : agentConnection === 'checking' ? 'Checking Codex…' :
+              <button type="button" onClick={checkConnection} title="Run codex login on this Mac, then retry">Reconnect Codex</button>}
+          </span>
+          {agentProject && <a className={styles.agentProjectLink} href={`/projects/${agentProject.id}/conversations/${agentProject.conversationId}`}>Agent project</a>}
           <ArcButton variant="secondary" size="sm" className={styles.button} aria-label="Export HTML" onClick={exportHtml}><ArrowDownToLine /> <span className={styles.exportLabel}>Export HTML</span></ArcButton>
           <div ref={historyRef} className={styles.versionControl}>
             <ArcButton ref={historyTrigger} variant="secondary" size="sm" className={styles.button} aria-expanded={revisionMenu} onClick={() => setRevisionMenu(!revisionMenu)}><History /> v{revisionId} <ChevronDown /></ArcButton>
-            {revisionMenu && <div className={styles.versionMenu}><strong>Version history</strong>{[...revisions].reverse().map(item => <button key={item.id} onClick={() => viewRevision(item.id)}><b>v{item.id}</b>{item.label}{item.id === revisionId && <Check size={13} />}</button>)}{readOnly && <button onClick={() => commit(files, `Restored from v${revisionId}`)}>Restore this version</button>}</div>}
+            {revisionMenu && <div className={styles.versionMenu}><strong>Version history</strong>{[...revisions].reverse().map(item => <button key={item.id} onClick={() => viewRevision(item.id)}><b>v{item.id}</b>{item.label}{item.id === revisionId && <Check size={13} />}</button>)}{readOnly && <button disabled={runState !== 'idle'} onClick={() => commit(files, `Restored from v${revisionId}`)}>Restore this version</button>}</div>}
           </div>
-          <IconButton label={collapsed ? 'Show right panel' : 'Hide right panel'} active={!collapsed} onClick={() => setCollapsed(!collapsed)}><PanelRight /></IconButton>
+          <IconButton label={collapsed ? 'Show right panel' : 'Hide right panel'} active={!collapsed} onClick={() => afterVisualEdit(() => { clearSelection(); setCollapsed(!collapsed); })}><PanelRight /></IconButton>
         </div>
       </header>
 
@@ -388,9 +679,9 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
             </div>
             <div className={styles.tools}>
               {tab === 'Preview' && <>
-                <IconButton label="Refresh preview" onClick={() => { setFrameEpoch(frameEpoch + 1); setActiveRect(null); setSelection(null); }}><RotateCw /></IconButton>
+                <IconButton label="Refresh preview" onClick={() => afterVisualEdit(() => { setFrameEpoch(frameEpoch + 1); clearSelection(); })}><RotateCw /></IconButton>
                 <select className={styles.routePicker} aria-label="Preview route" value={screen} onChange={event => navigate(event.target.value as Screen)}><option value="home">/overview</option><option value="guide">/trail</option></select>
-                <label className={styles.device}><nextDevice.icon size={15} /><select aria-label="Preview device" value={device} onChange={event => { setDevice(event.target.value as Device); setSelection(null); setActiveRect(null); setCommentPoint(null); }} title={nextDevice.label}>{Object.entries(devices).map(([key, entry]) => <option key={key} value={key}>{entry.label}</option>)}</select></label>
+                <label className={styles.device}><nextDevice.icon size={15} /><select aria-label="Preview device" value={device} onChange={event => { setDevice(event.target.value as Device); }} title={nextDevice.label}>{Object.entries(devices).map(([key, entry]) => <option key={key} value={key}>{entry.label}</option>)}</select></label>
                 <span className={styles.rule} />
               </>}
               <IconButton label="Visual Edit" active={!collapsed && panel === 'Visual Edit'} onClick={() => openPanel(panel === 'Visual Edit' && !collapsed ? 'Agent' : 'Visual Edit')}><Pencil /></IconButton>
@@ -405,10 +696,32 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
           <div id="workbench-content" role="tabpanel" aria-labelledby={`workbench-tab-${tab}`} className={styles.content}>
             {tab === 'Preview' && <div className={styles.previewArea} data-device={device}>
               <div className={styles.previewFrame} style={{ width: nextDevice.width ?? '100%' }}>
-                <iframe key={frameEpoch} ref={iframeRef} title={`Atlas preview · ${screenNames[screen]}`} sandbox="allow-same-origin" srcDoc={doc} onLoad={attachPreview} data-panel={collapsed ? 'Agent' : panel} />
-                {!collapsed && panel === 'Visual Edit' && activeRect && <div className={styles.outline} style={{ left: activeRect.x, top: activeRect.y - scrollTop, width: activeRect.width, height: activeRect.height }}><span>{selection?.tag}</span></div>}
-                {!collapsed && panel === 'Comments' && markers.map(item => <button className={styles.marker} key={item.id} style={{ left: item.x, top: item.y - scrollTop }} aria-label={`Open comment: ${item.body}`} onClick={() => { setCurrentThread(item.id); setCommentPoint(null); }}><MessageCircle /></button>)}
-                {!collapsed && panel === 'Comments' && commentPoint && <form className={styles.inlineComment} style={{ left: Math.max(8, Math.min(commentPoint.x, (iframeRef.current?.clientWidth ?? 400) - 250)), top: Math.max(8, Math.min(commentPoint.y - scrollTop, (iframeRef.current?.clientHeight ?? 400) - 58)) }} onSubmit={event => { event.preventDefault(); addComment(); }}><input autoFocus aria-label="New comment" placeholder="Add a comment…" value={commentDraft} onChange={event => setCommentDraft(event.target.value)} /><button aria-label="Post comment" disabled={!commentDraft.trim()}><ArrowUp size={15} /></button><IconButton label="Cancel comment" onClick={() => setCommentPoint(null)}><X /></IconButton></form>}
+                <iframe key={frameEpoch} ref={iframeRef} title={`Atlas preview · ${screenNames[screen]}`} sandbox="allow-same-origin" srcDoc={doc} onLoad={attachPreview} data-panel={collapsed ? 'Agent' : pickingForChat ? 'Pick for chat' : panel} />
+                {!collapsed && pickingForChat && <button type="button" className={styles.previewPicker} aria-label="Pick an element in preview"
+                  onClick={event => {
+                    const frame = iframeRef.current;
+                    if (!frame) return;
+                    const rect = frame.getBoundingClientRect();
+                    const x = event.detail ? event.clientX - rect.left : rect.width / 2;
+                    const y = event.detail ? event.clientY - rect.top : rect.height / 2;
+                    pickAt(frame, screen, x, y, event.shiftKey);
+                  }}
+                  onPointerMove={event => {
+                    const frame = iframeRef.current;
+                    const doc = frame?.contentDocument;
+                    if (!frame || !doc) return;
+                    const rect = frame.getBoundingClientRect();
+                    const target = doc.elementFromPoint(event.clientX - rect.left, event.clientY - rect.top);
+                    highlightWorkbenchTarget(frame, target && target !== doc.body && doc.body.contains(target) ? target : null, 'hover');
+                  }}
+                  onPointerLeave={() => { if (iframeRef.current) highlightWorkbenchTarget(iframeRef.current, null, 'hover'); }} />}
+                {!collapsed && panel === 'Visual Edit' && activeRect && <div className={styles.outline} style={{ left: activeRect.x, top: activeRect.y - scrollTop, width: activeRect.width, height: activeRect.height }}><span>{selection?.tagName}</span></div>}
+                {!collapsed && panel === 'Comments' && <PreviewComments key={screen + device + frameEpoch} frame={iframeRef}
+                  threads={markers} activeId={currentThread} scrollTop={scrollTop} onOpen={setCurrentThread}
+                  placing={previewCommentTool} onCancelPlace={() => setPreviewCommentTool(false)}
+                  onPost={(point, viewport, text) => { addThread(screen, point, text, viewport); setPreviewCommentTool(false); }}
+                  onMove={(id, viewport) => setPreviewPinMove({ id, anchor: { screen, viewport } })}
+                  actions={commentActions} />}
               </div>
             </div>}
 
@@ -417,7 +730,16 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
                 navigate(key);
                 setTab('Preview');
               }} pins={visibleThreads} activePin={panel === 'Comments' ? currentThread : null} commentRequest={commentRequest}
-                commentActions={commentActions} onClosePin={() => setCurrentThread(null)}
+                visualEdit={tab === 'Screens' && panel === 'Visual Edit' && !collapsed}
+                onVisualTool={enabled => openPanel(enabled ? 'Visual Edit' : 'Agent')}
+                onVisualToolExit={(next, action) => afterVisualEdit(() => { showPanel(next); action(); })}
+                onVisualPick={pickAt}
+                onVisualHover={(frame, x, y) => {
+                  const doc = frame.contentDocument;
+                  const el = doc?.elementFromPoint(x, y);
+                  highlightWorkbenchTarget(frame, el && doc?.body.contains(el) && el !== doc.body ? el : null, 'hover');
+                }}
+                commentActions={commentActions} previewPinMove={previewPinMove} onPinAnchorsChange={setPinAnchors} onClosePin={() => setCurrentThread(null)}
                 onCommentTool={() => openPanel('Comments')}
                 onOpenPin={id => {
                   setCurrentThread(id);
@@ -428,68 +750,80 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
 
             {tab === 'Code' && <div className={styles.code}>
               <aside className={styles.fileTree}><b>Files</b>{(Object.keys(files) as FileName[]).map(key => <button key={key} aria-current={key === codeFile} onClick={() => setCodeFile(key)}><FileCode size={15} />{key}{codeDrafts[key] !== undefined && <i />}</button>)}</aside>
-              <div className={styles.codeEditor}><div className={styles.codeHeader}><span>{codeFile}</span><button className={styles.button} disabled={readOnly || codeDrafts[codeFile] === undefined} onClick={() => {
+              <div className={styles.codeEditor}><div className={styles.codeHeader}><span>{codeFile}</span><button className={styles.button} disabled={readOnly || runState !== 'idle' || codeDrafts[codeFile] === undefined} onClick={() => {
                 commit({ ...files, [codeFile]: codeValue }, `Edited ${codeFile}`);
                 setCodeDrafts(previous => { const next = { ...previous }; delete next[codeFile]; return next; });
                 setNotice('Code saved');
               }}>Save</button></div>
-                <textarea aria-label={`Source for ${codeFile}`} spellCheck={false} readOnly={readOnly} value={codeValue} onChange={event => setCodeDrafts({ ...codeDrafts, [codeFile]: event.target.value })} />
+                <textarea aria-label={`Source for ${codeFile}`} spellCheck={false} readOnly={readOnly || runState !== 'idle'} value={codeValue} onChange={event => setCodeDrafts({ ...codeDrafts, [codeFile]: event.target.value })} />
               </div>
             </div>}
           </div>
         </section>
 
-        {!collapsed && <aside className={styles.panel} aria-label={panel}>
-          <div className={styles.panelHeader}>
+        {!collapsed && <aside className={panel === 'Visual Edit' ? styles.visualInspector : styles.panel} aria-label={panel === 'Visual Edit' ? 'Inspector and chat' : panel} data-picking={pickingForChat}>
+        {panel === 'Visual Edit' ? <div className={styles.visualProperties}>
+          <VisualEditPanel source={files[screenFile(screen)]} fileName={screenFile(screen)}
+            target={selection} ancestry={ancestry} candidates={candidates} busy={false} readOnly={readOnly || runState !== 'idle'}
+            error={visualError} previewError="" preview={previewVisual} persist={saveVisual}
+            register={registerVisual} onClose={() => openPanel('Agent')} onClearSelection={clearSelection}
+            history={{ undo: false, redo: false, run: () => {} }}
+            pick={(id, hover) => {
+              const frame = visualFrame.current;
+              const doc = frame?.contentDocument;
+              if (!frame || !doc) return;
+              const el = targetInDocument(doc, id);
+              if (hover) highlightWorkbenchTarget(frame, el, 'hover');
+              else if (el) selectElement(frame, el, []);
+            }} />
+        </div> : <div className={styles.panelHeader}>
             {panel !== 'Agent' && <IconButton label="Back to Agent" onClick={() => openPanel('Agent')}><ArrowLeft /></IconButton>}
             <strong>{panel}</strong>
 
-          </div>
+          </div>}
 
-          {panel === 'Agent' && <>
+          {panel === 'Agent' && (
             <div className={styles.conversation} ref={conversationRef}>
               <div className={styles.userMessage}>Design a field guide for alpine trails. Give it a quiet editorial style and a page for the first trail.</div>
               <div className={styles.agentMessage}><span className={styles.agentGlyph}>✦</span><div><b>Studio Agent</b><p>Atlas is ready. Open the guide to try the flow, or select an element to make a change.</p></div></div>
               <button className={styles.artifact} onClick={() => { viewRevision(1); navigate('home'); changeTab('Preview'); }}><span className={styles.artifactThumbnail}><img src="/workbench-demo/atlas-mountains.jpg" alt="" /></span><span><strong>Atlas field guide</strong><small>v1 · 2 screens</small></span><ArrowUpRight /></button>
-              {turns.map((turn, index) => <div key={index} className={styles.turn}><div className={styles.userMessage}>{turn.prompt}</div><div className={styles.agentMessage}><span className={styles.agentGlyph}>✦</span><div><b>Studio Agent</b><p>{turn.response}</p>{turn.revision && <button className={styles.button} onClick={() => { viewRevision(turn.revision!); changeTab('Preview'); }}>Open v{turn.revision} <ArrowRight size={14} /></button>}</div></div></div>)}
+              {turns.map(turn => <div key={turn.id} className={styles.turn}><div className={styles.userMessage}>{turn.message}
+                {(turn.mentions.length > 0 || turn.context.length > 0 || turn.options.files.length > 0 || turn.options.skill || turn.options.model.id || turn.options.mode !== 'Build') &&
+                  <div className={styles.turnContext}>
+                    {turn.mentions.map(mention => <span key={mention.file + ':' + mention.id}>@{mention.file} · {mention.tag}</span>)}
+                    {turn.context.map(item => <span key={item}>{item}</span>)}
+                    {turn.options.files.map((file, index) => <span key={index}>{file.name}</span>)}
+                    {turn.options.skill && <span>/{turn.options.skill.displayName?.en || turn.options.skill.name}</span>}
+                    {turn.options.model.id && <span>{turn.options.model.label}</span>}
+                    {turn.options.mode !== 'Build' && <span>{turn.options.mode}</span>}
+                  </div>}
+              </div><div className={styles.agentMessage}><span className={styles.agentGlyph}>✦</span><div><b>Codex</b><p aria-live="polite">{turn.response || "Working…"}</p>{turn.revision && <button className={styles.button} onClick={() => { viewRevision(turn.revision!); changeTab('Preview'); }}>Open v{turn.revision} <ArrowRight size={14} /></button>}</div></div></div>)}
             </div>
-            <div className={styles.agentBottom}>
-              <div className={styles.quickActions}><button onClick={() => openPanel('Visual Edit')}><Pencil /> Edit an element</button><button onClick={() => { setPrompt('Change the heading to "The mountain is calling."'); promptRef.current?.focus(); }}>Try a prompt <ArrowUpRight /></button></div>
-              {context.length > 0 && <div className={styles.chips}>{context.map(item => <button type="button" key={item} title={`Remove ${item}`} onClick={() => setContext(context.filter(part => part !== item))}>{item}<X size={12} /></button>)}</div>}
-              <PromptBox
-                inputRef={promptRef}
-                value={prompt}
-                onValueChange={setPrompt}
-                onSubmit={submitPrompt}
-                placeholder="Describe a change…"
-                inputProps={{ 'aria-label': 'Message Agent' }}
-                efforts={demoEffort}
-                disabled={mode === 'Build' && readOnly}
-                hint={null}
-                actions={<>
-                  <IconButton label="Attach a file" onClick={() => uploadRef.current?.click()}><Plus /></IconButton>
-                  <input ref={uploadRef} type="file" hidden onChange={event => { const file = event.target.files?.[0]; if (file) addContext(file.name); event.target.value = ''; }} />
-                  <select className={styles.modePicker} aria-label="Agent mode" value={mode} onChange={event => setMode(event.target.value)}><option>Build</option><option>Ask</option><option>Plan</option></select>
-                </>}
-              />
-            </div>
-          </>}
+          )}
 
-          {panel === 'Visual Edit' && (selection ? <div className={styles.inspector}>
-            <div className={styles.elementLabel}><Code2 size={15} /> &lt;{selection.tag}&gt; <small>{screenFile(screen)}</small></div>
-            <section><h2>Typography</h2>{selection.editable && <label>Text<textarea value={editText} onChange={event => setEditText(event.target.value)} readOnly={readOnly} /></label>}<label>Font size <input type="number" min={8} max={160} value={editSize} onChange={event => setEditSize(event.target.value)} readOnly={readOnly} /></label></section>
-            <section><h2>Appearance</h2><label>Text color <input value={editColor} onChange={event => setEditColor(event.target.value)} readOnly={readOnly} /></label></section>
-            <section><h2>Layout</h2><div className={styles.metrics}><span>Width <b>{selection.width}px</b></span><span>Height <b>{selection.height}px</b></span></div></section>
-            <div className={styles.inspectorActions}><button className={styles.button} onClick={() => addContext(`<${selection.tag}> · ${screenFile(screen)}`)}>Add to chat</button><ArcButton size="sm" className={styles.primary} disabled={readOnly} onClick={saveVisual}>Save changes</ArcButton></div>
-          </div> : <div className={styles.empty}><MousePointer2 size={23} /><b>Select an element</b><p>Click the preview to inspect or edit. Hold Shift to select the parent.</p></div>)}
+          {panel !== 'Comments' && <AgentComposer
+            inputRef={promptRef} value={prompt} onChange={setPrompt} onSubmit={submitPrompt}
+            mentions={mentions} onRemoveMention={removeMention}
+            ready={agentConnection === 'ready'} runState={runState} onStop={() => pendingRun.current?.cancel.abort()}
+            picking={pickingForChat} onPick={toggleChatPicker} readOnly={readOnly}
+            context={context} onRemoveContext={item => setContext(current => current.filter(entry => entry !== item))}
+            onComment={() => afterVisualEdit(() => {
+              showPanel('Comments');
+              if (tab === 'Screens') setCommentRequest({ tool: 'comment' });
+              else requestAnimationFrame(() => workbenchRef.current?.querySelector<HTMLButtonElement>('[aria-label="Place a comment in Preview"]')?.focus());
+            })}
+          />}
 
           {panel === 'Comments' && (
-            <CommentsPanel threads={revisionThreads} activeId={currentThread} showResolved={showResolved} onFilter={setShowResolved}
+            <CommentsPanel threads={positionedThreads} activeId={currentThread} showResolved={showResolved} onFilter={setShowResolved}
               actions={commentActions} onSelect={item => { navigate(item.screen); setCurrentThread(item.id); }}
               onNew={() => {
                 setCurrentThread(null);
                 if (tab === 'Screens') setCommentRequest({ tool: 'comment' });
-                else iframeRef.current?.focus();
+                else {
+                  setPreviewCommentTool(true);
+                  requestAnimationFrame(() => workbenchRef.current?.querySelector<HTMLButtonElement>('[aria-label="Place a comment in Preview"]')?.focus());
+                }
               }} />
           )}
         </aside>}

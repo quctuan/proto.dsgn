@@ -96,9 +96,11 @@ export interface ManualEditTarget {
   rect: ManualEditRect;
   fields: ManualEditFields;
   attributes: Record<string, string>;
+  colorTokens?: Record<string, string>;
   styles: ManualEditStyles;
   computedSummary?: ManualEditComputedSummary;
   parentRect?: ManualEditRect;
+  parentDisplay?: string;
   siblingRects?: ManualEditRect[];
   measurements?: ManualEditMeasurement[];
   alignmentGuides?: ManualEditAlignmentGuide[];

@@ -82,13 +82,14 @@ export type PromptBoxProps = Omit<React.ComponentProps<'div'>, 'onSubmit' | 'chi
     value?: string
     defaultValue?: string
     onValueChange?: (value: string) => void
-    onSubmit?: (prompt: string, effort: PromptEffort) => void
+    onSubmit?: (prompt: string, effort: PromptEffort) => boolean | void | Promise<boolean | void>
     status?: PromptBoxStatus
     onStop?: () => void
     efforts?: PromptEffort[]
     placeholder?: string | string[]
     hint?: React.ReactNode
     actions?: React.ReactNode
+    leading?: React.ReactNode
     disabled?: boolean
     inputRef?: React.Ref<HTMLTextAreaElement>
     inputProps?: Omit<React.ComponentProps<'textarea'>, 'ref' | 'value' | 'defaultValue' | 'onChange' | 'disabled' | 'rows'>
@@ -110,6 +111,7 @@ function PromptBox({
     placeholder = 'Ask anything',
     hint = 'Hold to think harder',
     actions,
+    leading,
     disabled = false,
     inputRef,
     inputProps,
@@ -139,6 +141,7 @@ function PromptBox({
     const stopPress = useRef(false)
     const pointered = useRef(false)
     const unlisten = useRef<(() => void) | null>(null)
+    const submitting = useRef(false)
 
     const [charging, setCharging] = useState(false)
     const [level, setLevel] = useState(0)
@@ -265,10 +268,16 @@ function PromptBox({
         }
     }, [ghost])
 
-    const submit = (effort: PromptEffort) => {
+    const submit = async (effort: PromptEffort) => {
         const prompt = value.trim()
-        if (!prompt || disabled || streaming) {
+        if (!prompt || disabled || streaming || submitting.current) {
             return
+        }
+        submitting.current = true
+        try {
+            if (await onSubmit?.(prompt, effort) === false) return
+        } finally {
+            submitting.current = false
         }
         if (!reduced) {
             ghostCount.current += 1
@@ -283,11 +292,10 @@ function PromptBox({
         }
         setSent(toRgb(effort.color))
         setValue('')
-        onSubmit?.(prompt, effort)
     }
 
     const begin = (source: 'key' | 'pointer') => {
-        if (!canSend || press.current) {
+        if (!canSend || press.current || submitting.current) {
             return
         }
         press.current = source
@@ -366,6 +374,7 @@ function PromptBox({
             className={[styles.root, className].filter(Boolean).join(" ")}
             {...props}
         >
+            {leading}
             <div className={styles.field}>
                 <motion.div ref={fieldRef} className={styles.fieldInner} style={{ height: LINE }}>
                     <AnimatePresence initial={false}>

@@ -3169,10 +3169,15 @@ export async function writeProjectTextFileDetailed(
     versionLabel?: string;
     versionPrompt?: string | null;
     parentVersionId?: string;
+    expectedContent?: string;
   },
   workspaceContext?: WorkspaceCollabContext | null,
 ): Promise<WriteProjectTextFileResult> {
   try {
+    const expectedContentHash = options?.expectedContent === undefined ? undefined : Array.from(
+      new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(options.expectedContent))),
+      (byte) => byte.toString(16).padStart(2, '0'),
+    ).join('');
     const resp = await fetch(`/api/projects/${encodeURIComponent(projectId)}/files`, {
       method: 'POST',
       headers: {
@@ -3187,6 +3192,7 @@ export async function writeProjectTextFileDetailed(
         versionLabel: options?.versionLabel,
         versionPrompt: options?.versionPrompt,
         parentVersionId: options?.parentVersionId,
+        expectedContentHash,
       }),
     });
     if (!resp.ok) {
