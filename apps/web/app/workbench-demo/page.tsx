@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import '@xyflow/react/dist/style.css';
 import { WorkbenchDemo } from './workbench';
 import { ProjectWorkbenchEntry } from './project-entry';
 

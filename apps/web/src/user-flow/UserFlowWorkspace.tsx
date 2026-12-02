@@ -8,7 +8,6 @@ import type { WorkspaceCollabContext } from '@open-design/contracts';
 import type { ProjectFile } from '../types';
 import { fetchProjectFileText, writeProjectTextFileDetailed } from '../providers/registry';
 import { emptyFlow, flowChanges, proposeFlow, readUserFlow, USER_FLOW_FILE, type FlowBranch, type FlowScreen, type FlowStep, type UserFlow } from './model';
-import '@xyflow/react/dist/style.css';
 import styles from './user-flow.module.css';
 
 interface Props {
@@ -70,6 +69,7 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [measurements, setMeasurements] = useState<Record<string, StepNode['measured']>>({});
   const [selection, setSelection] = useState<{ type: 'step' | 'branch'; id: string }>();
   const [spec, setSpec] = useState('');
   const [specFile, setSpecFile] = useState('');
@@ -129,6 +129,14 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
     for (const change of changes) {
       if (change.type === 'select' && change.selected && selectedStep?.id !== change.id) select('step', change.id);
     }
+    const resized = changes.filter(change => change.type === 'dimensions' && change.dimensions !== undefined);
+    if (resized.length) setMeasurements(previous => {
+      const next = { ...previous };
+      for (const change of resized) {
+        if (change.type === 'dimensions' && change.dimensions) next[change.id] = change.dimensions;
+      }
+      return next;
+    });
     const moved = changes.filter((change): change is NodePositionChange => change.type === 'position' && change.position !== undefined);
     if (!moved.length) return;
     edit(previous => ({ ...previous, steps: previous.steps.map(step => {
@@ -174,7 +182,7 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
     try {
       if (browserStorageKey) localStorage.setItem(browserStorageKey, serialized);
       else {
-        const result = await writeProjectTextFileDetailed(projectId, USER_FLOW_FILE, serialized, { expectedContent: baseline.current }, workspaceContext);
+        const result = await writeProjectTextFileDetailed(projectId, USER_FLOW_FILE, serialized, { expectedContent: baseline.current, versionSource: 'manual' }, workspaceContext);
         if (!result.ok) throw new Error(result.message);
       }
       baseline.current = serialized;
@@ -224,16 +232,16 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
     setSpec(source);
   }
 
-  const nodes: StepNode[] = flow.steps.map(step => ({
+  const nodes = useMemo<StepNode[]>(() => flow.steps.map(step => ({
     id: step.id, type: 'step', data: { step }, position: step.position, dragHandle: '.flow-step-drag',
-    selected: selectedStep?.id === step.id, ariaLabel: step.label,
-  }));
-  const edges: Edge[] = flow.branches.map(branch => ({
+    selected: selectedStep?.id === step.id, ariaLabel: step.label, measured: measurements[step.id],
+  })), [flow.steps, selectedStep?.id, measurements]);
+  const edges = useMemo<Edge[]>(() => flow.branches.map(branch => ({
     ...branch, type: 'smoothstep', selected: selectedBranch?.id === branch.id,
     interactionWidth: 22, markerEnd: { type: MarkerType.ArrowClosed, color: "var(--flow-edge)" },
     labelShowBg: true, labelBgPadding: [6, 4], labelBgBorderRadius: 4,
     ariaLabel: branch.label,
-  }));
+  })), [flow.branches, selectedBranch?.id]);
   function validConnection(connection: Pick<Connection, 'source' | 'target'>) {
     return connection.source !== connection.target && !flow.branches.some(edge => edge.source === connection.source && edge.target === connection.target);
   }
