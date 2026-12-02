@@ -24,6 +24,12 @@ corepack pnpm demo:checkout http://127.0.0.1:5175
 
 The demo creates a local project with its own HTML screens and PO spec. In **User Flow**, choose **Generate user flow**, then select `checkout-spec.md`. Projects backed by local files open at `/workbench-demo?project=<project-id>`. Agent actions require an authenticated local Codex installation.
 
+New projects enable the **Mew-Design** preset. The Agent applies
+[Jakub Krehel’s UI skills](https://jakub.kr/skills) when building or editing an
+interface and follows [Stageshow](https://benji.org/stageshow) for product
+illustrations, mock screens and walkthroughs. Change the preset for an existing
+project in its Settings.
+
 ## Develop
 
 ```sh

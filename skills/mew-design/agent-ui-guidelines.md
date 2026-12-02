@@ -20,4 +20,30 @@ and clear errors next to the action.
   preferences and keep static cues for every state.
 - For interactive UI, apply fixing-accessibility. Explore alternatives separately
   from approved production work. Use concise, specific interface copy.
+
+## Interface quality check
+
+When building or editing an interface, use the bundled Jakub Krehel
+`better-interface` review as a final pass on the affected screen or flow.
+Read `better-interface/SKILL.md` under the bundled skills directory
+`{{mewDesignSkillsDir}}`, then use its `better-accessibility`, `better-layout`,
+`better-writing`, `better-typography`, `better-colors`, `better-ui`, and
+`better-motion` guidance for the domains the change affects.
+
+Check reading order and keyboard focus, aligned spacing at narrow and wide sizes,
+readable contrast, useful labels and recovery states, and motion that respects
+reduced-motion settings. Inspect the rendered result when a preview is available,
+fix issues introduced by the change, and report checks you couldn't run.
+
+## Product demos and illustrations
+
+For a mock product screen, static product illustration, or animated walkthrough,
+read `stageshow/SKILL.md` from `{{mewDesignSkillsDir}}`. Use the closest example
+to plan the focal interaction, the crop and the payoff. Keep the project's visual
+identity, check legibility at the intended size, and review the still or loop
+before handoff. Keep the existing runtime and file format for interactive
+prototypes and edits to real screens.
+
+## Scope boundary
+
 - These UI instructions do not authorize Figma edits, external writes or delegation.

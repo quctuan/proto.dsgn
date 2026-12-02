@@ -10913,7 +10913,8 @@ export async function startServer({
       userInstructions = appConfigForPrompt.customInstructions;
     }
     const mewDesignInstructions = project?.metadata?.mewDesignEnabled === true
-      ? await fs.promises.readFile(path.join(MEW_DESIGN_SKILLS_DIR, 'agent-ui-guidelines.md'), 'utf8')
+      ? (await fs.promises.readFile(path.join(MEW_DESIGN_SKILLS_DIR, 'agent-ui-guidelines.md'), 'utf8'))
+          .replaceAll('{{mewDesignSkillsDir}}', () => MEW_DESIGN_SKILLS_DIR)
       : '';
     const projectInstructions = [mewDesignInstructions, project?.customInstructions]
       .filter(Boolean)
