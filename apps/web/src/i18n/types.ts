@@ -5306,8 +5306,6 @@ export interface Dict {
   'inspect.radius': string;
   'inspect.resetElement': string;
   'library.title': string;
-  'library.headerHint': string;
-  'library.getClipper': string;
   'library.searchPlaceholder': string;
   'library.filterByKind': string;
   'library.filterBySource': string;

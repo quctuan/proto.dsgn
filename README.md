@@ -1,27 +1,38 @@
 # proto.dsgn
 
-A Designer’s IDE for drafting UI flows, building and reusing design systems, testing interactions early, and handing off working prototypes.
+proto.dsgn is a local workbench for designing, testing, and handing off interactive web prototypes. Arrange screens, map user flows, and edit the real HTML in a single Dark Mode workspace.
 
-This fork focuses on interactive prototypes. Home and project creation only offer prototypes; Skills replaces the plugin marketplace; Design systems starts without bundled presets. Community, invitation/referral, billing shortcuts, and upstream promotional links are removed from the app shell.
+- **Preview and Screens** let you run the prototype at different viewport sizes or arrange frames and sections on a canvas. Export HTML or copy a screen to Figma as editable layers.
+- **User Flow** turns a structured Markdown spec into a diagram with screen thumbnails and labeled branches. Open a screen in Preview, edit the graph, and save its layout with the project.
+- **Visual Edit and Code** edit the same prototype files. Saved visual changes update the relevant thumbnail, and version history lets you inspect earlier edits.
+- **Comments and Agent** keep feedback tied to canvas positions. Add a comment or selected UI elements to a draft for your local Codex session.
 
-Use Node 24 and Corepack with the pinned pnpm version:
+## Run locally
+
+Use Node 24 and the pnpm version pinned in [package.json](package.json).
 
 ```sh
 corepack pnpm install
-corepack pnpm tools-dev
+corepack pnpm tools-dev start web --web-port 5175
 ```
 
-Validation:
+Open [Workbench](http://127.0.0.1:5175/workbench-demo) for Atlas Field Guide. To try the checkout demo with success and failure branches, run the command below and open the link it prints.
+
+```sh
+corepack pnpm demo:checkout http://127.0.0.1:5175
+```
+
+The demo creates a local project with its own HTML screens and PO spec. In **User Flow**, choose **Generate user flow**, then select `checkout-spec.md`. Projects backed by local files open at `/workbench-demo?project=<project-id>`. Agent actions require an authenticated local Codex installation.
+
+## Develop
 
 ```sh
 corepack pnpm guard
 corepack pnpm typecheck
 ```
 
-Desktop updates require an explicitly configured `OD_UPDATE_METADATA_URL`; this fork does not use the upstream release feed. Telemetry is opt-in by default.
+[Quickstart](QUICKSTART.md) covers the demo and local server lifecycle. [Contributing](CONTRIBUTING.md) describes the code layout and review checks. [AGENTS.md](AGENTS.md) defines the daemon’s data-directory contract.
 
-Internal workspace package names and compatibility protocols retain their original identifiers. Existing projects remain readable. See [AGENTS.md](AGENTS.md) for runtime and data-directory contracts.
+## License
 
-## License and attribution
-
-Forked from [OpenDesign](https://github.com/nexu-io/open-design), licensed under Apache-2.0. Original copyright and third-party notices are retained in [LICENSE](LICENSE) and the relevant source files.
+Apache-2.0. proto.dsgn is based on [OpenDesign](https://github.com/nexu-io/open-design). Original copyright and third-party notices are retained in [LICENSE](LICENSE) and the relevant source files.

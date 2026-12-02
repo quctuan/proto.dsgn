@@ -5039,8 +5039,6 @@ export const ru: Dict = {
   'inspect.radius': 'Radius',
   'inspect.resetElement': 'Reset element',
   'library.title': 'Library',
-  'library.headerHint': 'Clip any page, design system, screenshot, image, or Figma import JSON into your Library — local-first, one click, no login.',
-  'library.getClipper': 'Get the proto.dsgn Web Clipper',
   'library.searchPlaceholder': 'Search captions, tags, titles…',
   'library.filterByKind': 'Filter by kind',
   'library.filterBySource': 'Filter by source',

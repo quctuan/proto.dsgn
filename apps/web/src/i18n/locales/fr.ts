@@ -5039,8 +5039,6 @@ export const fr: Dict = {
   'inspect.radius': 'Radius',
   'inspect.resetElement': 'Reset element',
   'library.title': 'Bibliothèque',
-  'library.headerHint': 'Capturez une page, un système de design, une capture d’écran, une image ou un fichier JSON d’import Figma dans votre bibliothèque — en local, en un clic, sans connexion à un compte.',
-  'library.getClipper': 'Obtenir proto.dsgn Web Clipper',
   'library.searchPlaceholder': 'Rechercher dans les légendes, tags, titres…',
   'library.filterByKind': 'Filtrer par type',
   'library.filterBySource': 'Filtrer par source',

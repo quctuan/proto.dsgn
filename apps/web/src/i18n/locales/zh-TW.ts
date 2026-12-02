@@ -5490,8 +5490,6 @@ export const zhTW: Dict = {
   'inspect.radius': '圓角',
   'inspect.resetElement': '重設元素',
   'library.title': '素材庫',
-  'library.headerHint': '一鍵把任意網頁、設計系統、螢幕截圖、圖片或 Figma 匯入的 JSON 收藏進素材庫 —— 本機優先，無需登入。',
-  'library.getClipper': '取得 proto.dsgn 網頁剪藏擴充功能',
   'library.searchPlaceholder': '搜尋說明、標籤、標題…',
   'library.filterByKind': '依類型篩選',
   'library.filterBySource': '依來源篩選',

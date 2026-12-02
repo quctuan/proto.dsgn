@@ -5483,8 +5483,6 @@ export const zhCN: Dict = {
   'inspect.radius': '圆角',
   'inspect.resetElement': '重置元素',
   'library.title': '素材库',
-  'library.headerHint': '一键把任意网页、设计系统、截图、图片或 Figma 导入的 JSON 收藏进素材库 —— 本地优先，无需登录。',
-  'library.getClipper': '获取 proto.dsgn 网页剪藏插件',
   'library.searchPlaceholder': '搜索说明、标签、标题…',
   'library.filterByKind': '按类型筛选',
   'library.filterBySource': '按来源筛选',

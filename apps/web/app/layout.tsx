@@ -16,6 +16,7 @@ import '../src/components/OnboardingWelcome.module.css';
 
 export const metadata: Metadata = {
   title: 'proto.dsgn',
+  description: 'A local workbench for interactive web prototypes, user flows, visual editing, and design feedback.',
   icons: {
     icon: '/favicon.svg',
     apple: '/favicon.svg',
