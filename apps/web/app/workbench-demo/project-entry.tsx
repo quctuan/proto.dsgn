@@ -39,6 +39,13 @@ export function ProjectWorkbenchEntry({ id, initialTab }: { id: string; initialT
     return () => abort.abort();
   }, [id]);
 
+  useEffect(() => {
+    if (!source) return;
+    const previous = document.title;
+    document.title = source.title + ' · proto.dsgn';
+    return () => { document.title = previous; };
+  }, [source]);
+
   return source ? <WorkbenchDemo key={source.id} source={source} initialTab={initialTab} /> :
     <main className={styles.shell}><p className={styles.projectLoad} role={error ? 'alert' : 'status'}>{error || 'Opening project…'}</p></main>;
 }

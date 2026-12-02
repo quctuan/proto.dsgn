@@ -326,7 +326,7 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
       <form className={styles.fields} onSubmit={event => { event.preventDefault(); generate(); }}>
         <h3 id="user-flow-spec-title">Generate user flow</h3>
         <label>Project spec<select value={specFile} onChange={event => void loadSpec(event.target.value)}><option value="">Paste a spec</option>{files.filter(file => file.type !== 'dir' && /\.(?:md|txt)$/i.test(file.name)).map(file => <option key={file.name}>{file.name}</option>)}</select></label>
-        <label>Spec<textarea autoFocus value={spec} onChange={event => setSpec(event.target.value)} rows={10} maxLength={30000} placeholder={'## Checkout\nCheckout -> Order confirmed : Payment accepted\nCheckout -> Payment failed : Card declined'} aria-describedby="user-flow-spec-help" /></label>
+        <label>Spec<textarea autoFocus disabled={loadingSpec} value={spec} onChange={event => setSpec(event.target.value)} rows={10} maxLength={30000} placeholder={'## Checkout\nCheckout -> Order confirmed : Payment accepted\nCheckout -> Payment failed : Card declined'} aria-describedby="user-flow-spec-help" /></label>
         <p id="user-flow-spec-help">Use headings or a numbered list for steps. Write branches as <code>Step → Next step : Condition</code>. Use <code>Screen: path.html</code> for a specific state or <code>Type: business</code> for a step without UI.</p>
         {specError && <p role="alert" className={styles.danger}>{specError}</p>}
         <div className={styles.dialogActions}><button type="button" onClick={() => specDialog.current?.close()}>Cancel</button><button className={styles.primary} disabled={loadingSpec || !spec.trim()} type="submit">{loadingSpec ? 'Loading spec…' : 'Generate'}</button></div>
