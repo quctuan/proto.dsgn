@@ -1113,7 +1113,7 @@ export async function deleteTemplate(id: string): Promise<boolean> {
 }
 
 type ProjectPatch = Omit<Partial<Project>, 'pendingPrompt' | 'customInstructions'> & {
-  mewDesignEnabled?: boolean;
+  uiQualityPresetEnabled?: boolean;
   pendingPrompt?: Project['pendingPrompt'] | null;
   customInstructions?: string | null;
 };

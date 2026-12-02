@@ -1,4 +1,4 @@
-# Mew-Design project preset
+# proto.dsgn UI quality preset
 
 Apply the following rules whenever building or editing product UI. Keep the existing
 product identity, approved decisions and design system. Reuse its components and
@@ -26,7 +26,7 @@ and clear errors next to the action.
 When building or editing an interface, use the bundled Jakub Krehel
 `better-interface` review as a final pass on the affected screen or flow.
 Read `better-interface/SKILL.md` under the bundled skills directory
-`{{mewDesignSkillsDir}}`, then use its `better-accessibility`, `better-layout`,
+`{{defaultUiSkillsDir}}`, then use its `better-accessibility`, `better-layout`,
 `better-writing`, `better-typography`, `better-colors`, `better-ui`, and
 `better-motion` guidance for the domains the change affects.
 
@@ -38,7 +38,7 @@ fix issues introduced by the change, and report checks you couldn't run.
 ## Product demos and illustrations
 
 For a mock product screen, static product illustration, or animated walkthrough,
-read `stageshow/SKILL.md` from `{{mewDesignSkillsDir}}`. Use the closest example
+read `stageshow/SKILL.md` from `{{defaultUiSkillsDir}}`. Use the closest example
 to plan the focal interaction, the crop and the payoff. Keep the project's visual
 identity, check legibility at the intended size, and review the still or loop
 before handoff. Keep the existing runtime and file format for interactive

@@ -13,8 +13,8 @@ import styles from './PrototypeWorkspace.module.css';
 interface Props {
   projectId: string;
   projectName?: string;
-  mewDesignEnabled?: boolean;
-  onMewDesignChange?: (enabled: boolean) => Promise<boolean>;
+  uiQualityPresetEnabled?: boolean;
+  onUiQualityPresetChange?: (enabled: boolean) => Promise<boolean>;
   presence?: ReactNode;
   files: ProjectFile[];
   revision: number;
@@ -29,7 +29,7 @@ interface Props {
 }
 
 /** Design remains a non-interactive board; prototype revisions are separate files. */
-export function PrototypeWorkspace({ projectId, projectName, mewDesignEnabled = false, onMewDesignChange, files, revision, busy, readOnly, onCreatePrototype, onRefresh, onEditWithAI, viewerProps, presence, conversationCollapsed = false, onConversationCollapsedChange }: Props) {
+export function PrototypeWorkspace({ projectId, projectName, uiQualityPresetEnabled = false, onUiQualityPresetChange, files, revision, busy, readOnly, onCreatePrototype, onRefresh, onEditWithAI, viewerProps, presence, conversationCollapsed = false, onConversationCollapsedChange }: Props) {
   const projectSettingsRef = useRef<HTMLDialogElement>(null);
   const [savingPreset, setSavingPreset] = useState(false);
   const [presetError, setPresetError] = useState('');
@@ -190,7 +190,7 @@ export function PrototypeWorkspace({ projectId, projectName, mewDesignEnabled = 
   }
   return <section ref={rootRef} className={`proto-workspace ${styles.workspace}`} aria-label="Project workspace" data-sidebar-collapsed={sidebarCollapsed} data-conversation-collapsed={conversationCollapsed} data-dev-mode={dev} data-visual-edit={tool === 'edit'} onKeyDown={event => { if ((event.target as Element).closest('input, textarea, select, [contenteditable="true"]')) return; if (event.key === 'Escape' && tool === 'edit') { visualControls.current?.escape(); return; } if (event.key === 'Escape') { setMenu(null); setZoomMenu(false); setSelected(null); setInspected(null); } if (event.metaKey || event.ctrlKey) { if (tool === 'edit' && ['z', 'Enter'].includes(event.key)) { event.preventDefault(); if (event.key === 'z') visualControls.current?.undo(event.shiftKey); else visualControls.current?.save(); return; } if (['+', '=', '-', '0', '1', '2'].includes(event.key)) { event.preventDefault(); if (event.key === '0') zoomAt(1); else if (event.key === '1') fit(); else if (event.key === '2') fit(true); else zoomAt(zoom * (event.key === '-' ? 1 / 1.2 : 1.2)); } } }}>
       {sidebarCollapsed && <div className={styles.compactProject} data-board-menu>
-      {onMewDesignChange && <button type="button" className={styles.projectSettingsButton} aria-label="Project settings" title="Project settings" onClick={() => { setPresetError(''); projectSettingsRef.current?.showModal(); }}><Icon name="settings" size={16} /></button>}
+      {onUiQualityPresetChange && <button type="button" className={styles.projectSettingsButton} aria-label="Project settings" title="Project settings" onClick={() => { setPresetError(''); projectSettingsRef.current?.showModal(); }}><Icon name="settings" size={16} /></button>}
         <button className={styles.projectMenuTrigger} aria-label="Workspace menu" aria-haspopup="menu" aria-expanded={workspaceMenu} onClick={() => setWorkspaceMenu(!workspaceMenu)}><Icon name="folder" size={16} /><strong>{projectName || 'Untitled project'}</strong><Icon name="chevron-down" size={12} /></button>
         <button type="button" aria-label="Expand sidebar" title="Expand sidebar" aria-controls={`flows-${projectId}`} aria-expanded={false} onClick={() => setSidebarCollapsed(false)}><Icon name="panel-left" size={16} /></button>
         {workspaceMenu && <div className={styles.workspaceMenu} role="menu" aria-label="Workspace views"><button role="menuitemradio" aria-checked={tab === 'canvas'} onClick={() => changeTab('canvas')}>Screens</button><button role="menuitemradio" aria-checked={tab === 'preview'} onClick={() => changeTab('preview')}>Prototype</button></div>}
@@ -206,25 +206,25 @@ export function PrototypeWorkspace({ projectId, projectName, mewDesignEnabled = 
       <div className={styles.projectTitle}><strong>{projectName || 'Untitled project'}</strong></div>
       <div className={styles.topActions}>
       {presence}
-      {onMewDesignChange && <button type="button" className={styles.projectSettingsButton} aria-label="Project settings" title="Project settings" onClick={() => { setPresetError(''); projectSettingsRef.current?.showModal(); }}><Icon name="settings" size={16} /></button>}
+      {onUiQualityPresetChange && <button type="button" className={styles.projectSettingsButton} aria-label="Project settings" title="Project settings" onClick={() => { setPresetError(''); projectSettingsRef.current?.showModal(); }}><Icon name="settings" size={16} /></button>}
       <div id={APP_CHROME_FILE_ACTIONS_ID} className="proto-workspace__publish" data-app-chrome-file-actions="true" />
       {tab === 'canvas' && <button className={`proto-workspace__create ${styles.create}`} disabled={busy || creating || readOnly || !pages.length} onClick={() => afterVisualEdit(() => { setTool('select'); void createPrototype(); })}>{busy || creating ? 'Creating…' : 'Create prototype'}</button>}</div>
     </header>
       <dialog ref={projectSettingsRef} className={styles.projectSettings} aria-labelledby="proto-project-settings-title">
         <h2 id="proto-project-settings-title">Project settings</h2>
-        <label><input type="checkbox" checked={mewDesignEnabled} disabled={savingPreset || readOnly || !onMewDesignChange} onChange={async event => {
-          if (!onMewDesignChange) return;
+        <label><input type="checkbox" checked={uiQualityPresetEnabled} disabled={savingPreset || readOnly || !onUiQualityPresetChange} onChange={async event => {
+          if (!onUiQualityPresetChange) return;
           setSavingPreset(true);
           setPresetError('');
           try {
-            if (!await onMewDesignChange(event.target.checked)) setPresetError('Could not save the preset. Try again.');
+            if (!await onUiQualityPresetChange(event.target.checked)) setPresetError('Could not save the preset. Try again.');
           } catch {
             setPresetError('Could not save the preset. Try again.');
           } finally {
             setSavingPreset(false);
           }
-        }} /> Mew-Design</label>
-        <p>Apply Mew-Design guidelines when the Agent builds or edits UI.</p>
+        }} /> UI Quality preset</label>
+        <p>Apply proto.dsgn UI quality skills (Jakub Krehel &amp; Stageshow) when the Agent builds or edits UI.</p>
         {savingPreset && <p role="status">Saving…</p>}
         {presetError && <p role="alert">{presetError}</p>}
         <form method="dialog"><button type="submit">Done</button></form>

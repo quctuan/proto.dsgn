@@ -753,7 +753,7 @@ export function registerPluginRoutes(app: Express, deps: RegisterPluginRoutesDep
         metadata,
         assembleExample: helpers.assembleExample,
       });
-      if (metadata.kind === 'prototype') metadata.mewDesignEnabled = true;
+      if (metadata.kind === 'prototype') metadata.uiQualityPresetEnabled = true;
       metadata.duplicatedFromPluginEntry = duplicate.sourceEntry;
       metadata.entryFile = duplicate.relPath;
       const project = db.transaction(() => {

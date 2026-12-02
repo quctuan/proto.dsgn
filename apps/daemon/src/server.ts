@@ -1491,8 +1491,8 @@ const USER_DESIGN_TEMPLATES_DIR = path.join(RUNTIME_DATA_DIR, 'design-templates'
 // gallery; ALL_SKILL_LIKE_ROOTS spans both for chat run system-prompt
 // composition and the orbit template resolver, where stored project ids
 // can resolve to either root after the split.
-const MEW_DESIGN_SKILLS_DIR = path.join(SKILLS_DIR, 'mew-design');
-const SKILL_ROOTS = [USER_SKILLS_DIR, MEW_DESIGN_SKILLS_DIR, SKILLS_DIR];
+const DEFAULT_UI_SKILLS_DIR = path.join(SKILLS_DIR, 'default-ui');
+const SKILL_ROOTS = [USER_SKILLS_DIR, DEFAULT_UI_SKILLS_DIR, SKILLS_DIR];
 const DESIGN_TEMPLATE_ROOTS = [USER_DESIGN_TEMPLATES_DIR, DESIGN_TEMPLATES_DIR];
 const ALL_SKILL_LIKE_ROOTS = [
   USER_SKILLS_DIR,
@@ -10912,11 +10912,13 @@ export async function startServer({
     if (appConfigForPrompt?.customInstructions) {
       userInstructions = appConfigForPrompt.customInstructions;
     }
-    const mewDesignInstructions = project?.metadata?.mewDesignEnabled === true
-      ? (await fs.promises.readFile(path.join(MEW_DESIGN_SKILLS_DIR, 'agent-ui-guidelines.md'), 'utf8'))
-          .replaceAll('{{mewDesignSkillsDir}}', () => MEW_DESIGN_SKILLS_DIR)
+    const uiQualityPresetEnabled =
+      project?.metadata?.uiQualityPresetEnabled ?? project?.metadata?.mewDesignEnabled;
+    const defaultUiInstructions = uiQualityPresetEnabled === true
+      ? (await fs.promises.readFile(path.join(DEFAULT_UI_SKILLS_DIR, 'agent-ui-guidelines.md'), 'utf8'))
+          .replaceAll('{{defaultUiSkillsDir}}', () => DEFAULT_UI_SKILLS_DIR)
       : '';
-    const projectInstructions = [mewDesignInstructions, project?.customInstructions]
+    const projectInstructions = [defaultUiInstructions, project?.customInstructions]
       .filter(Boolean)
       .join('\n\n');
 

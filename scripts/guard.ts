@@ -67,10 +67,10 @@ const residualSkippedDirectories = new Set([
 ]);
 
 const residualAllowedExactPaths = new Set([
-  // Upstream Mew-Design skill assets bundled without changing their runtime.
-  "skills/mew-design/jira_logwork_automation/scripts/workflow.js",
-  "skills/mew-design/token_scanner/source/code.js",
-  "skills/mew-design/token_scanner/source/eslint.config.js",
+  // Bundled default-ui skill assets kept verbatim without changing their runtime.
+  "skills/default-ui/jira_logwork_automation/scripts/workflow.js",
+  "skills/default-ui/token_scanner/source/code.js",
+  "skills/default-ui/token_scanner/source/eslint.config.js",
   // esbuild config entrypoints are executed directly by Node before package
   // dist output exists.
   "packages/agui-adapter/esbuild.config.mjs",
@@ -222,8 +222,8 @@ const residualAllowedPathPrefixes = [
 ];
 
 const residualAllowedPathPatterns: RegExp[] = [
-  // Upstream Stageshow skill scripts are vendored verbatim from quctuan/Mew-Design.
-  /^skills\/(?:mew-design\/)?stageshow\/scripts\/[^/]+\.mjs$/,
+  // Upstream Stageshow skill scripts are vendored verbatim under skills/default-ui/stageshow.
+  /^skills\/(?:default-ui\/)?stageshow\/scripts\/[^/]+\.mjs$/,
   // Vendored upstream Zara template runtimes — one design template per template,
   // name prefix `html-ppt-zhangzara-` (zarazhangrui/beautiful-html-templates).
   // Only the vendored deck-stage runtime asset is allowlisted; any other

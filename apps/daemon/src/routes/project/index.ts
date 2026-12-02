@@ -4496,7 +4496,7 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
             skillId: normalizedSkillId,
             designSystemId: normalizedDesignSystemId,
             pendingPrompt: pendingPrompt || null,
-            metadata: { ...projectMetadata, kind: 'prototype', mewDesignEnabled: true },
+            metadata: { ...projectMetadata, kind: 'prototype', uiQualityPresetEnabled: true },
             customInstructions:
               typeof customInstructions === 'string'
                 ? customInstructions
@@ -4895,7 +4895,7 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
           skillId: sourceProject.skillId ?? null,
           designSystemId: sourceProject.designSystemId ?? null,
           pendingPrompt: null,
-          metadata: { ...metadata, kind: 'prototype', mewDesignEnabled: true },
+          metadata: { ...metadata, kind: 'prototype', uiQualityPresetEnabled: true },
           customInstructions: sourceProject.customInstructions ?? null,
           createdAt: now,
           updatedAt: now,
@@ -5055,7 +5055,7 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
           skillId: null,
           designSystemId: designSystem.id,
           pendingPrompt,
-          metadata: { ...metadata, kind: 'prototype', mewDesignEnabled: true },
+          metadata: { ...metadata, kind: 'prototype', uiQualityPresetEnabled: true },
           customInstructions: null,
           createdAt: now,
           updatedAt: now,
@@ -5232,6 +5232,9 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
   app.patch('/api/projects/:id', async (req, res) => {
     try {
       const patch = req.body || {};
+      if ('uiQualityPresetEnabled' in patch && (typeof patch.uiQualityPresetEnabled !== 'boolean' || 'metadata' in patch)) {
+        return sendApiError(res, 400, 'BAD_REQUEST', 'uiQualityPresetEnabled must be a standalone boolean metadata change');
+      }
       if ('mewDesignEnabled' in patch && (typeof patch.mewDesignEnabled !== 'boolean' || 'metadata' in patch)) {
         return sendApiError(res, 400, 'BAD_REQUEST', 'mewDesignEnabled must be a standalone boolean metadata change');
       }
@@ -5345,11 +5348,14 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
         const existing = getProject(db, req.params.id);
         const existingMeta = existing?.metadata;
         if ('_commentFiles' in patch.metadata) return sendApiError(res, 400, 'BAD_REQUEST', '_commentFiles is daemon-owned');
+        if ('uiQualityPresetEnabled' in patch.metadata && typeof patch.metadata.uiQualityPresetEnabled !== 'boolean') {
+          return sendApiError(res, 400, 'BAD_REQUEST', 'uiQualityPresetEnabled must be a boolean');
+        }
         if ('mewDesignEnabled' in patch.metadata && typeof patch.metadata.mewDesignEnabled !== 'boolean') {
           return sendApiError(res, 400, 'BAD_REQUEST', 'mewDesignEnabled must be a boolean');
         }
-        if (patch.metadata.mewDesignEnabled === undefined && existingMeta?.mewDesignEnabled !== undefined) {
-          patch.metadata.mewDesignEnabled = existingMeta.mewDesignEnabled;
+        if (patch.metadata.uiQualityPresetEnabled === undefined && (existingMeta?.uiQualityPresetEnabled ?? existingMeta?.mewDesignEnabled) !== undefined) {
+          patch.metadata.uiQualityPresetEnabled = existingMeta?.uiQualityPresetEnabled ?? existingMeta?.mewDesignEnabled;
         }
         if (existingMeta?._commentFiles) patch.metadata._commentFiles = existingMeta._commentFiles;
         if (
@@ -5613,14 +5619,21 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
           }
         }
       }
-      if (typeof patch.mewDesignEnabled === 'boolean') {
+      const presetPatchValue =
+        typeof patch.uiQualityPresetEnabled === 'boolean'
+          ? patch.uiQualityPresetEnabled
+          : typeof patch.mewDesignEnabled === 'boolean'
+            ? patch.mewDesignEnabled
+            : undefined;
+      if (typeof presetPatchValue === 'boolean') {
         const latest = getProject(db, req.params.id);
         if (!latest) return sendApiError(res, 404, 'PROJECT_NOT_FOUND', 'not found');
         patch.metadata = {
           kind: 'prototype',
           ...latest.metadata,
-          mewDesignEnabled: patch.mewDesignEnabled,
+          uiQualityPresetEnabled: presetPatchValue,
         };
+        delete patch.uiQualityPresetEnabled;
         delete patch.mewDesignEnabled;
       }
       const project = updateProject(db, req.params.id, patch);

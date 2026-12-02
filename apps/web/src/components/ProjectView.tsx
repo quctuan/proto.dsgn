@@ -15121,9 +15121,9 @@ export function ProjectView({
           projectName={currentProject.name}
           files={projectFiles}
           revision={committedFilesRefreshKey}
-          mewDesignEnabled={currentProject.metadata?.mewDesignEnabled}
-          onMewDesignChange={async (mewDesignEnabled) => {
-            const updated = await patchProject(project.id, { mewDesignEnabled }, projectRunWorkspaceContext);
+          uiQualityPresetEnabled={currentProject.metadata?.uiQualityPresetEnabled ?? currentProject.metadata?.mewDesignEnabled}
+          onUiQualityPresetChange={async (uiQualityPresetEnabled) => {
+            const updated = await patchProject(project.id, { uiQualityPresetEnabled }, projectRunWorkspaceContext);
             if (!updated) return false;
             onProjectChange(updated);
             return true;

@@ -193,7 +193,9 @@ export interface DesignSystemReviewEntry {
 }
 
 export interface ProjectMetadata {
-  /** Enables the bundled Mew-Design UI instructions for Agent runs. */
+  /** Enables the bundled proto.dsgn UI quality instructions for Agent runs. */
+  uiQualityPresetEnabled?: boolean;
+  /** @deprecated Legacy alias read for existing projects; prefer uiQualityPresetEnabled. */
   mewDesignEnabled?: boolean;
   /** Reserved admitted facts; installed only with the matching local content receipt. */
   _commentFiles?: import('./comments.js').CommentFileState;
@@ -483,6 +485,8 @@ export interface CreateProjectRequest {
 }
 
 export interface UpdateProjectRequest {
+  uiQualityPresetEnabled?: boolean;
+  /** @deprecated Legacy alias; prefer uiQualityPresetEnabled. */
   mewDesignEnabled?: boolean;
   name?: string;
   skillId?: string | null;

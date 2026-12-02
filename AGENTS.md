@@ -1,25 +1,26 @@
-# Mew-Design defaults for proto.dsgn
+# proto.dsgn UI quality defaults
 
-The project-local [Mew-Design kit](skills/mew-design) is installed from
-`quctuan/Mew-Design@dedf13c230d233da0bfb72a521ca394e31a63115`.
-Use the skill versions bundled under `skills/mew-design/` for this repo. These defaults
+The project-local [default UI skill kit](skills/default-ui) bundles the core UI
+quality skills (`better-interface` / `better-*`, `stageshow`, `baseline-ui`, and
+accessibility/Figma references) under `skills/default-ui/`. These defaults
 supplement the repository instructions below.
 
-- **Every UI task:** Read [UI craft standards](skills/mew-design/rules/ui-craft-standards.md)
-  and automatically apply `baseline-ui`, `better-ui`, and `better-motion`.
+- **Every UI task:** Read [UI craft standards](skills/default-ui/rules/ui-craft-standards.md)
+  and automatically apply `baseline-ui`, `better-ui`, and `better-motion` (plus
+  `better-interface` as a final review pass).
   Read the local skill files and applicable recipes. Reuse project primitives
   and tokens, check hierarchy and interaction states, respect reduced motion,
   and verify the rendered UI against the agreed direction.
 - **UI components:** Check the [BeUI catalog](https://beui.dev/components/motion) before building a component. Reuse a matching component already integrated in the repo or adapt the upstream BeUI source to the product tokens and behavior. Build a custom component only when no suitable match exists.
-- **Every design task:** Read [design tracks](skills/mew-design/rules/design-tracks.md),
-  [explore vs. final](skills/mew-design/rules/explore-vs-final.md), and
-  [designer in the loop](skills/mew-design/rules/designer-in-the-loop.md).
+- **Every design task:** Read [design tracks](skills/default-ui/rules/design-tracks.md),
+  [explore vs. final](skills/default-ui/rules/explore-vs-final.md), and
+  [designer in the loop](skills/default-ui/rules/designer-in-the-loop.md).
 - **Interactive UI:** Load `fixing-accessibility` for menus, forms, dialogs,
   and controls. Verify keyboard access, focus, and relevant states.
-- **Figma:** Read [Figma workflow](skills/mew-design/rules/figma-workflow.md) before
+- **Figma:** Read [Figma workflow](skills/default-ui/rules/figma-workflow.md) before
   using Figma. Pin the target file and use the applicable Figma skills.
-- **Specs and UI copy:** Follow [writing style](skills/mew-design/rules/writing-style.md).
-- Use the [project preset](skills/mew-design/agent-ui-guidelines.md) for workflows, roles, and triggers.
+- **Specs and UI copy:** Follow [writing style](skills/default-ui/rules/writing-style.md).
+- Use the [project preset](skills/default-ui/agent-ui-guidelines.md) for workflows, roles, and triggers.
   Run user-invoked QA skills when requested. A skill trigger alone does
   not authorize external writes or delegation.
 
