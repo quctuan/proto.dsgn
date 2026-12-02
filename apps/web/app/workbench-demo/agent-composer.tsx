@@ -241,7 +241,7 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
           popup.current?.querySelector('button')?.click();
         }
       } }}
-      efforts={efforts} disabled={!ready || runState === 'preparing' || listening || readOnly}
+      efforts={efforts} disabled={listening || readOnly} sendDisabled={!ready || runState === 'preparing'}
       status={runState === 'running' ? 'streaming' : 'idle'} onStop={onStop} hint={null}
       leading={hasContext ? <div className={styles.composerContext}>
         {mentions.map(mention => <button type="button" key={mention.file + ':' + mention.id}

@@ -91,6 +91,7 @@ export type PromptBoxProps = Omit<React.ComponentProps<'div'>, 'onSubmit' | 'chi
     actions?: React.ReactNode
     leading?: React.ReactNode
     disabled?: boolean
+    sendDisabled?: boolean
     inputRef?: React.Ref<HTMLTextAreaElement>
     inputProps?: Omit<React.ComponentProps<'textarea'>, 'ref' | 'value' | 'defaultValue' | 'onChange' | 'disabled' | 'rows'>
 }
@@ -113,6 +114,7 @@ function PromptBox({
     actions,
     leading,
     disabled = false,
+    sendDisabled = false,
     inputRef,
     inputProps,
     className,
@@ -127,7 +129,7 @@ function PromptBox({
     const [inner, setInner] = useState(defaultValue)
     const value = valueProp ?? inner
     const streaming = status === 'streaming'
-    const canSend = !disabled && !streaming && value.trim().length > 0
+    const canSend = !disabled && !sendDisabled && !streaming && value.trim().length > 0
 
     const fieldRef = useRef<HTMLDivElement>(null)
     const textareaRef = useRef<HTMLTextAreaElement>(null)

@@ -138,10 +138,12 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
 
   function checkConnection() {
     setAgentConnection('checking');
-    void fetchAgents().then(agents => {
-      const codex = agents.find(agent => agent.id === workbenchAgentId);
-      setAgentConnection(codex?.available && codex.authStatus === 'ok' ? 'ready' : 'unavailable');
-    });
+    void fetchAgents()
+      .then(agents => {
+        const codex = agents.find(agent => agent.id === workbenchAgentId);
+        setAgentConnection(codex?.available && codex.authStatus === 'ok' ? 'ready' : 'unavailable');
+      })
+      .catch(() => setAgentConnection('unavailable'));
   }
 
   useEffect(() => {
@@ -563,7 +565,11 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
   }
 
   async function submitPrompt(message: string, options: ComposerOptions) {
-    if (!message || agentConnection !== 'ready' || pendingRun.current || readOnly) return false;
+    if (!message || pendingRun.current || readOnly) return false;
+    if (agentConnection !== 'ready') {
+      setNotice('Codex is not connected. Run codex login, then click Reconnect Codex.');
+      return false;
+    }
     const controls = visualControls.current;
     if (controls) {
       if (visualTransition.current) return false;
