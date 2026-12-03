@@ -5,9 +5,10 @@ quality skills (`better-interface` / `better-*`, `stageshow`, `baseline-ui`, and
 accessibility/Figma references) under `skills/default-ui/`. These defaults
 supplement the repository instructions below.
 
-- **Every UI task:** Read [UI craft standards](skills/default-ui/rules/ui-craft-standards.md)
-  and automatically apply `baseline-ui`, `better-ui`, and `better-motion` (plus
-  `better-interface` as a final review pass).
+- **Every UI task (Always-On):** Read [UI craft standards](skills/default-ui/rules/ui-craft-standards.md)
+  and automatically apply `baseline-ui` + the full `better-*` suite (`better-ui`,
+  `better-motion`, `better-layout`, `better-typography`, `better-colors`,
+  `better-writing`, `better-accessibility`, `better-interface`).
   Read the local skill files and applicable recipes. Reuse project primitives
   and tokens, check hierarchy and interaction states, respect reduced motion,
   and verify the rendered UI against the agreed direction.
@@ -21,7 +22,7 @@ supplement the repository instructions below.
   using Figma. Pin the target file and use the applicable Figma skills.
 - **Specs and UI copy:** Follow [writing style](skills/default-ui/rules/writing-style.md).
 - Use the [project preset](skills/default-ui/agent-ui-guidelines.md) for workflows, roles, and triggers.
-  Run user-invoked QA skills when requested. A skill trigger alone does
+  Run user-invoked QA/exploration skills (`find-break-ui`, `state-machine`, `interface-review`, `variant`, `explain-interface`) when requested. A skill trigger alone does
   not authorize external writes or delegation.
 
 ---

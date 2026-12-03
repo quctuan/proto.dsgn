@@ -1,6 +1,6 @@
 # Mandatory UI Craft Standards (Always-On Default)
 
-> Applies automatically to **every** web/React/CSS/HTML UI task from the first line of code. Do not wait for the user to ask for `baseline-ui`, `better-ui`, or `better-motion`. For deep recipes (shadow layers, icon grids, shared `layoutId`, drag, height animation, performance audit), load the full sub-docs inside `.agents/skills/better-ui/` and `.agents/skills/better-motion/`.
+> Applies automatically to **every** web/React/CSS/HTML/Figma UI task from the first line of code. Do not wait for the user to ask for `baseline-ui` or any `better-*` skill (`better-ui`, `better-motion`, `better-layout`, `better-typography`, `better-colors`, `better-writing`, `better-accessibility`, `better-interface`). For deep recipes, load the corresponding sub-docs inside `skills/default-ui/better-*/`.
 
 ---
 
@@ -28,3 +28,26 @@
   - **Easing & Springs:** `ease-out` for enters/exits/states (`cubic-bezier(0.2, 0, 0, 1)` in pure CSS); `linear` for continuous loops. Springs always use `{ type: "spring", duration: 0.3 | 0.4 | 0.45, bounce: 0 }`.
   - **Scale & Origin:** Tooltips/dropdowns enter from `0.96–0.97`, modals/panels from `0.98–0.99`. Always set `transform-origin` toward the trigger element.
   - **First Render:** Set `initial={false}` on `AnimatePresence` wrapping state swaps so default state does not animate on mount.
+
+## 4. Layout & Spacing (`better-layout`)
+- **Grouping & Hierarchy:** Enforce strict spacing hierarchy (`outer section gap > group gap > inner item gap`). Never use identical flat gaps across nested levels.
+- **Alignment & Reading Order:** Minimize vertical alignment rails; align text edges (not card boxes) across columns; keep DOM reading order matching visual order.
+- **Adaptivity:** Design containers so content holds up when resized (narrow/wide), translated (+30–40% expansion), or mirrored (RTL), with symmetric container padding and zero clipping.
+
+## 5. Typography (`better-typography`)
+- **Scale & Rhythm:** Maintain clear size/weight contrast across heading, body, and metadata; tighten tracking slightly on large headings and keep body line-height comfortable (`1.4–1.6`).
+- **Wrapping & Truncation:** Use `text-balance` on headings, `text-pretty` on paragraphs, `tabular-nums` on all numbers/tables, and explicit `truncate` / `line-clamp` with accessible full text where needed — never allow accidental mid-word breaks or clipped descenders.
+- **Punctuation & Features:** Use proper typographic punctuation (`…`, `×`, `—`, `–`) and OpenType numeral/kerning features consistently.
+
+## 6. Color Systems & Contrast (`better-colors`)
+- **Semantic Tokens Only:** Bind surface, text, border, and accent roles through semantic tokens (never raw primitive hex values). Keep accent color focused on one primary job per view.
+- **Contrast & Polarity:** Meet WCAG 2.2 AA contrast (`>= 4.5:1` normal text, `>= 3:1` large text & UI controls/borders) in both light and dark themes; never rely on color alone to convey state.
+
+## 7. Interface Copy (`better-writing`)
+- **Clear & Actionable:** Write concise, product-voice labels, empty states, confirmations, and error messages that tell the user what happened and what to do next. Never leak internal spec codes, technical jargon, or generic marketing fluff into UI copy.
+
+## 8. Accessibility (`better-accessibility`)
+- **Keyboard, Focus & Semantics:** Use native HTML semantics first; guarantee full keyboard reachability, visible `:focus-visible` rings, proper ARIA/accessible names, form error association (`aria-describedby`), `>= 44×44px` hit areas on touch targets, and clean behavior at `200%` zoom and `prefers-reduced-motion`.
+
+## 9. Final Interface Pass (`better-interface`)
+- Before reporting any UI task done, run a concise final quality pass across all 7 domains (`accessibility`, `layout`, `writing`, `typography`, `color`, `ui`, `motion`) and fix any introduced defects.
