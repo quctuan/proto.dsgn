@@ -1,0 +1,36 @@
+.flow { position: relative; flex: 1; min-width: 0; min-height: 0; background: var(--canvas); }
+.flow :global(.react-flow) { --xy-edge-stroke-default: #9abaff; --xy-edge-stroke-selected-default: #f0f0f2; --xy-edge-stroke-width-default: 1.6; }
+.toolbar, .properties { position: absolute; top: 12px; z-index: 5; padding: 5px; background: var(--surface); border: 1px solid var(--stroke); border-radius: 10px; }
+.toolbar { left: 12px; display: flex; flex-wrap: wrap; gap: 4px; }
+.properties { right: 12px; min-width: 155px; padding: 9px; }
+.properties label { display: grid; gap: 5px; }
+.toolbar button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border: 0; border-radius: 6px; background: transparent; }
+.form { display: flex; gap: 4px; }
+.toolbar input, .properties input { background: var(--raised); border: 1px solid var(--control-stroke); border-radius: 6px; padding: 4px 7px; }
+.screen, .decision { background: var(--raised); border: 1px solid var(--control-stroke); border-radius: 10px; }
+.screen { width: 310px; padding: 4px; }
+.openScreen { position: absolute; inset: 35px 4px 4px; z-index: 1; display: block; border: 0; background: transparent; padding: 0; text-align: left; border-radius: 6px; }
+.screenTitle { display: flex; align-items: center; justify-content: space-between; min-height: 31px; padding: 0 6px; font-weight: 600; cursor: grab; }
+.thumbnail { position: relative; display: block; height: 176px; border-radius: 5px; overflow: hidden; background: #f3efe4; }
+.thumbnail iframe { position: absolute; inset: 0; width: 1000px; height: 580px; transform: scale(.3); transform-origin: top left; pointer-events: none; border: 0; }
+.decision { display: flex; align-items: center; gap: 8px; min-width: 130px; max-width: 240px; padding: 10px 14px; overflow-wrap: anywhere; }
+.openIcon { position: absolute; top: 6px; right: 6px; padding: 3px; box-sizing: content-box; border-radius: 5px; background: var(--raised); color: var(--accent); }
+.decision svg { color: var(--accent); }
+.flow :global(.react-flow__handle) { width: 12px; height: 12px; background: var(--accent); border: 2px solid var(--surface); }
+.flow :global(.react-flow__node.selected) :is(.screen, .decision) { border-color: var(--accent); }
+.error { position: absolute; z-index: 6; bottom: 15px; left: 12px; margin: 0; color: #ffa3ab; }
+@media (hover: hover) {
+  .toolbar button:hover:not(:disabled), .openScreen:hover .openIcon { background: var(--hover); }
+}
+.importForm { flex-basis: 100%; display: grid; gap: 6px; padding: 5px; }
+.importForm label { display: grid; gap: 5px; }
+.importForm textarea { min-width: min(320px, 65vw); padding: 7px; background: var(--raised); border: 1px solid var(--control-stroke); border-radius: 6px; resize: vertical; }
+.importForm > span { color: #ffa3ab; }
+.importForm button { justify-self: start; background: var(--hover); }
+
+.flow .zoom { display: flex; align-items: center; gap: 3px; margin: 12px; padding: 4px; border: 1px solid var(--stroke); border-radius: 9px; background: var(--surface); }
+.zoom button { display: grid; place-items: center; width: 29px; height: 29px; padding: 0; border: 0; background: var(--raised); border-radius: 5px; }
+.zoom span { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+@media (hover: hover) {
+  .zoom button:hover:not(:disabled) { background: var(--hover); }
+}

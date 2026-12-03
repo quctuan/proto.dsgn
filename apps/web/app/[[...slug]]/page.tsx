@@ -1,18 +1,15 @@
-import { ClientApp } from './client-app';
+import type { Metadata, Viewport } from 'next';
+import { Workbench } from '../_workbench/workbench';
 
-// The whole product is a client-driven SPA: project IDs and file paths are
-// unbounded user input, so we route every URL through this single optional
-// catch-all and let the existing client router (src/router.ts, which reads
-// window.location at runtime) decide what to render.
-//
-// For `output: 'export'` we return a single empty `slug` so Next.js emits
-// one shell HTML at out/index.html; the daemon's SPA fallback (see
-// apps/daemon/src/server.ts) serves it for any unknown non-API path so deep
-// links still hydrate to the right view.
+export const metadata: Metadata = { title: 'Atlas Field Guide · proto.dsgn' };
+export const viewport: Viewport = { themeColor: '#101011' };
+
+// Export one shell for the daemon's static fallback. Existing local URLs
+// resolve to this same workbench in server builds.
 export function generateStaticParams() {
   return [{ slug: [] }];
 }
 
 export default function Page() {
-  return <ClientApp />;
+  return <Workbench />;
 }

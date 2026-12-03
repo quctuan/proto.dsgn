@@ -1,3 +1,4 @@
+import type { HandleValues, GesturePhase } from '../edit-mode/canvas-handles';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { inspectVisualEditSource } from '../edit-mode/source-patches';
 import {
@@ -5,6 +6,8 @@ import {
   type VisualEditChange, type VisualEditKey,
 } from '../edit-mode/visual-edit';
 import type { ManualEditTarget } from '../edit-mode/types';
+import { AlignEndHorizontal, AlignEndVertical, AlignCenterHorizontal, AlignCenterVertical,
+  AlignStartHorizontal, AlignStartVertical, ArrowDown, ArrowRight, FlipHorizontal2, FlipVertical2, Grid2X2, Layers2 } from 'lucide-react';
 import { Icon } from './Icon';
 import styles from './VisualEditPanel.module.css';
 
@@ -13,12 +16,12 @@ export interface VisualEditControls {
   save: () => void;
   undo: (redo: boolean) => void;
   escape: () => void;
-  resize: (id: string, width: number, height: number) => void;
+  gesture: (id: string, phase: GesturePhase, values: HandleValues) => void;
 }
 
 type Edits = Record<string, VisualEditChange>;
 type InvalidInputs = Record<string, { value: string; error: string }>;
-type Field = { key: VisualEditKey; label: string; unit?: 'px'; options?: Array<[string, string]> };
+type Field = { key: VisualEditKey; label: string; shortLabel?: string; unit?: 'px' | 'deg'; options?: readonly (readonly [string, string])[] };
 const changeId = (target: ManualEditTarget['id'], key: VisualEditKey) => JSON.stringify([target, key]);
 
 const typography: Field[] = [
@@ -33,14 +36,27 @@ const typography: Field[] = [
 ];
 const sides = ['Top', 'Right', 'Bottom', 'Left'] as const;
 const format = (value: string) => value || 'Default';
-const movement = (label: string) => [['flex-start', 'Start'], ['center', 'Center'], ['flex-end', 'End'], ...(
-  label === 'Main axis' ? [['space-between', 'Space between']] : [['stretch', 'Stretch']]
-)] as Array<[string, string]>;
+const alignment = [['start', 'Start'], ['center', 'Center'], ['end', 'End']] as const;
+const distribution: Array<[string, string]> = [
+  ['space-between', 'Space between'], ['space-around', 'Space around'], ['space-evenly', 'Space evenly'],
+];
+const alignmentOptions: NonNullable<Field['options']> = [...alignment, ['stretch', 'Stretch'], ['baseline', 'Baseline']];
+const corners = [
+  { key: 'borderTopLeftRadius', label: 'Top left', unit: 'px' },
+  { key: 'borderTopRightRadius', label: 'Top right', unit: 'px' },
+  { key: 'borderBottomRightRadius', label: 'Bottom right', unit: 'px' },
+  { key: 'borderBottomLeftRadius', label: 'Bottom left', unit: 'px' },
+] satisfies Field[];
+
+function normalizeAlignment(value: string, fallback = 'start') {
+  return !value || value === 'normal' || value === 'auto' ? fallback : value.replace(/^(flex|flow)-/, '');
+}
 
 export function VisualEditPanel({
   source, fileName, target, ancestry, candidates, busy, readOnly, error, previewError,
-  preview, persist, pick, onClose, register, openAI, history, onClearSelection, uploadImage,
+  preview, persist, pick, onClose, register, openAI, history, onClearSelection, uploadImage, onEditableTarget,
 }: {
+  onEditableTarget?: (id: string | null) => void;
   source: string | null;
   fileName: string;
   target: ManualEditTarget | null;
@@ -61,6 +77,7 @@ export function VisualEditPanel({
   uploadImage?: (file: File) => Promise<string | null>;
 }) {
   const [edits, setEdits] = useState<Edits>({});
+  const [live, setLive] = useState<{id:string; values:HandleValues} | null>(null);
   const [invalid, setInvalid] = useState<InvalidInputs>({});
   const [base, setBase] = useState<string | null>(null);
   const [compare, setCompare] = useState(false);
@@ -86,6 +103,11 @@ export function VisualEditPanel({
   const locked = readOnly || !original || conflict;
   const disabled = busy || saving || uploading || compare;
   const blocked = disabled || conflict || Boolean(previewError) || Object.keys(invalid).length > 0;
+  const editableId = locked || disabled || previewError ? null : target?.id ?? null;
+  useEffect(() => {
+    onEditableTarget?.(editableId);
+    return () => onEditableTarget?.(null);
+  }, [editableId, onEditableTarget]);
   const previewRef = useRef(preview);
   previewRef.current = preview;
 
@@ -108,7 +130,7 @@ export function VisualEditPanel({
       save: () => controlsRef.current?.save(),
       undo: (redo) => controlsRef.current?.undo(redo),
       escape: () => controlsRef.current?.escape(),
-      resize: (id, width, height) => controlsRef.current?.resize(id, width, height),
+      gesture: (id, phase, values) => controlsRef.current?.gesture(id, phase, values),
     });
     return () => register(null);
   }, [register]);
@@ -134,7 +156,8 @@ export function VisualEditPanel({
       : isVisualEditAttribute(key) ? original?.attributes[key] ?? ''
       : original?.styles[visualEditCssName(key)] ?? '';
     const rendered = computed?.[key] ?? target?.styles[key as keyof ManualEditTarget['styles']] ?? '';
-    return { id, before, rendered, value: invalid[id]?.value ?? edits[id]?.value ?? before };
+    const liveValue = live && live.id === target?.id ? live.values[key as keyof HandleValues] : undefined;
+    return { id, before, rendered, value: liveValue !== undefined ? liveValue + 'px' : invalid[id]?.value ?? edits[id]?.value ?? before };
   }
 
   function update(fields: Field[], raw: string, clear = false) {
@@ -146,10 +169,10 @@ export function VisualEditPanel({
     const next = { ...edits };
     const errors = { ...invalid };
     for (const { field, raw } of entries) {
-      const value = field.unit === 'px' && /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw.trim())
-        ? raw.trim() + 'px' : isVisualEditAttribute(field.key) && !raw.trim() ? '' : raw;
+      const value = field.unit && /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw.trim())
+        ? raw.trim() + field.unit : isVisualEditAttribute(field.key) && !raw.trim() ? '' : raw;
       const { id, before } = values(field);
-      const error = !clear && !value && field.unit === 'px' ? 'Enter a value or clear the override.' : visualEditValueError(field.key, value);
+      const error = !clear && !value && field.unit ? 'Enter a value or clear the override.' : visualEditValueError(field.key, value);
       if (error) errors[id] = { value: raw, error };
       else {
         delete errors[id];
@@ -234,12 +257,20 @@ export function VisualEditPanel({
     else onClearSelection();
   }
 
-  controlsRef.current = { leave, save: () => void save(), undo, escape, resize(id, width, height) {
-    if (target?.id !== id || !Number.isFinite(width) || !Number.isFinite(height)) return;
-    updateFields([
-      { field: { key: 'width', label: 'Width', unit: 'px' }, raw: `${Math.max(1, width)}px` },
-      { field: { key: 'height', label: 'Height', unit: 'px' }, raw: `${Math.max(1, height)}px` },
-    ]);
+  controlsRef.current = { leave, save: () => void save(), undo, escape, gesture(id, phase, values) {
+    if (phase === 'cancel') { setLive(null); return; }
+    if (target?.id !== id || locked || disabled || !values || typeof values !== 'object') return;
+    const entries = Object.entries(values);
+    if (!entries.length || !entries.every(([key, value]) =>
+      ['width','height','paddingLeft','paddingRight','paddingTop','paddingBottom','rowGap','columnGap'].includes(key)
+      && Number.isFinite(value) && value >= 0)) return;
+    if (phase === 'preview') { setLive({id,values}); return; }
+    setLive(null);
+    if (phase === 'commit') {
+      actions.current.group = undefined;
+      updateFields(entries.map(([key,value]) => ({field:{key:key as VisualEditKey,label:key},raw:value+'px'})));
+      actions.current.group = undefined;
+    }
   } };
 
   function askAI(field?: string) {
@@ -251,7 +282,7 @@ export function VisualEditPanel({
       + 'Keep unrelated elements and flow interactions intact. Explain affected files and instances before broad changes.\n\nRequested change: ');
   }
 
-  function fieldRow(field: Field) {
+  function fieldRow(field: Field, compact = false) {
     const { id, before, rendered, value } = values(field);
     const changed = edits[id] !== undefined;
     const fallback = original ? rendered : rendered || (field.key === 'text' ? target?.text : '');
@@ -262,9 +293,9 @@ export function VisualEditPanel({
     const options = field.options;
     const onChange = (value: string) => update([field], value);
     const inactive = locked || disabled;
-    return <div className={styles.field} key={field.key}>
+    return <div className={compact ? `${styles.field} ${styles.compactField}` : styles.field} key={field.key}>
       <label>
-        <span>{field.label}</span>
+        <span aria-hidden={field.shortLabel ? true : undefined}>{field.shortLabel ?? field.label}</span>
         <span className={styles.control} data-changed={changed || undefined}>
           {isColor && <input type="color" aria-label={`Pick ${field.label}`} disabled={inactive}
             value={swatchValue} style={{ background: value || fallback || 'transparent' }}
@@ -275,9 +306,18 @@ export function VisualEditPanel({
             {options.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select> : field.key === 'text' ? <textarea rows={2} value={value} disabled={inactive}
             placeholder={fallback} onChange={(event) => onChange(event.target.value)} />
-            : <input value={value} disabled={inactive}
-              placeholder={fallback || (field.unit === 'px' ? 'Default · px' : 'Default')}
-              aria-invalid={Boolean(invalid[id]) || undefined} onChange={(event) => onChange(event.target.value)} />}
+            : <input value={value} disabled={inactive} aria-label={field.shortLabel ? field.label : undefined}
+              placeholder={fallback || (field.unit ? `Default · ${field.unit}` : 'Default')}
+              aria-invalid={Boolean(invalid[id]) || undefined} onChange={(event) => onChange(event.target.value)}
+              onKeyDown={event => {
+                if (!field.unit || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+                const raw = value || rendered;
+                const numeric = raw.match(/^(-?\d+(?:\.\d+)?)(px|deg)?$/);
+                if (!numeric && !(field.unit === 'deg' && raw === 'none')) return;
+                event.preventDefault();
+                const next = Number(numeric?.[1] ?? 0) + (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1);
+                onChange(String(/^(margin|left|top|letterSpacing|rotate)/.test(field.key) ? next : Math.max(0, next)));
+              }} />}
         </span>
       </label>
       {colors.length > 0 && <select aria-label={`${field.label} token`} disabled={inactive}
@@ -309,21 +349,61 @@ export function VisualEditPanel({
       {[[0, 2, 'Vertical'], [3, 1, 'Horizontal']].map(([a, b, axis]) => {
         const pair = [fields[Number(a)]!, fields[Number(b)]!];
         const [one, two] = pair.map(values);
-        const same = one!.value === two!.value && one!.rendered === two!.rendered;
+        const same = (one!.value || one!.rendered) === (two!.value || two!.rendered);
         return <label key={axis}>{label} {String(axis).toLowerCase()}
           <input aria-label={`${label} ${axis}`} disabled={locked || disabled}
-            value={same ? one!.value : ''} placeholder={same ? one!.rendered || 'Default' : 'Mixed'}
+            value={same ? one!.value : ''} placeholder={same ? one!.value || two!.value || one!.rendered || 'Default' : 'Mixed'}
             onChange={(event) => update(pair, event.target.value)} />
         </label>;
       })}
-      <details><summary>Individual sides</summary>{fields.map(fieldRow)}</details>
+      <details><summary>Individual sides</summary>{fields.map(field => fieldRow(field))}</details>
     </div>;
   }
 
   const hasText = !!target && (original?.text != null || target.kind === 'text' || /^(h[1-6]|button|a|p)$/.test(target.tagName));
-  const display = target ? values({ key: 'display', label: 'Display' }).value || target.computedSummary?.display : '';
-  const flex = /^(inline-)?flex$/.test(display ?? '');
-  const position = target?.computedSummary?.position;
+  const current = (key: VisualEditKey) => {
+    const { value, rendered } = values({ key, label: key });
+    return value || rendered;
+  };
+  const display = current('display');
+  const flex = /^(inline-)?flex$/.test(display);
+  const grid = /^(inline-)?grid$/.test(display);
+  const direction = current('flexDirection') || 'row';
+  const vertical = direction.startsWith('column');
+  const reversed = direction.endsWith('-reverse');
+  const horizontalAlign: VisualEditKey = grid ? 'justifyItems' : vertical ? 'alignItems' : 'justifyContent';
+  const verticalAlign: VisualEditKey = grid || !vertical ? 'alignItems' : 'justifyContent';
+  const horizontalValue = normalizeAlignment(current(horizontalAlign), horizontalAlign === 'justifyContent' ? 'start' : 'stretch');
+  const verticalValue = normalizeAlignment(current(verticalAlign), verticalAlign === 'justifyContent' ? 'start' : 'stretch');
+  const cornerValues = corners.map(values);
+  const radiusValues = cornerValues.map(({ value, rendered }) => value || rendered);
+  const equalRadius = radiusValues.every(value => value === radiusValues[0]);
+  const parentLayout = /flex|grid/.test(target?.parentDisplay ?? '');
+  const position = current('position') || target?.computedSummary?.position || 'static';
+  const positioned = /^(absolute|relative|fixed)$/.test(position);
+  const canAlign = position === 'absolute' && target?.alignmentFrame;
+  const scaleText = current('scale');
+  const scaleParts = /^(none|)$/.test(scaleText) ? [1] : scaleText.trim().split(/\s+/).map(part =>
+    part.endsWith('%') ? Number(part.slice(0, -1)) / 100 : Number(part));
+  const canFlip = scaleParts.length <= 2 && scaleParts.every(Number.isFinite);
+  const [scaleX = 1, scaleY = scaleX] = scaleParts;
+
+  function alignInParent(axis: 'x' | 'y', index: number) {
+    if (!canAlign) return;
+    const horizontal = axis === 'x';
+    const offset = horizontal ? 'left' : 'top';
+    const opposite = horizontal ? 'right' : 'bottom';
+    const dimension = horizontal ? 'width' : 'height';
+    const distance = horizontal ? canAlign.width - canAlign.outerWidth : canAlign.height - canAlign.outerHeight;
+    const rendered = values({ key: dimension, label: dimension }).rendered;
+    if (!Number.isFinite(distance) || !/^\d+(?:\.\d+)?px$/.test(rendered)) return;
+    // Free the opposing anchor without shrinking an element stretched by two insets.
+    updateFields([
+      { field: { key: offset, label: axis.toUpperCase() }, raw: Math.round(distance * index / 2) + 'px' },
+      { field: { key: opposite, label: opposite }, raw: 'auto' },
+      { field: { key: dimension, label: dimension }, raw: rendered },
+    ]);
+  }
   const layoutContainer = target && !['img', 'input', 'textarea', 'select', 'canvas', 'svg'].includes(target.tagName);
   const border = target ? values({ key: 'borderStyle', label: 'Style' }) : null;
   const hasBorder = border && (border.value || border.rendered) && (border.value || border.rendered) !== 'none';
@@ -335,29 +415,27 @@ export function VisualEditPanel({
       if (event.key === 'Escape') { event.stopPropagation(); escape(); }
       if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); void save(); }
     }}>
-    <header className={styles.header}>
-      <div><strong>Visual Edit</strong><small>{fileName}</small></div>
-      <button title="Close Visual Edit" aria-label="Close Visual Edit" onClick={onClose}><Icon name="close" size={16} /></button>
-    </header>
-    {target && <div className={styles.selection}>
-      <div className={styles.targetLine}>
-        <button type="button" ref={pickerButton} aria-expanded={pickerOpen} onClick={() => setPickerOpen(!pickerOpen)}>
-          <code>{target.tagName}</code><Icon name="chevron-down" size={12} />
-        </button>
-        <strong title={target.label}>{target.label}</strong>
+    <header className={styles.header} onBlur={event => {
+      if (pickerOpen && !event.currentTarget.contains(event.relatedTarget)) {
+        pick('', true);
+        setPickerOpen(false);
+      }
+    }}>
+      <strong>Visual Edit</strong>
+      <div className={styles.headerActions}>
+        {readOnly && <small>Read only</small>}
+        {target && <button type="button" ref={pickerButton} aria-expanded={pickerOpen}
+          aria-label="Choose element" title="Choose element (Shift-click on the canvas to select the parent)"
+          onClick={() => setPickerOpen(!pickerOpen)}><Layers2 size={16} /></button>}
+        <button type="button" title="Close Visual Edit" aria-label="Close Visual Edit" onClick={onClose}><Icon name="close" size={16} /></button>
       </div>
-      <nav className={styles.breadcrumb} aria-label="Element hierarchy">
-        {ancestry.map((item) => <button key={item.id} onClick={() => pick(item.id)} title={item.label}>{item.tagName} ›</button>)}
-        <span aria-current="true">{target.tagName}</span>
-      </nav>
-      {pickerOpen && <div className={styles.picker} aria-label="Choose element" onMouseLeave={() => pick('', true)}>
-        {picks.map((item) => <button key={item.id} onMouseEnter={() => pick(item.id, true)} onFocus={() => pick(item.id, true)}
+      {target && pickerOpen && <div className={styles.picker} aria-label="Element list" onMouseLeave={() => pick('', true)}>
+        {picks.map(item => <button type="button" key={item.id} onMouseEnter={() => pick(item.id, true)} onFocus={() => pick(item.id, true)}
           onClick={() => { setPickerOpen(false); pick(item.id); pickerButton.current?.focus(); }}>
           <code>{item.tagName}</code><span>{item.label}</span>{item.id === target.id && <Icon name="check" size={13} />}
         </button>)}
       </div>}
-      <small>{readOnly ? 'Inspect only' : 'This element · All breakpoints'}</small>
-    </div>}
+    </header>
     <div className={styles.body}>
       {!target && <div className={styles.empty}><Icon name="pencil" size={22} /><strong>Select an element to edit</strong><p>Click on the screen. Shift-click to select its parent.</p></div>}
       {target && <>
@@ -388,34 +466,51 @@ export function VisualEditPanel({
             }} />
           </label>}
         </>)}
-        {hasText && group('Typography', typography.map(fieldRow))}
-        {group('Appearance', <>
-          {hasText && fieldRow({ key: 'color', label: 'Text color' })}
-          {fieldRow({ key: 'backgroundColor', label: 'Fill' })}
-          {fieldRow({ key: 'opacity', label: 'Opacity' })}
-        </>)}
-        {group('Border', <>
-          {fieldRow({ key: 'borderRadius', label: 'Radius', unit: 'px' })}
-          {hasBorder || border?.value === 'none' ? <>
-            {fieldRow({ key: 'borderStyle', label: 'Border style', options: [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted'], ['none', 'None']] })}
-            {fieldRow({ key: 'borderColor', label: 'Border color' })}
-            {spacing('Border width', 'border')}
-            {hasBorder && <button disabled={locked || disabled} onClick={() => update([{ key: 'borderStyle', label: 'Border style' }], 'none')}>Remove border</button>}
-          </> : <button disabled={locked || disabled} onClick={() => update([{ key: 'borderStyle', label: 'Border style' }], 'solid')}>+ Add border</button>}
+        {group('Position', <>
+          {canAlign && <div className={styles.positionTools}>
+            {([
+              { axis: 'x', icons: [AlignStartVertical, AlignCenterVertical, AlignEndVertical], labels: ['left', 'horizontal center', 'right'] },
+              { axis: 'y', icons: [AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal], labels: ['top', 'vertical center', 'bottom'] },
+            ] as const).map(({ axis, icons, labels }) => <div key={axis} className={styles.icons} role="group"
+              aria-label={axis === 'x' ? 'Horizontal position alignment' : 'Vertical position alignment'}>
+              {icons.map((Glyph, index) => <button type="button" key={labels[index]} title={`Align ${labels[index]} in parent · preserve current size`}
+                aria-label={`Align ${labels[index]} in parent`} disabled={locked || disabled}
+                onClick={() => alignInParent(axis, index)}><Glyph size={15} /></button>)}
+            </div>)}
+          </div>}
+          <div className={styles.pair}>
+            {positioned ? <>
+              {fieldRow({ key: 'left', label: 'X', unit: 'px' }, true)}
+              {fieldRow({ key: 'top', label: 'Y', unit: 'px' }, true)}
+            </> : <>
+              <label className={styles.readout}>X<input readOnly value={Math.round(target.layoutPosition?.x ?? target.rect.x)} title="Position follows the page layout" /></label>
+              <label className={styles.readout}>Y<input readOnly value={Math.round(target.layoutPosition?.y ?? target.rect.y)} title="Position follows the page layout" /></label>
+            </>}
+          </div>
+          <div className={styles.pair}>
+            {fieldRow({ key: 'rotate', label: 'Rotation', unit: 'deg' }, true)}
+            <div className={styles.icons} role="group" aria-label="Flip element">
+              <button type="button" title="Flip horizontally" aria-label="Flip horizontally" aria-pressed={scaleX < 0}
+                disabled={locked || disabled || !canFlip}
+                onClick={() => update([{ key: 'scale', label: 'Scale' }], `${-scaleX} ${scaleY}`)}><FlipHorizontal2 size={15} /></button>
+              <button type="button" title="Flip vertically" aria-label="Flip vertically" aria-pressed={scaleY < 0}
+                disabled={locked || disabled || !canFlip}
+                onClick={() => update([{ key: 'scale', label: 'Scale' }], `${scaleX} ${-scaleY}`)}><FlipVertical2 size={15} /></button>
+            </div>
+          </div>
+          <details><summary>Positioning</summary>
+            {fieldRow({ key: 'position', label: 'Mode', options: [['static', 'In flow'], ['relative', 'Relative'], ['absolute', 'Absolute'], ['fixed', 'Fixed'], ['sticky', 'Sticky']] })}
+          </details>
         </>)}
         {group('Layout', <>
-          <small className={styles.hint}>Rendered size {target.rect.width} × {target.rect.height} px</small>
-          {position === 'absolute' && <>
-            {fieldRow({ key: 'left', label: 'Left', unit: 'px' })}
-            {fieldRow({ key: 'top', label: 'Top', unit: 'px' })}
-          </>}
+          <div className={styles.pair}>
           {(['width', 'height'] as const).map((key) => {
-            const field: Field = { key, label: key === 'width' ? 'Width' : 'Height', unit: 'px' };
+            const field: Field = { key, label: key === 'width' ? 'Width' : 'Height', shortLabel: key === 'width' ? 'W' : 'H', unit: 'px' };
             const size = values(field).value;
             const fill = key === 'width' && target.parentDisplay === 'block';
             const mode = size === 'fit-content' ? 'hug' : size === '100%' ? 'fill' : /^\d+(\.\d+)?px$/.test(size) ? 'fixed' : 'source';
             return <div key={key} className={styles.size}>
-              {fieldRow(field)}
+              {fieldRow(field, true)}
               <select aria-label={`${field.label} sizing mode`} disabled={locked || disabled}
                 value={mode} onChange={(event) => {
                   const next = event.target.value;
@@ -427,18 +522,113 @@ export function VisualEditPanel({
               </select>
             </div>;
           })}
-          {flex ? <>
-            {fieldRow({ key: 'flexDirection', label: 'Direction', options: [['row', 'Row'], ['column', 'Column'], ['row-reverse', 'Row reverse'], ['column-reverse', 'Column reverse']] })}
-            {fieldRow({ key: 'justifyContent', label: 'Main axis', options: movement('Main axis') })}
-            {fieldRow({ key: 'alignItems', label: 'Cross axis', options: movement('Cross axis') })}
-            {fieldRow({ key: 'gap', label: 'Gap', unit: 'px' })}
-            {edits[changeId(target.id, 'display')]?.value === 'flex' && <button disabled={locked || disabled}
-              onClick={() => update([{ key: 'display', label: 'Display' }], original?.styles.display ?? '')}>Remove draft auto layout</button>}
-          </> : layoutContainer && display === 'block' && <button disabled={locked || disabled}
-            onClick={() => update([{ key: 'display', label: 'Display' }], 'flex')}>+ Add auto layout</button>}
-          {spacing('Padding', 'padding')}
-          {spacing('Margin', 'margin')}
+          </div>
+          <label className={styles.clip}>
+            <input type="checkbox" checked={current('overflow') === 'hidden' || current('overflow') === 'clip'}
+              disabled={locked || disabled} onChange={event => update([{ key: 'overflow', label: 'Overflow' }], event.target.checked ? 'hidden' : 'visible')} />
+            Clip content
+          </label>
+          <details><summary>Size and overflow options</summary>
+            <small className={styles.hint}>Rendered size {target.rect.width} × {target.rect.height} px</small>
+            {fieldRow({ key: 'minWidth', label: 'Min width', unit: 'px' })}
+            {fieldRow({ key: 'maxWidth', label: 'Max width', unit: 'px' })}
+            {fieldRow({ key: 'minHeight', label: 'Min height', unit: 'px' })}
+            {fieldRow({ key: 'maxHeight', label: 'Max height', unit: 'px' })}
+            {fieldRow({ key: 'overflow', label: 'Overflow', options: [['visible', 'Visible'], ['hidden', 'Clip content'], ['auto', 'Scroll if needed']] })}
+          </details>
+          {parentLayout && fieldRow({ key: 'alignSelf', label: 'Align self', options: [['auto', 'From parent'], ...alignmentOptions] })}
+          {/grid/.test(target.parentDisplay ?? '') && fieldRow({ key: 'justifySelf', label: 'Justify self', options: [['auto', 'From parent'], ...alignmentOptions] })}
+          {layoutContainer && <div className={styles.autoLayout}>
+          {flex || grid ? <>
+            <span className={styles.subheading}>Auto layout</span>
+            <div className={styles.layoutModes} role="group" aria-label="Layout direction">
+              {([['row', 'Horizontal', ArrowRight], ['column', 'Vertical', ArrowDown], ['grid', 'Grid', Grid2X2]] as const).map(([mode, label, Glyph]) =>
+                <button type="button" key={mode} title={label} aria-label={label} disabled={locked || disabled}
+                  aria-pressed={mode === 'grid' ? grid : flex && direction.startsWith(mode)}
+                  onClick={() => {
+                    if (mode === 'grid') {
+                      if (grid) return;
+                      updateFields([
+                        { field: { key: 'display', label: 'Display' }, raw: 'grid' },
+                        { field: { key: 'gridTemplateColumns', label: 'Columns' }, raw: 'repeat(2, minmax(0, 1fr))' },
+                      ]);
+                    } else {
+                      if (flex && direction === mode) return;
+                      updateFields([
+                        ...(!flex ? [{ field: { key: 'display', label: 'Display' } as Field, raw: 'flex' }] : []),
+                        { field: { key: 'flexDirection', label: 'Direction' }, raw: mode },
+                      ]);
+                    }
+                  }}><Glyph size={15} /><span>{label}</span></button>)}
+            </div>
+            <div className={styles.alignmentRow}>
+              <span>{grid ? 'Cell alignment' : 'Alignment'}</span>
+              <div className={styles.alignment} role="group" aria-label={grid ? 'Cell alignment' : 'Content alignment'}>
+                {alignment.flatMap(([y, yLabel]) => alignment.map(([x, xLabel]) => {
+                  const flip = (value: string, axis: VisualEditKey) => reversed && axis === 'justifyContent'
+                    ? value === 'start' ? 'end' : value === 'end' ? 'start' : value : value;
+                  const horizontal = flip(x, horizontalAlign);
+                  const vertical = flip(y, verticalAlign);
+                  const label = `${yLabel === 'Start' ? 'Top' : yLabel === 'End' ? 'Bottom' : 'Middle'} ${xLabel === 'Start' ? 'left' : xLabel === 'End' ? 'right' : 'center'}`;
+                  return <button type="button" key={label} title={label} aria-label={label} disabled={locked || disabled}
+                    aria-pressed={horizontal === horizontalValue && vertical === verticalValue}
+                    onClick={() => updateFields([
+                      { field: { key: horizontalAlign, label: 'Horizontal alignment' }, raw: horizontalAlign === 'justifyContent' && flex ? 'flex-' + horizontal : horizontal },
+                      { field: { key: verticalAlign, label: 'Vertical alignment' }, raw: verticalAlign === 'justifyContent' && flex ? 'flex-' + vertical : vertical },
+                    ].map(entry => ({ ...entry, raw: entry.raw === 'flex-center' ? 'center' : entry.raw })))}><span /></button>;
+                }))}
+              </div>
+            </div>
+
+            {(grid || vertical || current('flexWrap') !== 'nowrap') && fieldRow({ key: 'rowGap', label: 'Row gap', unit: 'px' })}
+            {(grid || !vertical || current('flexWrap') !== 'nowrap') && fieldRow({ key: 'columnGap', label: 'Column gap', unit: 'px' })}
+            <details><summary>{flex ? 'Distribution and wrapping' : 'Grid tracks and placement'}</summary>
+            {flex ? <>
+              {fieldRow({ key: 'justifyContent', label: 'Distribution', options: [...alignment, ...distribution] })}
+              {fieldRow({ key: 'alignItems', label: 'Cross axis', options: alignmentOptions })}
+              {fieldRow({ key: 'flexWrap', label: 'Wrap', options: [['nowrap', 'No wrap'], ['wrap', 'Wrap'], ['wrap-reverse', 'Reverse wrap']] })}
+            </> : <>
+              {fieldRow({ key: 'gridTemplateColumns', label: 'Columns' })}
+              {fieldRow({ key: 'gridTemplateRows', label: 'Rows' })}
+              {fieldRow({ key: 'gridAutoFlow', label: 'Placement', options: [['row', 'By row'], ['column', 'By column'], ['row dense', 'Fill row gaps'], ['column dense', 'Fill column gaps']] })}
+            </>}
+            </details>
+            <button type="button" className={styles.sectionAction} disabled={locked || disabled}
+              onClick={() => update([{ key: 'display', label: 'Display' }], display.startsWith('inline-') ? 'inline-block' : 'block')}>Remove auto layout</button>
+          </> : <button type="button" className={styles.sectionAction} disabled={locked || disabled || !/^(block|inline-block|flow-root)$/.test(display)}
+            onClick={() => updateFields([
+              { field: { key: 'display', label: 'Display' }, raw: display === 'inline-block' ? 'inline-flex' : 'flex' },
+              { field: { key: 'flexDirection', label: 'Direction' }, raw: 'column' },
+            ])}>+ Add auto layout</button>}
+          </div>}
         </>)}
+        {group('Spacing', <>{spacing('Padding', 'padding')}{spacing('Margin', 'margin')}</>)}
+        {group('Appearance', <>
+          <div className={styles.pair}>
+            {fieldRow({ key: 'opacity', label: 'Opacity' }, true)}
+            <label className={styles.radius}>Radius
+              <input aria-label="Radius" disabled={locked || disabled}
+                value={equalRadius ? cornerValues[0]?.value : ''}
+                placeholder={equalRadius ? radiusValues[0] || '0px' : 'Mixed'}
+                onChange={event => update(corners, event.target.value)} />
+            </label>
+          </div>
+          <details><summary>Individual corners</summary>{corners.map(field => fieldRow(field))}</details>
+        </>)}
+        {group('Fill', <>
+          {fieldRow({ key: 'backgroundColor', label: 'Fill' })}
+          {hasText && fieldRow({ key: 'color', label: 'Text color' })}
+        </>)}
+        {group('Stroke', <>
+          {hasBorder || border?.value === 'none' ? <>
+            {fieldRow({ key: 'borderStyle', label: 'Border style', options: [['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted'], ['none', 'None']] })}
+            {fieldRow({ key: 'borderColor', label: 'Border color' })}
+            {spacing('Border width', 'border')}
+            {hasBorder && <button disabled={locked || disabled} onClick={() => update([{ key: 'borderStyle', label: 'Border style' }], 'none')}>Remove border</button>}
+          </> : <button disabled={locked || disabled} onClick={() => update([{ key: 'borderStyle', label: 'Border style' }], 'solid')}>+ Add border</button>}
+        </>)}
+        {group('Effects', fieldRow({ key: 'boxShadow', label: 'Shadow' }))}
+        {hasText && group('Typography', typography.map(field => fieldRow(field)))}
         {openAI && !readOnly && <button className={styles.ai} disabled={saving || uploading} onClick={() => void askAI()}>Edit with AI</button>}
       </>}
     </div>

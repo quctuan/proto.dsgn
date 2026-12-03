@@ -1,8 +1,8 @@
 # proto.dsgn · Visual Edit
 
-Trạng thái: Bản 0.2 · Đã duyệt cho Visual Edit V1\
-Phạm vi: Workspace prototype, Canvas/Screens và Prototype preview\
-Baseline khảo sát code local: `82683b27`
+Trạng thái: Bản 0.4 · Đề xuất bổ sung tiêu chí nghiệm thu cho dark workbench. Phần thao tác trực tiếp và Properties đã chốt ở bản 0.3.\
+Phạm vi: Dark workbench mặc định của proto.dsgn, gồm Screens và Preview\
+Baseline Visual Edit V1 đã push: `codex/visual-edit-v1` · `9f1d73a3`
 
 ## 1. Mục tiêu
 
@@ -28,7 +28,25 @@ Tài liệu này mô tả hành vi đích của Visual Edit trong workspace prot
 | MP-08 | Mở menu đơn vị Size | Quan sát được px, Hug và Fill. Chưa kiểm tra CSS được ghi khi lưu. |
 | MP-09 | Chọn textarea | Panel đổi theo target; ở mẫu này không có Typography/Value, có Fill, Border, size và spacing. Breadcrumb dài có nút mở toàn bộ hierarchy. Chat nhận ngữ cảnh textarea đã chọn. |
 
-Ảnh người dùng cung cấp xác nhận panel Properties theo nhóm, nhãn tag, handles và trạng thái Value bị khóa. Save/reload, ghi TSX, resize bằng drag, đồng thời nhiều người, image, multi-select và quyền read-only không được kiểm nghiệm trong project tham chiếu. Tài liệu hãng mô tả Save và chuyển selection sang AI trong [hướng dẫn Point-and-Edit](https://www.magicpatterns.com/blog/aeo/blog/use-case-workflow/point-and-edit-in-ai-design-tools-tweak-one-element-without-re-prompting).
+### Kiểm tra lại trên Magic Patterns v3
+
+| Mã | Thao tác bằng ego browser | Kết quả quan sát |
+|---|---|---|
+| MP-10 | Bật Visual Edit và chọn heading hero | Panel mở với hướng dẫn chọn element. Click ban đầu chưa chọn được. Sau Refresh Preview, click bắt đúng `motion.h1`, hiện breadcrumb và `Hero.tsx`. Value có trạng thái khóa và **Change with AI**, còn padding chỉnh được. Ngữ cảnh `motion.h1` xuất hiện trong chat. |
+| MP-11 | Nhập padding ngang `12` rồi kéo tay nắm hồng bên trái vào trong | Nhập số tác động ngay lên preview và mở footer **Unsaved Changes / Reset / Save**. Sau khi kéo một cạnh, ô padding ngang chuyển sang **Multiple**. CTA AI báo cần xử lý thay đổi hiện tại trước. |
+| MP-12 | Reset, chọn lại heading rồi bấm `div` cha trong breadcrumb | Reset bỏ selection và xóa trạng thái bản nháp. Chọn lại heading cho thấy padding về `0`. Chọn `div` cập nhật panel sang Fill, Size, Auto layout với Direction, Alignment, Gap, Padding và Margin. |
+
+Phiên thử v3 kết thúc sau Reset và project vẫn ở `v3`. Bản ghi chat có sẵn cho thấy một lượt Visual Edit trước đó tạo Version 3. Save/reload, ghi TSX, resize/gap bằng drag và undo của Magic Patterns chưa được kiểm tra bằng thao tác trong phiên này. [Project thử](https://www.magicpatterns.com/c/3ynbmcarmh2tc2qn1uhepr) · [Hướng dẫn Point-and-Edit](https://www.magicpatterns.com/blog/aeo/blog/use-case-workflow/point-and-edit-in-ai-design-tools-tweak-one-element-without-re-prompting)
+
+### Đối chiếu Collab
+
+| Phần | Hành vi trong code Collab | Quyết định cho proto.dsgn |
+|---|---|---|
+| Chọn đúng element | Iframe đo DOM/CSS, gửi selection ra workspace. Anchor đối chiếu selector, tag, fingerprint và có ID runtime trong phiên. [Inspector](https://github.com/anhphamwork99/collab/blob/main/public/refine-frame-inspector.js#L68) · [Identity](https://github.com/anhphamwork99/collab/blob/main/public/refine-frame-identity.js#L126) | Dùng bridge hiện tại của proto. Trước khi Save phải xác minh source anchor duy nhất bằng dữ liệu của đúng frame và revision. |
+| Thao tác trực tiếp | Kéo resize/spacing, scrub số hoặc nhập field đều có preview tạm. Kết thúc thao tác mới ghi một nhóm thay đổi cho undo. [Picker](https://github.com/anhphamwork99/collab/blob/main/public/refine-frame-picker.js#L1538) · [Draft và history](https://github.com/anhphamwork99/collab/blob/main/ui/refine-draft.ts#L482) | Dùng một bản nháp cho panel và canvas. Giữ Save ghi HTML của proto và tạo lịch sử revision theo cơ chế hiện có. |
+| Component động | React props và preview state do component đăng ký trước. [React bridge](https://github.com/anhphamwork99/collab/blob/main/src/refine-bridge-react.js#L72) | V1 hỗ trợ phần tử map được vào HTML. Field động có Inspect hoặc Edit with AI. Control theo props cần metadata rõ trước khi mở rộng. |
+
+Triển khai bằng code của proto.dsgn, tham khảo hành vi Collab theo các nguồn trên. [Giấy phép Collab](https://github.com/anhphamwork99/collab/blob/main/LICENSE.md#noncompete)
 
 ## 3. Luồng và bố cục workspace
 
@@ -73,6 +91,13 @@ Mỗi field có khả năng riêng: **Direct**, **Inspect only**, **Edit with AI
 
 Giá trị shorthand chỉ hiển thị dạng tổng hợp khi represent được đầy đủ. Ví dụ top 8, bottom 16 thì field Vertical hiện Mixed. Gõ 12 vào Vertical chủ động đổi cả hai cạnh, giữ Left/Right. Value 0 là giá trị hợp lệ, ô rỗng đang gõ không tự đồng nghĩa với Clear.
 
+### Thao tác trực tiếp trên canvas
+
+- **Tay nắm.** Viền chọn có tay nắm resize khi field kích thước có thể ghi. Hover vùng padding hiện tay nắm theo cạnh và số đo. Với flex/grid có gap xác định được, hiện tay nắm giữa hai item hoặc hai track. Nếu `row-gap` và `column-gap` khác nhau, tay nắm chỉnh đúng trục. Margin chỉnh trong panel ở đợt này.
+- **Đồng bộ.** Kéo theo cạnh cập nhật CSS px của đúng thuộc tính và panel theo từng lần vẽ. Ở zoom 50%, quãng kéo 10 px trên màn hình tương ứng 20 CSS px cho frame không có transform riêng. Nếu hệ tọa độ của element không thể quy đổi đáng tin cậy, dùng field trong panel. Pan, scroll và đổi kích thước viewport cập nhật vị trí overlay.
+- **Ranh giới một lần kéo.** Bắt đầu giữ target, thuộc tính và giá trị gốc. Kéo chỉ thay đổi preview và số hiển thị. Thả chuột đưa giá trị cuối hợp lệ vào draft với một bước undo. `Esc`, mất pointer capture hoặc frame đổi phiên hủy phần thay đổi của lần kéo đó và giữ các draft trước. Kéo không đổi giá trị thì không tạo lịch sử. Mọi tay nắm đều có field tương ứng dùng được bằng bàn phím.
+- **Responsive.** Với `Hug`/`Fill`, hiển thị kích thước đo bên cạnh mode. Nếu resize đòi đổi sang `Fixed`, báo trước khi ghi vào draft và cho undo cả mode lẫn kích thước trong một bước. Với giá trị liên kết token hoặc `auto`/`var()` mà thao tác kéo sẽ tạo override, hiển thị rõ hệ quả trước khi người dùng áp dụng.
+
 ## 5. Bản nháp, Save, undo và lỗi
 
 **Trạng thái:** Idle → Selecting → Selected/Clean → Dirty → Saving → Saved. Invalid, conflict, save error và mất target là nhánh phục hồi riêng.
@@ -112,12 +137,12 @@ Giá trị shorthand chỉ hiển thị dạng tổng hợp khi represent đư�
 
 ### Đối chiếu repo
 
-| Hiện có trong checkout | Việc triển khai |
+| Hiện có trong dark workbench | Việc triển khai |
 |---|---|
-| [PrototypeWorkspace.tsx](../../apps/web/src/components/PrototypeWorkspace.tsx) có Edit toolbar và dock Properties của Dev mode. Toolbar Edit kích hoạt toggle trong FileViewer qua DOM. | Điều khiển Edit bằng state/callback từ workspace, có đúng một active frame và một inspector dock. Giải quyết dirty trước khi đổi tool. |
-| [FileViewer.tsx](../../apps/web/src/components/FileViewer.tsx) quản lý manual mode, preview, selection, draft, save, history và panel nổi. [ManualEditPanel.tsx](../../apps/web/src/components/ManualEditPanel.tsx) có field và adapter gọi style change. | Dùng lại các field và patch có sẵn, render panel phải. Rà lại các đường chỉnh style, drag và content để thống nhất hợp đồng preview tạm → Save 1 batch. |
-| [bridge.ts](../../apps/web/src/edit-mode/bridge.ts), [types.ts](../../apps/web/src/edit-mode/types.ts) và [source-patches.ts](../../apps/web/src/edit-mode/source-patches.ts) có ID/path, bounds, nhóm field, serializer và xử lý link/image/text/style. | Bổ sung field capability và provenance, breadcrumb, bảo vệ revision, phạm vi instance/breakpoint, và mapping trường hợp động. Kiểm tra patch target duy nhất trước khi lưu. |
-| [PropertiesPanel.tsx](../../apps/web/src/components/PropertiesPanel.tsx) là inspector riêng cho Dev mode. | Chia sẻ descriptor/các dòng hiển thị có thể tái sử dụng. Dev mode và Edit dùng chung thông tin target, với quyền ghi được quyết định rõ theo mode. |
+| [Workbench](../../apps/web/app/_workbench/workbench.tsx) điều khiển tab, Edit, selection, draft và lịch sử Atlas. [Screens board](../../apps/web/app/_workbench/screens-board.tsx) hiển thị frame, pan và zoom. | Dùng một luồng Visual Edit cho cả hai tab. Giữ draft khi đổi frame và gắn selection với đúng revision. |
+| [VisualEditPanel](../../apps/web/src/components/VisualEditPanel.tsx) có Properties, undo và Save. [Canvas handles](../../apps/web/src/edit-mode/canvas-handles.ts) tính bounds và gửi các giai đoạn kéo. | Bổ sung resize theo trục, nhãn số đo, thông tin override và trạng thái khóa theo field. |
+| [Source patches](../../apps/web/src/edit-mode/source-patches.ts) áp dụng thay đổi vào HTML đã xác minh. | Kiểm tra target duy nhất, ghi đúng artifact theo revision và thử lại với phiên trình duyệt mới. |
+
 
 ## 8. Bổ sung từ Figma và Magic Patterns
 
@@ -202,6 +227,9 @@ Ví dụ: nút đang dùng `--color-action`. Nếu chọn token khác, patch lư
 | VE-30 | Sửa hai field của A và một field của B, mở danh sách thay đổi và bỏ một field | Số target đúng, các draft còn lại giữ nguyên. So sánh bản đã lưu và draft không phát sinh commit. |
 | VE-31 | Dùng thao tác cấu trúc khiến một flow edge mất đích | Nêu rõ edge bị ảnh hưởng. Preview không ghi patch cấu trúc cho đến khi người dùng đã xử lý đích. |
 | VE-32 | Sau V1, thử variant có label override hiện tại hoặc chọn nhiều instance có giá trị Mixed | Thử variant không tạo draft cho đến khi áp dụng. Danh sách thay đổi chỉ ra override tương thích/mất và số instance được đổi. Lỗi ở một target chặn batch. |
+| VE-33 | Đặt padding ngang 12, kéo cạnh trái ở zoom 50%, kiểm tra cả Screens và Preview | Chỉ cạnh trái đổi. Ô ngang hiện Mixed, mở bốn cạnh thấy giá trị của từng cạnh. `Cmd/Ctrl+Z` một lần trả cả panel và canvas về 12. |
+| VE-34 | Kéo gap trên flex hoặc grid có hai giá trị gap, rồi nhấn Esc hoặc đổi frame trong lúc kéo | Preview trả về giá trị trước lần kéo. Gap trục còn lại và draft đã có vẫn giữ nguyên. |
+| VE-35 | Chỉnh size, padding và gap, chọn element khác trong cùng screen, rồi Save và reload | Footer giữ số target đã đổi. Ghi một batch, sau reload Screens và Preview đọc đúng giá trị đã lưu. |
 
 ## 10. Thứ tự triển khai
 
@@ -210,10 +238,12 @@ Ví dụ: nút đang dùng `--color-action`. Nếu chọn token khác, patch lư
 3. **Sửa qua AI:** Context chip theo selection, xử lý dirty, review ảnh hưởng và kết quả; nghiệm thu VE-20. CTA chỉ xuất hiện khi có đường xử lý khả dụng, hoặc hiện rõ cách kết nối agent.
 4. **Mở rộng sau v1:** Breakpoint override authoring, mapping TSX/AST, thử và đổi variant, thay component dùng chung, multi-select và global token edit. Nghiệm thu VE-32. Chốt bằng fixture có shared source và breakpoint thực trước khi đưa ra UI.
 
+**Ưu tiên của bản 0.3.** Thực hiện trên dark workbench và dùng chung `VisualEditPanel` cùng engine cập nhật HTML hiện có. Chốt hợp đồng thao tác resize và lịch sử trước, sau đó thêm tay nắm padding và gap trên Screens và Preview. Nghiệm thu VE-33–35 trên cùng một fixture có heading và container flex/grid.
+
 Bộ fixture nên có HTML tĩnh, heading bọc inline markup, form input, link có edge, ảnh, flex/grid, token CSS, CSS responsive và DOM lặp. Các lần thử save/reload, undo/redo và conflict phải dùng project thử nghiệm để xác nhận thay đổi thật sự nằm trong artifact.
 
 
-## 11. Các quyết định trong bản chờ duyệt
+## 11. Các quyết định đã chốt ở v0.3
 
 | Quyết định | Đề xuất |
 |---|---|
@@ -221,3 +251,58 @@ Bộ fixture nên có HTML tĩnh, heading bọc inline markup, form input, link 
 | Phạm vi ghi trực tiếp | HTML được quản lý bởi proto.dsgn. Chỉnh một element/instance, thông báo rõ all breakpoints. JSX/TSX qua AI khi có source context. |
 | Ghi thay đổi | Live preview theo draft. Có xem trước/sau và bỏ từng field. Save tạo một revision cho batch. |
 | Độ sâu của component trong V1 | Chỉ đưa lên panel các thuộc tính có mapping xác minh. Để variant playground, multi-select và cập nhật component dùng chung sang giai đoạn sau. |
+
+
+## 12. Bổ sung v0.4 cho dark workbench
+
+### 12.1 Hiện trạng và điều kiện nghiệm thu
+
+Mở app local ở `/` phải vào dark workbench. Kiểm thử trên **Screens** và **Preview** trong giao diện đó. Các lượt kiểm tra hiện có đã chứng minh kéo một cạnh padding, resize từ một góc, kéo một trục gap, đồng bộ giá trị cơ bản với Properties và tải lại bản đã lưu của Atlas. Đây là phần đã có để xây tiếp. Nghiệm thu đầy đủ còn cần kiểm tra các điểm nắm theo trục, số đo trong lúc kéo, cảnh báo override, hai trục gap với giá trị khác nhau, giữ draft qua đổi màn và lưu vào artifact của project.
+
+Atlas là dữ liệu mẫu để kiểm tra tương tác. Thay đổi Atlas hiện lưu theo trình duyệt. Để nghiệm thu persistence cho project thật, dùng một project thử có ít nhất hai màn và kiểm tra HTML đã ghi, tải lại trong phiên mới, mở màn đó ở cả hai tab, rồi kiểm tra export cùng revision.
+
+### 12.2 Luồng chọn và kéo
+
+1. Nhấn `E` hoặc nút bút. Di chuột trong frame để thấy viền hover của phần tử dưới con trỏ. Click để khóa selection và mở **Properties**. `Shift+Click` hoặc breadcrumb chọn parent. Trên Screens, mở đúng frame đang chọn. Trên Preview, click trong Edit dùng để chọn, còn click ở chế độ xem chạy tương tác của prototype.
+2. Viền chọn và nhãn tag giữ vị trí khi pan, zoom, cuộn hoặc thay đổi viewport. Canvas và Properties cùng trỏ tới một phần tử. Cả hai tab dùng chung quy tắc chọn và cùng đọc bản nháp của màn đó.
+3. Hover tay nắm hiển thị tên thuộc tính và giá trị hiện tại. Khi kéo, nhãn hiển thị giá trị px cạnh con trỏ và Properties cập nhật theo. Nhãn tránh che tay nắm. Khi có nhiều tay nắm sát nhau, tăng vùng bắt con trỏ và ưu tiên điểm gần nhất. Các ô tương ứng trong Properties dùng được bằng bàn phím.
+4. Khi thả chuột, tạo một bước undo nếu giá trị thực sự đổi. `Esc`, mất pointer capture, rời frame đang chỉnh hoặc chuyển tool trong lúc kéo trả giá trị và mode về trước lần kéo. Bản nháp đã có được giữ. Thao tác click nhẹ hoặc kéo về đúng giá trị gốc không tạo bước undo.
+
+### 12.3 Hợp đồng giữa canvas và Properties
+
+| Tương tác | Canvas | Properties và kết quả lưu |
+|---|---|---|
+| Resize ngang | Kéo cạnh phải để chỉnh chiều rộng. | Chỉ đổi Width. Hiện giá trị khai báo và kích thước thực tế ở viewport nếu chúng khác nhau. |
+| Resize dọc | Kéo cạnh dưới để chỉnh chiều cao. | Chỉ đổi Height. Có thể undo riêng lần kéo đó. |
+| Resize hai trục | Kéo góc dưới phải. Giữ `Shift` để giữ tỷ lệ, ảnh mặc định giữ tỷ lệ. | Width và Height cập nhật theo cùng một lần kéo. Khi chiều nào bị min/max CSS giới hạn, hiện kích thước thực và ràng buộc đang áp dụng. |
+| Padding | Bốn tay nắm theo cạnh. Kéo vào trong để tăng, kéo ra để giảm, chặn ở 0. | Chỉ ghi longhand của cạnh đã kéo. Ô gộp hiện **Mixed** khi hai cạnh khác nhau. Sửa ô gộp cập nhật hai cạnh tương ứng và tạo một bước undo. |
+| Gap | Chọn container flex/grid. Hiện tay nắm theo khoảng trống giữa item hoặc track có thể đo, kể cả khi gap bằng 0. | Kéo ngang đổi Column gap. Kéo dọc đổi Row gap. Giá trị của trục còn lại giữ nguyên. Ô Layout cho biết trục nào đang áp dụng cho cách xếp item hiện tại. |
+| Giá trị theo nội dung, container hoặc token | Trước khi kéo, tooltip chỉ rõ resize sẽ chuyển chiều liên quan sang **Fixed** hoặc thêm giá trị px riêng cho phần tử. Với tọa độ không đáng tin cậy, tay nắm ẩn và panel nêu lý do. | Phạm vi mặc định là **This element · All breakpoints**. Undo khôi phục cả giá trị lẫn mode hoặc binding trước kéo. Ô số dùng cùng đường ghi thay đổi với thao tác kéo. |
+
+Properties chia nhóm theo phần tử được chọn. **Content** dành cho text, link hoặc ảnh có thể sửa. **Typography** chỉ hiện khi có text. **Appearance**, **Border**, **Layout** và **Spacing** hiển thị khi áp dụng được. Mỗi field có thể ở trạng thái sửa được, chỉ xem, có override cục bộ hoặc Mixed. Với field chỉ xem, thông báo nêu lý do và cho chuyển sang agent nếu đã kết nối.
+
+### 12.4 Draft, Save và lỗi
+
+- Draft theo project, revision gốc, màn và target. Khi click target khác hoặc đổi Screens ↔ Preview trong cùng project, giữ toàn bộ draft và số phần tử đã chỉnh. Bản xem mỗi màn áp dụng đúng draft của màn đó.
+- Footer hiển thị số thay đổi, **Discard** và **Save**. Đổi project, đổi revision hoặc đóng workspace khi còn draft mở lựa chọn **Save / Discard / Stay**. Save tạo một revision cho cả batch và giữ scope của từng field. Draft bị lỗi chỉ rõ màn và field cần sửa.
+- Khi lưu thất bại, giữ draft và cho retry. Nếu nguồn đổi giữa phiên, so sánh revision gốc và hiển thị conflict trước khi ghi. Khi reload sau Save, Properties và canvas đọc từ cùng bản đã lưu.
+- Với build local, route mặc định và link tương thích đều mở dark workbench, dùng chung một triển khai Visual Edit. Test liên quan dữ liệu project phải dùng artifact của project, kèm một lượt reload bằng phiên trình duyệt mới.
+
+### 12.5 Tiêu chí nghiệm thu bổ sung
+
+| ID | Thử trên dark workbench | Kết quả |
+|---|---|---|
+| VE-36 | Kéo ngang 10 px ở zoom 50%, sau đó kéo dọc và kéo góc với `Shift`. | Kéo ngang thay đổi 20 CSS px. Hai thao tác theo cạnh chỉ đổi một chiều. Kéo góc giữ tỷ lệ. Số đo, viền và Properties khớp khi pan hoặc cuộn. |
+| VE-37 | Chọn phần tử Fill có padding liên kết token. Kéo một cạnh padding rồi resize ngang. | Tooltip nêu override trước khi kéo. Undo riêng lần resize trả Width về Fill. Undo lần padding trả đúng binding token. |
+| VE-38 | Grid có Row gap 16 và Column gap 24. Kéo lần lượt cả hai trục, hủy lần kéo thứ hai. | Trục thứ nhất giữ draft. Trục thứ hai trả về giá trị trước khi kéo. Layout và canvas khớp ở cả hai tab. |
+| VE-39 | Chỉnh A, đổi sang B ở Screens rồi mở Preview của A. | Draft hai màn còn nguyên. Footer đếm đúng. Save và mở lại bằng phiên mới thấy kết quả đã ghi; export dùng cùng revision. |
+| VE-40 | Kéo một grip rồi pan/scroll, đổi viewport hoặc mất pointer capture. Thử lại với element có CSS transform. | Gesture hoặc tiếp tục đúng tọa độ hoặc hủy sạch khi đổi phiên frame. Với transform không được hỗ trợ, dùng field Properties và thấy lý do ngay tại panel. |
+| VE-41 | Dùng bàn phím mở Edit, di chuyển focus tới các field và thử thay giá trị. | Nhãn trường rõ, outline focus đủ tương phản trong dark mode. Gõ vào trường không kích hoạt shortcut toolbar. Save/undo đọc đúng cùng draft. |
+
+### 12.6 Liên kết với User Flow
+
+Tab **User Flow** hiển thị màn hình từ cùng revision với Preview. Graph nhận liên kết giữa các màn hiện có, hỗ trợ nối node bằng tay, thêm decision và đặt tên nhánh. **Import flow steps** nhận các dòng dạng `Màn A -> Màn B | Hành động`. Tiền tố `?` tạo decision. Khi người dùng mở một screen card, chuyển sang Preview của đúng màn và bật Visual Edit. Đường nối tạo trong graph phục vụ mô tả flow và lưu theo trình duyệt của workspace Atlas.
+
+Đã có resize theo chiều ngang, dọc và góc, nhãn số đo, padding theo cạnh, gap theo trục và phím bổ trợ khi kéo padding. Properties có Horizontal, Vertical, Grid, lưới alignment, wrap, distribution, min/max và radius theo góc. Tiêu chí về lưu artifact của project thật ở VE-39 vẫn cần lượt nghiệm thu riêng.
+
+**Thứ tự thực hiện.** Hoàn thành tay nắm resize theo từng trục, nhãn số đo và đồng bộ Properties trước. Tiếp theo là override, gap hai trục và hủy gesture. Cuối cùng nghiệm thu draft xuyên màn và persistence trên artifact project ở cả Screens và Preview.

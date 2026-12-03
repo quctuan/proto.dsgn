@@ -37,7 +37,7 @@ export function visualEditValueError(key: VisualEditKey, value: string): string 
     }
   }
   if (key === 'text' || isVisualEditAttribute(key) || value === '') return null;
-  if (/^(padding|gap|border.*Width|borderRadius|fontSize|width|height)/.test(key)
+  if (/^(padding|gap|rowGap|columnGap|border.*Width|border.*Radius|fontSize|width|height|minWidth|minHeight|maxWidth|maxHeight)/.test(key)
     && /^\s*-\s*(?:\d|\.)/.test(value)) return 'Enter zero or a positive value.';
   if (key === 'opacity' && !value.startsWith('var(')) {
     const fraction = value.endsWith('%') ? Number(value.slice(0, -1)) / 100 : Number(value);

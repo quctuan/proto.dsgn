@@ -2,10 +2,11 @@
 
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Code2,
-  Eye, FileCode, History, Layers, MessageCircle, Monitor,
+  Eye, FileCode, GitBranch, History, Layers, MessageCircle, Monitor,
   PanelRight, Pencil, RotateCw, Smartphone, Tablet, X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { mountCanvasHandles } from '../../src/edit-mode/canvas-handles';
 import { VisualEditPanel, type VisualEditControls } from '../../src/components/VisualEditPanel';
 import type { ManualEditTarget } from '../../src/edit-mode/types';
 import type { VisualEditChange } from '../../src/edit-mode/visual-edit';
@@ -17,6 +18,7 @@ import styles from './workbench.module.css';
 import { Button as ArcButton } from './arc/button';
 import { AgentComposer, type ComposerOptions, type ElementMention } from './agent-composer';
 import { ScreensBoard, type PinAnchor } from './screens-board';
+import { UserFlow } from './user-flow';
 import { PreviewComments } from './preview-comments';
 import { CommentsPanel, type CommentThread, type CommentActions } from './comment-thread';
 import { highlightWorkbenchTarget, previewWorkbenchDraft, targetInDocument, workbenchTarget } from './visual-selection';
@@ -24,7 +26,7 @@ import { highlightWorkbenchTarget, previewWorkbenchDraft, targetInDocument, work
 const commentStorageKey = 'proto.dsgn:atlas:comments:v1';
 const visualStorageKey = 'proto.dsgn:atlas:visual-revisions:v1';
 
-const tabs = ['Preview', 'Screens', 'Code'] as const;
+const tabs = ['Preview', 'Screens', 'User Flow', 'Code'] as const;
 type Tab = typeof tabs[number];
 type Panel = 'Agent' | 'Visual Edit' | 'Comments';
 
@@ -42,8 +44,8 @@ function IconButton({ children, label, active, onClick }: { children: ReactNode;
   return <ArcButton variant="ghost" size="sm" type="button" className={styles.iconButton} title={label} aria-label={label} aria-pressed={active} onClick={onClick}>{children}</ArcButton>;
 }
 
-export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) {
-  const [tab, setTab] = useState<Tab>(initialTab);
+export function Workbench() {
+  const [tab, setTab] = useState<Tab>('Preview');
   const [panel, setPanel] = useState<Panel>('Agent');
   const [collapsed, setCollapsed] = useState(false);
   const [screen, setScreen] = useState<Screen>('home');
@@ -58,6 +60,7 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
   const [ancestry, setAncestry] = useState<ManualEditTarget[]>([]);
   const [candidates, setCandidates] = useState<ManualEditTarget[]>([]);
   const [visualError, setVisualError] = useState<string | null>(null);
+  const [editableTarget, setEditableTarget] = useState<string | null>(null);
   const visualFrame = useRef<HTMLIFrameElement | null>(null);
   const visualControls = useRef<VisualEditControls | null>(null);
   const restoreVisual = useRef<(() => void) | null>(null);
@@ -67,7 +70,6 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
   const [mentions, setMentions] = useState<ElementMention[]>([]);
   const [agentConnection, setAgentConnection] = useState<'checking' | 'ready' | 'unavailable'>('checking');
   const [runState, setRunState] = useState<'idle' | 'preparing' | 'running'>('idle');
-  const [agentProject, setAgentProject] = useState<WorkbenchProject | null>(null);
   const projectRef = useRef<WorkbenchProject | null>(null);
   const pendingRun = useRef<{ cancel: AbortController; stream: AbortController } | null>(null);
   const chatHistory = useRef<ChatMessage[]>([]);
@@ -117,6 +119,9 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
   }
 
   useEffect(() => {
+    const view = new URLSearchParams(window.location.search).get('view');
+    if (view === 'screens') setTab('Screens');
+    if (view === 'flow') setTab('User Flow');
     checkConnection();
     return () => pendingRun.current?.stream.abort();
   }, []);
@@ -253,7 +258,8 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
       setPickingForChat(false);
       setPreviewCommentTool(false);
       setTab(next);
-      if (next === 'Code') { setCodeFile(screenFile(screen)); setPanel('Agent'); }
+      if (next === 'Code') setCodeFile(screenFile(screen));
+      if (next === 'Code' || next === 'User Flow') setPanel('Agent');
     });
   }
 
@@ -262,7 +268,7 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
     setPickingForChat(false);
     setPreviewCommentTool(next === 'Comments' && tab !== 'Screens');
     setCollapsed(false);
-    if ((next === 'Visual Edit' || next === 'Comments') && tab === 'Code') setTab('Preview');
+    if ((next === 'Visual Edit' || next === 'Comments') && (tab === 'Code' || tab === 'User Flow')) setTab('Preview');
     if (next !== 'Comments') setCurrentThread(null);
     if (next !== 'Visual Edit') clearSelection();
   }
@@ -425,6 +431,21 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
     if (key === screen) pick(); else afterVisualEdit(pick);
   }
 
+  useEffect(() => {
+    const frame = visualFrame.current;
+    const doc = frame?.contentDocument;
+    if (!frame || !doc || !selection || editableTarget !== selection.id || collapsed || panel !== 'Visual Edit' || readOnly || runState !== 'idle') return;
+    const el = targetInDocument(doc, selection.id) as HTMLElement | null;
+    if (!el?.style) return;
+    return mountCanvasHandles(el, frame, (phase, values) => {
+      visualControls.current?.gesture(selection.id, phase, values);
+      if (tab === 'Preview') {
+        const rect = el.getBoundingClientRect();
+        setActiveRect({x:rect.x,y:rect.y + (frame.contentWindow?.scrollY ?? 0),width:rect.width,height:rect.height});
+      }
+    });
+  }, [editableTarget, selection?.id, screen, panel, collapsed, tab, revisionId, frameEpoch, readOnly, runState]);
+
   function previewVisual(changes: VisualEditChange[]) {
     restoreVisual.current?.();
     restoreVisual.current = null;
@@ -508,7 +529,6 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
     try {
       project = projectRef.current ?? await createWorkbenchProject();
       projectRef.current = project;
-      setAgentProject(project);
       await syncWorkbenchFiles(project, files);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not prepare the agent project.');
@@ -646,13 +666,12 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
       }
     }}>
       <header className={styles.header}>
-        <div className={styles.breadcrumb}><a href="/" aria-label="Dashboard" className={styles.brand}><span />proto.dsgn</a><span className={styles.slash}>/</span><strong>Atlas Field Guide</strong></div>
+        <div className={styles.breadcrumb}><a href="/" aria-label="proto.dsgn home" className={styles.brand}><span />proto.dsgn</a><span className={styles.slash}>/</span><strong>Atlas Field Guide</strong></div>
         <div className={styles.headerActions}>
           <span className={styles.demoLabel}>
             {agentConnection === 'ready' ? 'Codex connected' : agentConnection === 'checking' ? 'Checking Codex…' :
               <button type="button" onClick={checkConnection} title="Run codex login on this Mac, then retry">Reconnect Codex</button>}
           </span>
-          {agentProject && <a className={styles.agentProjectLink} href={`/projects/${agentProject.id}/conversations/${agentProject.conversationId}`}>Agent project</a>}
           <ArcButton variant="secondary" size="sm" className={styles.button} aria-label="Export HTML" onClick={exportHtml}><ArrowDownToLine /> <span className={styles.exportLabel}>Export HTML</span></ArcButton>
           <div ref={historyRef} className={styles.versionControl}>
             <ArcButton ref={historyTrigger} variant="secondary" size="sm" className={styles.button} aria-expanded={revisionMenu} onClick={() => setRevisionMenu(!revisionMenu)}><History /> v{revisionId} <ChevronDown /></ArcButton>
@@ -662,16 +681,16 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
         </div>
       </header>
 
-      <div className={styles.workspace} data-collapsed={collapsed}>
+      <div className={styles.workspace} data-collapsed={collapsed} data-flow={tab === 'User Flow'}>
         <section className={styles.workbench} aria-label="Project workbench">
           <div className={styles.toolbar}>
             <div className={styles.tabs} role="tablist" aria-label="Workspace views">
               {tabs.map((item, index) => {
-                const Icon = [Eye, Layers, Code2][index]!;
+                const Icon = [Eye, Layers, GitBranch, Code2][index]!;
                 return <button key={item} role="tab" id={`workbench-tab-${item}`} aria-controls="workbench-content" aria-selected={tab === item} tabIndex={tab === item ? 0 : -1} onKeyDown={event => {
                   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
                   event.preventDefault();
-                  const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : 2)) % tabs.length]!;
+                  const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]!;
                   changeTab(next);
                   document.getElementById(`workbench-tab-${next}`)?.focus();
                 }} onClick={() => changeTab(item)}><Icon /><span>{item}</span></button>;
@@ -748,6 +767,12 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
                 onComment={(key, point, viewport, body) => addThread(key, point, body, viewport, viewport ? undefined : point)} />
             </div>
 
+            {tab === 'User Flow' && <UserFlow files={files} onOpen={key => {
+              setCurrentScreen(key);
+              setTab('Preview');
+              showPanel('Visual Edit');
+            }} />}
+
             {tab === 'Code' && <div className={styles.code}>
               <aside className={styles.fileTree}><b>Files</b>{(Object.keys(files) as FileName[]).map(key => <button key={key} aria-current={key === codeFile} onClick={() => setCodeFile(key)}><FileCode size={15} />{key}{codeDrafts[key] !== undefined && <i />}</button>)}</aside>
               <div className={styles.codeEditor}><div className={styles.codeHeader}><span>{codeFile}</span><button className={styles.button} disabled={readOnly || runState !== 'idle' || codeDrafts[codeFile] === undefined} onClick={() => {
@@ -761,9 +786,9 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
           </div>
         </section>
 
-        {!collapsed && <aside className={panel === 'Visual Edit' ? styles.visualInspector : styles.panel} aria-label={panel === 'Visual Edit' ? 'Inspector and chat' : panel} data-picking={pickingForChat}>
-        {panel === 'Visual Edit' ? <div className={styles.visualProperties}>
-          <VisualEditPanel source={files[screenFile(screen)]} fileName={screenFile(screen)}
+        {!collapsed && <aside className={panel === 'Visual Edit' ? styles.visualInspector : styles.panel} aria-label={panel === 'Visual Edit' ? 'Properties' : panel} data-picking={pickingForChat}>
+        {panel === 'Visual Edit' ?
+          <VisualEditPanel onEditableTarget={setEditableTarget} source={files[screenFile(screen)]} fileName={screenFile(screen)}
             target={selection} ancestry={ancestry} candidates={candidates} busy={false} readOnly={readOnly || runState !== 'idle'}
             error={visualError} previewError="" preview={previewVisual} persist={saveVisual}
             register={registerVisual} onClose={() => openPanel('Agent')} onClearSelection={clearSelection}
@@ -776,7 +801,7 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
               if (hover) highlightWorkbenchTarget(frame, el, 'hover');
               else if (el) selectElement(frame, el, []);
             }} />
-        </div> : <div className={styles.panelHeader}>
+        : <div className={styles.panelHeader}>
             {panel !== 'Agent' && <IconButton label="Back to Agent" onClick={() => openPanel('Agent')}><ArrowLeft /></IconButton>}
             <strong>{panel}</strong>
 
@@ -801,7 +826,7 @@ export function WorkbenchDemo({ initialTab = 'Preview' }: { initialTab?: Tab }) 
             </div>
           )}
 
-          {panel !== 'Comments' && <AgentComposer
+          {panel === 'Agent' && <AgentComposer
             inputRef={promptRef} value={prompt} onChange={setPrompt} onSubmit={submitPrompt}
             mentions={mentions} onRemoveMention={removeMention}
             ready={agentConnection === 'ready'} runState={runState} onStop={() => pendingRun.current?.cancel.abort()}

@@ -1,3 +1,5 @@
+import { mountCanvasHandles } from './canvas-handles';
+
 export const MANUAL_EDIT_DISCOVERY_SELECTOR =
   'main, nav, section, article, aside, header, footer, div, h1, h2, h3, h4, h5, h6, p, a, button, img, ul, ol, li, dl, dt, dd, table, thead, tbody, tfoot, tr, td, th, caption, blockquote, figure, figcaption, label, summary, pre, code, strong, em, b, i, small, mark, span';
 export const MANUAL_EDIT_SOURCE_PATH_ATTR = 'data-od-source-path';
@@ -178,7 +180,7 @@ export function buildManualEditBridge(enabled: boolean): string {
   var nextVisualRuntimeId = 0;
   var hostNodeSelector = ${JSON.stringify(MANUAL_EDIT_HOST_NODE_SELECTOR)};
   var sourcePathAttr = ${JSON.stringify(MANUAL_EDIT_SOURCE_PATH_ATTR)};
-  var styleProps = ['fontFamily','fontSize','fontWeight','color','textAlign','lineHeight','letterSpacing','width','height','minHeight','gap','flexDirection','justifyContent','alignItems','backgroundColor','opacity','padding','paddingTop','paddingRight','paddingBottom','paddingLeft','margin','marginTop','marginRight','marginBottom','marginLeft','border','borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','borderStyle','borderColor','borderRadius','transform','display'];
+  var styleProps = ['fontFamily','fontSize','fontWeight','color','textAlign','lineHeight','letterSpacing','width','height','minHeight','gap','rowGap','columnGap','flexDirection','justifyContent','alignItems','backgroundColor','opacity','padding','paddingTop','paddingRight','paddingBottom','paddingLeft','margin','marginTop','marginRight','marginBottom','marginLeft','border','borderTopWidth','borderRightWidth','borderBottomWidth','borderLeftWidth','borderStyle','borderColor','borderRadius','minWidth','maxWidth','maxHeight','flexWrap','alignContent','alignSelf','justifyItems','justifySelf','gridTemplateColumns','gridTemplateRows','gridAutoFlow','borderTopLeftRadius','borderTopRightRadius','borderBottomRightRadius','borderBottomLeftRadius','overflow','boxShadow','rotate','scale','position','right','bottom','transform','display'];
   function isHostNode(el){
     return !!(el && el.matches && el.matches(hostNodeSelector));
   }
@@ -338,7 +340,7 @@ export function buildManualEditBridge(enabled: boolean): string {
     var computed = window.getComputedStyle(el);
     if (visualEdit) {
       var summary = {};
-      styleProps.concat(['position', 'fontStyle', 'textDecorationLine', 'left', 'top', 'backgroundImage', 'flexWrap']).forEach(function(prop){
+      styleProps.concat(['fontStyle', 'textDecorationLine', 'left', 'top', 'backgroundImage']).forEach(function(prop){
         summary[prop] = computed[prop] || '';
       });
       return summary;
@@ -611,11 +613,7 @@ export function buildManualEditBridge(enabled: boolean): string {
     var rect = target.rect;
     if (visualEdit) {
       addGuideNode(layer, 'od-visual-tag', { left: rect.x + 'px', top: Math.max(0, rect.y - 20) + 'px' }, target.tagName);
-      if (visualResizeSize(findById(target.id), target.id)) {
-        addGuideNode(layer, 'od-edit-guide-handle od-visual-resize-handle', {
-          left: (rect.x + rect.width) + 'px', top: (rect.y + rect.height) + 'px'
-        });
-      }
+      syncVisualHandles(editableTargetId === target.id ? findById(target.id) : null, target.id);
       return;
     }
     var points = [
@@ -791,12 +789,13 @@ export function buildManualEditBridge(enabled: boolean): string {
   function setSelectedTarget(id){
     clearSelectedTarget();
     selectedTargetId = id || null;
-    if (!id) return;
+    if (!id) { syncVisualHandles(null); return; }
     var el = findById(id);
     if (el) el.setAttribute('data-od-edit-selected', 'true');
     renderSelectedChromeForCurrent();
   }
   function closestTarget(event){
+    if (event.target.closest && event.target.closest('[data-visual-handles]')) return null;
     annotateBrandKitRuntimeTargets();
     var el = event.target;
     while (el && el !== document.documentElement) {
@@ -954,71 +953,22 @@ export function buildManualEditBridge(enabled: boolean): string {
   }
   var visualEdit = false;
   var visualReverts = [];
-  var visualResize = null;
-  function visualResizeSize(el, id){
-    if (!el || !el.style || id.indexOf('visual-runtime-') === 0) return null;
-    var css = window.getComputedStyle(el);
-    if (css.transform !== 'none' || (css.display === 'inline' && el.tagName !== 'IMG') || css.display === 'contents' || css.aspectRatio !== 'auto') return null;
-    if (el.parentElement && /flex|grid/.test(window.getComputedStyle(el.parentElement).display)) return null;
-    if (el.style.getPropertyPriority('width') || el.style.getPropertyPriority('height')) return null;
-    var width = parseFloat(css.width), height = parseFloat(css.height);
-    return width > 0 && height > 0 ? { width: width, height: height } : null;
-  }
-  function finishVisualResize(commit){
-    var resize = visualResize;
-    if (!resize) return;
-    visualResize = null;
-    if (resize.applied === resize.el.style.cssText) resize.el.style.cssText = resize.original;
-    if (document.documentElement.hasPointerCapture(resize.pointer)) document.documentElement.releasePointerCapture(resize.pointer);
-    if (commit && resize.next) {
-      justDragged = true;
-      setTimeout(function(){ justDragged = false; }, 0);
-      window.parent.postMessage({ type: 'od-visual-resize', id: resize.id, width: resize.next.width, height: resize.next.height }, '*');
+  var mountHandles = ${mountCanvasHandles.toString()};
+  var editableTargetId = null;
+  var handlesElement = null, disposeHandles = null;
+  function syncVisualHandles(el, id){
+    if (el === handlesElement) return;
+    if (disposeHandles) disposeHandles();
+    disposeHandles = null;
+    handlesElement = el;
+    if (el && el.style && id && id.indexOf('visual-runtime-') !== 0) {
+      disposeHandles = mountHandles(el, null, function(phase, values){
+        window.parent.postMessage({type:'od-visual-gesture', id:id, phase:phase, values:values}, '*');
+        if (phase === 'preview') renderSelectedChromeForCurrent();
+      });
     }
-    renderSelectedChromeForCurrent();
   }
-  document.addEventListener('pointerdown', function(ev){
-    if (!visualEdit || !enabled || ev.button !== 0 || !ev.target.closest || !ev.target.closest('.od-visual-resize-handle')) return;
-    var el = findById(selectedTargetId);
-    var size = visualResizeSize(el, selectedTargetId || '');
-    if (!size) return;
-    ev.preventDefault();
-    ev.stopImmediatePropagation();
-    document.documentElement.setPointerCapture(ev.pointerId);
-    visualResize = { el: el, id: selectedTargetId, size: size, original: el.style.cssText, applied: el.style.cssText,
-      pointer: ev.pointerId, x: ev.clientX, y: ev.clientY, next: null };
-  }, true);
-  document.addEventListener('pointermove', function(ev){
-    if (!visualResize || visualResize.pointer !== ev.pointerId) return;
-    ev.stopImmediatePropagation();
-    var resize = visualResize, dx = ev.clientX - resize.x, dy = ev.clientY - resize.y;
-    if (!resize.next && Math.abs(dx) + Math.abs(dy) < 3) return;
-    var width = Math.max(1, Math.round(resize.size.width + dx));
-    var height = Math.max(1, Math.round(resize.size.height + dy));
-    if (ev.shiftKey || resize.el.tagName === 'IMG') {
-      var factor = Math.abs(dx / resize.size.width) >= Math.abs(dy / resize.size.height) ? width / resize.size.width : height / resize.size.height;
-      width = Math.max(1, Math.round(resize.size.width * factor));
-      height = Math.max(1, Math.round(resize.size.height * factor));
-    }
-    resize.el.style.width = width + 'px';
-    resize.el.style.height = height + 'px';
-    resize.applied = resize.el.style.cssText;
-    resize.next = { width: width, height: height };
-    renderSelectedChromeForCurrent();
-  }, true);
-  document.addEventListener('pointerup', function(ev){
-    if (!visualResize || visualResize.pointer !== ev.pointerId) return;
-    ev.preventDefault();
-    ev.stopImmediatePropagation();
-    finishVisualResize(true);
-  }, true);
-  ['pointercancel', 'lostpointercapture'].forEach(function(type){
-    document.addEventListener(type, function(ev){
-      if (visualResize && visualResize.pointer === ev.pointerId) finishVisualResize(false);
-    }, true);
-  });
   function resetVisualPreview(){
-    finishVisualResize(false);
     visualReverts.reverse().forEach(function(revert){ revert(); });
     visualReverts = [];
   }
@@ -1068,6 +1018,12 @@ export function buildManualEditBridge(enabled: boolean): string {
   window.addEventListener('message', function(ev){
     if (!ev.data) return;
     if ((visualEdit || ev.data.visualEdit || ev.data.type === 'od-visual-preview' || ev.data.type === 'od-visual-pick') && ev.source !== window.parent) return;
+    if (ev.data.type === 'od-visual-handles-enabled' && ev.source === window.parent) {
+      editableTargetId = ev.data.id;
+      if (visualEdit && enabled && editableTargetId && editableTargetId === selectedTargetId) syncVisualHandles(findById(editableTargetId), editableTargetId);
+      else syncVisualHandles(null);
+      return;
+    }
     if (ev.data.type === 'od-visual-preview' && visualEdit && enabled && Array.isArray(ev.data.changes)) {
       applyVisualPreview(ev.data.changes, ev.data.requestId);
       return;
@@ -1083,6 +1039,7 @@ export function buildManualEditBridge(enabled: boolean): string {
     if (ev.data.type === 'od-edit-mode') {
       enabled = !!ev.data.enabled;
       visualEdit = !!ev.data.visualEdit;
+      if (!visualEdit || !enabled) syncVisualHandles(null);
       if (!enabled) resetVisualPreview();
       document.documentElement.toggleAttribute('data-od-edit-mode', enabled);
       if (!enabled) {
@@ -1190,6 +1147,7 @@ export function buildManualEditBridge(enabled: boolean): string {
   // pointermove/pointerup. We don't preventDefault here so a plain press that
   // never moves still behaves as a normal click (select / enter text-edit).
   document.addEventListener('pointerdown', function(ev){
+    if (ev.target.closest && ev.target.closest('[data-visual-handles]')) return;
     if (!enabled || visualEdit || activeTextEdit) return;
     if (ev.button !== undefined && ev.button !== 0) return;
     if (ev.target && ev.target.closest && ev.target.closest('[data-od-editing="true"]')) return;
@@ -1233,18 +1191,13 @@ export function buildManualEditBridge(enabled: boolean): string {
   document.addEventListener('keydown', function(ev){
     if (!visualEdit || !enabled || ev.isComposing || ev.repeat) return;
     var key = ev.key.toLowerCase();
-    if (visualResize && key === 'escape') {
-      ev.preventDefault();
-      ev.stopImmediatePropagation();
-      finishVisualResize(false);
-      return;
-    }
     if (ev.altKey || ((ev.metaKey || ev.ctrlKey) ? !['enter','z'].includes(key) : !['escape','v','h','c','e'].includes(key))) return;
     ev.preventDefault();
     ev.stopImmediatePropagation();
     window.parent.postMessage({ type:'od-visual-shortcut', key:key, modifier:ev.metaKey || ev.ctrlKey, shift:ev.shiftKey }, '*');
   }, true);
   document.addEventListener('click', function(ev){
+    if (ev.target.closest && ev.target.closest('[data-visual-handles]')) return;
     if (!enabled) return;
     if (justDragged) { justDragged = false; ev.preventDefault(); ev.stopPropagation(); return; }
     if (ev.target && ev.target.closest && ev.target.closest('[data-od-editing="true"]')) return;
@@ -1332,6 +1285,7 @@ export function buildManualEditBridge(enabled: boolean): string {
   // document (and therefore this bridge) with a raw URL response; a later Edit
   // toggle then looks active in the toolbar but cannot draw/select anything.
   document.addEventListener('click', function(ev){
+    if (ev.target.closest && ev.target.closest('[data-visual-handles]')) return;
     if (enabled || ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
     var origin = ev.target;
     var link = origin && origin.closest ? origin.closest('a[href]') : null;
@@ -1551,11 +1505,6 @@ html[data-od-edit-mode] [data-od-editing="true"] {
   background: Canvas;
   box-sizing: border-box;
 }
-html[data-od-edit-mode] [data-od-edit-guides-layer] .od-visual-resize-handle {
-  pointer-events: auto;
-  cursor: nwse-resize !important;
-  touch-action: none;
-}
 [data-od-edit-guides-layer] .od-visual-tag {
   position: fixed;
   border-radius: 4px;
@@ -1587,6 +1536,7 @@ html[data-od-edit-mode] [data-od-edit-guides-layer] .od-visual-resize-handle {
   color: var(--accent-contrast, Canvas);
   box-shadow: 0 5px 16px color-mix(in srgb, var(--selected, var(--accent, CanvasText)) 18%, transparent);
 }
+html[data-od-hide-edit-chrome] [data-visual-handles],
 html[data-od-hide-edit-chrome] [data-od-edit-guides-layer],
 html[data-od-hide-edit-chrome] [data-od-edit-selected],
 html[data-od-hide-edit-chrome] [data-od-editing="true"] {

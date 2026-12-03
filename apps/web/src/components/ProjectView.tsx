@@ -1,4 +1,3 @@
-import { PrototypeWorkspace } from './PrototypeWorkspace';
 import { openExternalUrl } from "../providers/registry";
 import { homeAutoSendIdentity, stableIdentityDigest, type HomeRequestConcurrencyRejection } from '../runtime/home-auto-send-identity';
 import { withLiveArtifactDeliveries } from '../runtime/live-artifact-delivery';
@@ -15114,38 +15113,7 @@ export function ProjectView({
             onBlur={handleChatResizeBlur}
           />
         ) : null}
-        {!designSystemProject && !projectMutationReadOnly ? <PrototypeWorkspace
-          conversationCollapsed={workspaceFocused}
-          onConversationCollapsedChange={setWorkspaceFocused}
-          projectId={project.id}
-          projectName={currentProject.name}
-          files={projectFiles}
-          revision={committedFilesRefreshKey}
-          mewDesignEnabled={currentProject.metadata?.mewDesignEnabled}
-          onMewDesignChange={async (mewDesignEnabled) => {
-            const updated = await patchProject(project.id, { mewDesignEnabled }, projectRunWorkspaceContext);
-            if (!updated) return false;
-            onProjectChange(updated);
-            return true;
-          }}
-          presence={projectCollab.enabled ? <PresenceBar members={projectCollab.present} selfMember={projectCollab.member} resolveMember={resolvePresenceMember} {...(projectCollab.member ? { selfMemberId: projectCollab.member.memberId } : {})} /> : null}
-          busy={currentConversationStreaming || currentConversationHasActiveRun}
-          readOnly={projectMutationReadOnly}
-          viewerProps={{
-            previewComments: visiblePreviewComments,
-            previewCommentsState: visiblePreviewCommentsState,
-            onRetryPreviewComments: refreshPreviewComments,
-            onSavePreviewComment: savePreviewComment,
-            onRemovePreviewComment: removePreviewComment,
-            onReorderPreviewComment: reorderPreviewComment,
-            onSendBoardCommentAttachments: handleSendBoardCommentAttachments,
-            shareRequest, downloadRequest,
-            projectName: currentProject.name,
-          }}
-          onEditWithAI={handleBrowserUsePrompt}
-          onCreatePrototype={(prompt) => handleSend(prompt, [], [])}
-          onRefresh={() => { void refreshFileWorkspace(); }}
-        /> : <FileWorkspace
+        <FileWorkspace
           headerActions={projectCollab.enabled && projectCollab.isOwner && projectCollab.requestContentUpdate ? (
             <OwnedContentUpdate key={`${project.id}:${projectRunWorkspaceContext?.workspaceId}:${projectRunWorkspaceContext?.workspaceMemberId}`}
               update={projectCollab.ownedContentUpdate ?? null} request={projectCollab.requestContentUpdate} />
@@ -15282,7 +15250,7 @@ export function ProjectView({
           onAuthorizeAndRetry={handleSwitchToAmrAndRetry}
           onLaunchTerminalAuth={handleLaunchAntigravityOauth}
           conversationId={activeConversationId}
-        />}
+        />
       </div>
       {contextPluginDetails ? (
         <PluginDetailsModal
