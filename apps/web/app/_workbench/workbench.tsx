@@ -11,10 +11,10 @@ import { VisualEditPanel, type VisualEditControls } from '../../src/components/V
 import type { ManualEditTarget } from '../../src/edit-mode/types';
 import type { VisualEditChange } from '../../src/edit-mode/visual-edit';
 import type { ChatMessage } from '@open-design/contracts';
-import { fetchAgents } from '../../src/providers/registry';
 import { createWorkbenchProject, readWorkbenchFiles, runWorkbenchAgent, syncWorkbenchFiles, workbenchAgentId, type WorkbenchProject, type WorkbenchTurnRequest } from './agent-run';
 import { initialFiles, renderScreen, screenFile, screenNames, type FileName, type Files, type Screen } from './fixture';
 import styles from './workbench.module.css';
+import { loadLocalState, saveLocalState } from './local-state';
 import { Button as ArcButton } from './arc/button';
 import { AgentComposer, type ComposerOptions, type ElementMention } from './agent-composer';
 import { ScreensBoard, type PinAnchor } from './screens-board';
@@ -31,7 +31,17 @@ type Tab = typeof tabs[number];
 type Panel = 'Agent' | 'Visual Edit' | 'Comments';
 
 type Revision = { id: number; label: string; files: Files };
-type Turn = WorkbenchTurnRequest & { response: string; revision?: number };
+type Turn = Omit<WorkbenchTurnRequest, 'options'> & {
+  options: Omit<ComposerOptions, 'files'> & { files: { name: string }[] };
+  response: string;
+  revision?: number;
+};
+type AgentState = { project: WorkbenchProject | null; history: ChatMessage[]; turns: Turn[] };
+
+function isRevisionHistory(saved: Revision[]) {
+  return Array.isArray(saved) && saved.length > 0 && saved.every(item => item && typeof item.id === 'number'
+    && typeof item.label === 'string' && Object.keys(initialFiles).every(name => typeof item.files?.[name as FileName] === 'string'));
+}
 
 const devices = {
   responsive: { label: 'Responsive', width: undefined, icon: Monitor },
@@ -81,7 +91,12 @@ export function Workbench() {
   const [previewPinMove, setPreviewPinMove] = useState<{ id: number; anchor: PinAnchor } | null>(null);
   const [previewCommentTool, setPreviewCommentTool] = useState(false);
   const [threads, setThreads] = useState<CommentThread[]>([]);
-  const [commentsLoaded, setCommentsLoaded] = useState(false);
+  const [localLoaded, setLocalLoaded] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
+  const [loginUrl, setLoginUrl] = useState('');
+  const [loginPending, setLoginPending] = useState(false);
+  const savingRevision = useRef(false);
   const [currentThread, setCurrentThread] = useState<number | null>(null);
   const [showResolved, setShowResolved] = useState(false);
   const [commentRequest, setCommentRequest] = useState<{ tool: 'select' | 'comment' } | null>(null);
@@ -99,7 +114,7 @@ export function Workbench() {
   const latest = revisions[revisions.length - 1]!;
   const latestRevision = useRef(latest.id);
   latestRevision.current = latest.id;
-  const readOnly = revision.id !== latest.id;
+  const readOnly = !localLoaded || revision.id !== latest.id;
   const files = revision.files;
   const doc = useMemo(() => renderScreen(files, screen), [files, screen]);
   const revisionThreads = threads.filter(item => item.revision === revisionId);
@@ -110,13 +125,44 @@ export function Workbench() {
   const repaintMentions = useRef(paintMentions);
   repaintMentions.current = paintMentions;
 
+  const reportStorageError = useCallback((collection: string, error?: unknown) => {
+    setSaveErrors(previous => {
+      const message = error instanceof Error ? error.message : error ? 'Could not save to this Mac.' : '';
+      if ((previous[collection] ?? '') === message) return previous;
+      return { ...previous, [collection]: message };
+    });
+  }, []);
+
   function checkConnection() {
     setAgentConnection('checking');
-    void fetchAgents().then(agents => {
-      const codex = agents.find(agent => agent.id === workbenchAgentId);
-      setAgentConnection(codex?.available && codex.authStatus === 'ok' ? 'ready' : 'unavailable');
-    });
+    void fetch('/api/workbench/codex-login', { cache: 'no-store' })
+      .then(async response => response.ok && (await response.json()).connected === true)
+      .catch(() => false)
+      .then(ready => {
+        setAgentConnection(ready ? 'ready' : 'unavailable');
+        if (ready) setLoginUrl('');
+      });
   }
+
+  async function startLogin() {
+    setLoginPending(true);
+    try {
+      const response = await fetch('/api/workbench/codex-login', { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      setLoginUrl(result.url);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'ChatGPT sign-in could not open.');
+    } finally {
+      setLoginPending(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!loginUrl) return;
+    window.addEventListener('focus', checkConnection);
+    return () => window.removeEventListener('focus', checkConnection);
+  }, [loginUrl]);
 
   useEffect(() => {
     const view = new URLSearchParams(window.location.search).get('view');
@@ -147,21 +193,13 @@ export function Workbench() {
     }
   }, [mentions, screen, doc, tab, revisionId]);
 
+  const currentThreads = useRef(threads);
+  currentThreads.current = threads;
   useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(visualStorageKey) ?? '[]') as Revision[];
-      if (!Array.isArray(saved) || !saved.length || !saved.every(item => item && typeof item.id === 'number'
-        && typeof item.label === 'string' && Object.keys(initialFiles).every(name => typeof item.files?.[name as FileName] === 'string'))) return;
-      setRevisions(saved);
-      setRevisionId(saved.at(-1)!.id);
-    } catch { /* Use the starter project when there is no valid local revision. */ }
-  }, []);
-
-  useEffect(() => {
+    let active = true;
     function restoreLink(saved: CommentThread[]) {
       const match = /^#comment-(\d+)(?:-reply-(\d+))?$/.exec(window.location.hash);
-      if (!match) return;
-      const target = saved.find(item => item.id === Number(match[1]));
+      const target = match && saved.find(item => item.id === Number(match[1]));
       if (!target) return;
       setScreen(target.screen);
       setRevisionId(target.revision);
@@ -171,40 +209,59 @@ export function Workbench() {
       setShowResolved(target.resolved);
       setCurrentThread(target.id);
     }
-
-    function readSaved(): CommentThread[] {
-      try {
-        const data: unknown = JSON.parse(localStorage.getItem(commentStorageKey) ?? '[]');
-        return Array.isArray(data) ? data : [];
-      } catch {
-        return [];
+    void Promise.all([
+      loadLocalState<Revision[]>('revisions', visualStorageKey, isRevisionHistory),
+      loadLocalState<CommentThread[]>('comments', commentStorageKey, Array.isArray),
+      loadLocalState<AgentState>('agent', undefined, saved => Array.isArray(saved.turns) && Array.isArray(saved.history)),
+    ]).then(([history, comments, agent]) => {
+      if (!active) return;
+      if (history) {
+        setRevisions(history);
+        setRevisionId(history.at(-1)!.id);
       }
-    }
+      if (agent) {
+        projectRef.current = agent.project;
+        chatHistory.current = agent.history;
+        setTurns(agent.turns);
+      }
+      if (comments) {
+        setThreads(comments);
+        nextCommentId.current = Math.max(0, ...comments.map(thread => thread.id));
+        restoreLink(comments);
+      }
+      setLocalLoaded(true);
+    }).catch(error => { if (active) setLoadError(error.message); });
 
-    const saved = readSaved();
-    setThreads(saved);
-    setCommentsLoaded(true);
-    restoreLink(saved);
-    const onHashChange = () => restoreLink(readSaved());
+    const onHashChange = () => restoreLink(currentThreads.current);
     window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    return () => {
+      active = false;
+      window.removeEventListener('hashchange', onHashChange);
+    };
   }, []);
 
   useEffect(() => {
-    if (!commentsLoaded) return;
-    try {
-      localStorage.setItem(commentStorageKey, JSON.stringify(threads));
-    } catch {
-      // Commenting remains available in the current session.
-    }
-  }, [threads, commentsLoaded]);
+    if (!localLoaded) return;
+    void saveLocalState('comments', threads).then(
+      () => reportStorageError('Comments'),
+      error => reportStorageError('Comments', error),
+    );
+  }, [threads, localLoaded, reportStorageError]);
+
+  useEffect(() => {
+    if (!localLoaded || runState !== 'idle' || !turns.length) return;
+    void saveLocalState('agent', { project: projectRef.current, history: chatHistory.current, turns }).then(
+      () => reportStorageError('Agent'),
+      error => reportStorageError('Agent', error),
+    );
+  }, [turns, runState, localLoaded, reportStorageError]);
 
   useEffect(() => {
     if (tab === 'Preview') attachPreview();
     return () => attached.current?.();
     // The bridge reads the active tool from the iframe and only rebinds on navigation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, tab, frameEpoch]);
+  }, [doc, tab, frameEpoch, localLoaded]);
   useEffect(() => {
     if (turns.length && conversationRef.current) {
       conversationRef.current.scrollTop = conversationRef.current.scrollHeight;
@@ -300,13 +357,28 @@ export function Workbench() {
     });
   }
 
-  function commit(next: Files, label: string) {
+  async function persistRevisions(history: Revision[]) {
+    if (savingRevision.current) throw new Error('Another revision is saving. Try again.');
+    savingRevision.current = true;
+    try {
+      await saveLocalState('revisions', history);
+      latestRevision.current = history[history.length - 1]!.id;
+      setRevisions(history);
+    } finally {
+      savingRevision.current = false;
+    }
+  }
+
+  async function commit(next: Files, label: string) {
+    if (latestRevision.current !== latest.id) {
+      setNotice('The canvas changed. Try again on the latest version.');
+      return;
+    }
     const id = latest.id + 1;
     const nextHistory = [...revisions, { id, label, files: next }];
-    latestRevision.current = id;
-    setRevisions(nextHistory);
-    try { localStorage.setItem(visualStorageKey, JSON.stringify(nextHistory)); } catch {
-      setNotice('This revision is available for this browser session.');
+    try { await persistRevisions(nextHistory); } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Could not save the local revision.');
+      return;
     }
     setRevisionId(id);
     setRevisionMenu(false);
@@ -464,21 +536,19 @@ export function Workbench() {
 
   async function saveVisual(base: string, next: string) {
     const file = screenFile(screen);
-    if (readOnly || latest.files[file] !== base) {
+    if (readOnly || latestRevision.current !== latest.id || latest.files[file] !== base) {
       setVisualError('This screen changed. Discard the draft to edit the latest version.');
       return false;
     }
     const saved = { id: latest.id + 1, label: 'Visual Edit', files: { ...files, [file]: next } };
     const history = [...revisions, saved];
     try {
-      localStorage.setItem(visualStorageKey, JSON.stringify(history));
-    } catch {
-      setVisualError('Could not save this version in the browser. Your draft is still here.');
+      await persistRevisions(history);
+    } catch (error) {
+      setVisualError(error instanceof Error ? error.message : 'Could not save this version to the local file.');
       return false;
     }
     setVisualError(null);
-    latestRevision.current = saved.id;
-    setRevisions(history);
     setRevisionId(saved.id);
     setMentions(current => current.map(item => ({ ...item, revision: saved.id })));
     setNotice('Visual changes saved');
@@ -525,11 +595,22 @@ export function Workbench() {
     const active = { cancel: new AbortController(), stream: new AbortController() };
     pendingRun.current = active;
     setRunState('preparing');
+    const turn: WorkbenchTurnRequest = { id: crypto.randomUUID(), message, mentions, context, options };
+    const savedTurn: Turn = {
+      ...turn,
+      options: { ...options, files: options.files.map(file => ({ name: file.name })) },
+      response: '',
+    };
     let project: WorkbenchProject;
     try {
       project = projectRef.current ?? await createWorkbenchProject();
       projectRef.current = project;
       await syncWorkbenchFiles(project, files);
+      await saveLocalState('agent', {
+        project, history: chatHistory.current,
+        turns: [...turns, { ...savedTurn, response: 'The conversation was interrupted before Codex returned a response.' }],
+      });
+      reportStorageError('Agent');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not prepare the agent project.');
       pendingRun.current = null;
@@ -537,11 +618,10 @@ export function Workbench() {
       return false;
     }
 
-    const turn: Turn = { id: crypto.randomUUID(), message, mentions, context, options, response: '' };
     const updateTurn = (patch: Partial<Turn>) =>
       setTurns(previous => previous.map(item => item.id === turn.id ? { ...item, ...patch } : item));
     showPanel('Agent');
-    setTurns(previous => [...previous, turn]);
+    setTurns(previous => [...previous, savedTurn]);
     setMentions([]);
     setContext([]);
     setRunState('running');
@@ -560,7 +640,7 @@ export function Workbench() {
         project.synced = next;
         if (options.mode === 'Build' && Object.keys(next).some(key => next[key as FileName] !== files[key as FileName])) {
           if (latestRevision.current === latest.id) {
-            updateTurn({ revision: commit(next, 'Codex edit') });
+            updateTurn({ revision: await commit(next, 'Codex edit') });
           } else {
             setNotice('The canvas changed during the run. Open the agent project to review the files.');
           }
@@ -637,6 +717,13 @@ export function Workbench() {
   const markers = positionedThreads.filter(item => item.screen === screen && !item.canvasPoint && item.resolved === showResolved);
   const codeValue = codeDrafts[codeFile] ?? files[codeFile];
 
+  if (!localLoaded) return (
+    <main className={styles.shell}>
+      <p role="status">{loadError || 'Opening your local workspace…'}</p>
+      {loadError && <button className={styles.button} onClick={() => window.location.reload()}>Retry</button>}
+    </main>
+  );
+
   return (
     <main ref={workbenchRef} className={styles.shell} onKeyDown={event => {
       if (event.defaultPrevented || event.nativeEvent.isComposing || event.repeat || event.altKey) return;
@@ -669,8 +756,10 @@ export function Workbench() {
         <div className={styles.breadcrumb}><a href="/" aria-label="proto.dsgn home" className={styles.brand}><span />proto.dsgn</a><span className={styles.slash}>/</span><strong>Atlas Field Guide</strong></div>
         <div className={styles.headerActions}>
           <span className={styles.demoLabel}>
-            {agentConnection === 'ready' ? 'Codex connected' : agentConnection === 'checking' ? 'Checking Codex…' :
-              <button type="button" onClick={checkConnection} title="Run codex login on this Mac, then retry">Reconnect Codex</button>}
+            {agentConnection === 'ready' ? 'Codex connected' : loginUrl ?
+              <><a href={loginUrl} target="_blank" rel="noreferrer">Continue to ChatGPT ↗</a> · <button type="button" onClick={checkConnection}>Check sign-in</button></> :
+              agentConnection === 'checking' ? 'Checking Codex…' :
+              <button type="button" disabled={loginPending} onClick={() => void startLogin()}>{loginPending ? 'Opening sign-in…' : 'Sign in with ChatGPT'}</button>}
           </span>
           <ArcButton variant="secondary" size="sm" className={styles.button} aria-label="Export HTML" onClick={exportHtml}><ArrowDownToLine /> <span className={styles.exportLabel}>Export HTML</span></ArcButton>
           <div ref={historyRef} className={styles.versionControl}>
@@ -681,6 +770,8 @@ export function Workbench() {
         </div>
       </header>
 
+      {Object.entries(saveErrors).filter(([, message]) => message).map(([area, message]) =>
+        <p className={styles.localError} role="alert" key={area}>{area} · {message}</p>)}
       <div className={styles.workspace} data-collapsed={collapsed} data-flow={tab === 'User Flow'}>
         <section className={styles.workbench} aria-label="Project workbench">
           <div className={styles.toolbar}>
@@ -745,7 +836,7 @@ export function Workbench() {
             </div>}
 
             <div className={styles.boardHost} hidden={tab !== 'Screens'}>
-              <ScreensBoard files={files} revision={revisionId} screen={screen} onSelect={navigate} onPreview={key => {
+              <ScreensBoard onStorageError={reportStorageError} files={files} revision={revisionId} screen={screen} onSelect={navigate} onPreview={key => {
                 navigate(key);
                 setTab('Preview');
               }} pins={visibleThreads} activePin={panel === 'Comments' ? currentThread : null} commentRequest={commentRequest}
@@ -775,9 +866,14 @@ export function Workbench() {
 
             {tab === 'Code' && <div className={styles.code}>
               <aside className={styles.fileTree}><b>Files</b>{(Object.keys(files) as FileName[]).map(key => <button key={key} aria-current={key === codeFile} onClick={() => setCodeFile(key)}><FileCode size={15} />{key}{codeDrafts[key] !== undefined && <i />}</button>)}</aside>
-              <div className={styles.codeEditor}><div className={styles.codeHeader}><span>{codeFile}</span><button className={styles.button} disabled={readOnly || runState !== 'idle' || codeDrafts[codeFile] === undefined} onClick={() => {
-                commit({ ...files, [codeFile]: codeValue }, `Edited ${codeFile}`);
-                setCodeDrafts(previous => { const next = { ...previous }; delete next[codeFile]; return next; });
+              <div className={styles.codeEditor}><div className={styles.codeHeader}><span>{codeFile}</span><button className={styles.button} disabled={readOnly || runState !== 'idle' || codeDrafts[codeFile] === undefined} onClick={async () => {
+                if (!(await commit({ ...files, [codeFile]: codeValue }, `Edited ${codeFile}`))) return;
+                setCodeDrafts(previous => {
+                  if (previous[codeFile] !== codeValue) return previous;
+                  const next = { ...previous };
+                  delete next[codeFile];
+                  return next;
+                });
                 setNotice('Code saved');
               }}>Save</button></div>
                 <textarea aria-label={`Source for ${codeFile}`} spellCheck={false} readOnly={readOnly || runState !== 'idle'} value={codeValue} onChange={event => setCodeDrafts({ ...codeDrafts, [codeFile]: event.target.value })} />

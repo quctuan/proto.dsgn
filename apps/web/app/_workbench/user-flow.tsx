@@ -22,6 +22,7 @@ import { ArrowUpRight, FileInput, GitBranch, Maximize, Minus, Plus, RotateCw } f
 import { useEffect, useMemo, useState } from 'react';
 import { renderScreen, screenFile, screenNames, type Files, type Screen } from './fixture';
 import styles from './user-flow.module.css';
+import { loadLocalState, saveLocalState } from './local-state';
 
 const flowKey = 'proto.dsgn:atlas:user-flow:v1';
 const screens = Object.keys(screenNames) as Screen[];
@@ -105,19 +106,6 @@ function screenLinks(files: Files): Link[] {
   });
 }
 
-function restoreGraph(files: Files): Graph {
-  try {
-    const raw = localStorage.getItem(flowKey);
-    if (raw) {
-      const saved = JSON.parse(raw) as Graph;
-      if (saved.positions && Array.isArray(saved.decisions) && Array.isArray(saved.links)) return saved;
-    }
-  } catch {
-    /* Show the graph from the current screens if storage is unavailable. */
-  }
-  return { positions: {}, decisions: [], links: screenLinks(files) };
-}
-
 function importFlowSteps(graph: Graph, spec: string): Graph {
   const decisions = [...graph.decisions];
   const links = [...graph.links];
@@ -188,14 +176,15 @@ function FlowZoom() {
 }
 
 export function UserFlow({ files, onOpen }: { files: Files; onOpen: (screen: Screen) => void }) {
-  const [graph, setGraph] = useState<Graph>(() => restoreGraph(files));
+  const [graph, setGraph] = useState<Graph>(() => ({ positions: {}, decisions: [], links: screenLinks(files) }));
   const [selected, setSelected] = useState<string[]>([]);
   const [selectedLink, setSelectedLink] = useState<string | null>(null);
   const [decisionLabel, setDecisionLabel] = useState('');
   const [tool, setTool] = useState<'decision' | 'spec' | null>(null);
   const [spec, setSpec] = useState('');
   const [importError, setImportError] = useState('');
-  const [storageError, setStorageError] = useState(false);
+  const [graphLoaded, setGraphLoaded] = useState(false);
+  const [storageError, setStorageError] = useState('');
   const edge = graph.links.find((link) => link.id === selectedLink);
   const decision = graph.decisions.find((item) => selected.includes(item.id));
   const nodes: FlowNode[] = useMemo(
@@ -234,13 +223,25 @@ export function UserFlow({ files, onOpen }: { files: Files; onOpen: (screen: Scr
   }));
 
   useEffect(() => {
-    try {
-      localStorage.setItem(flowKey, JSON.stringify(graph));
-      setStorageError(false);
-    } catch {
-      setStorageError(true);
-    }
-  }, [graph]);
+    let active = true;
+    void loadLocalState<Graph>('flow', flowKey, saved => Boolean(
+      saved.positions && Array.isArray(saved.decisions) && Array.isArray(saved.links)
+    )).then(saved => {
+      if (!active) return;
+      if (saved) setGraph(saved);
+      setGraphLoaded(true);
+    }).catch(error => { if (active) setStorageError(error.message); });
+    return () => { active = false; };
+  }, []);
+
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    if (!graphLoaded || dragging) return;
+    void saveLocalState('flow', graph).then(
+      () => setStorageError(''),
+      error => setStorageError(error.message),
+    );
+  }, [graph, graphLoaded, dragging]);
 
   function syncLinks() {
     const inferred = screenLinks(files);
@@ -255,6 +256,8 @@ export function UserFlow({ files, onOpen }: { files: Files; onOpen: (screen: Scr
       ],
     }));
   }
+
+  if (!graphLoaded) return <p className={styles.error} role="status">{storageError || 'Opening the local user flow…'}</p>;
 
   return (
     <section className={styles.flow} aria-label="User Flow canvas">
@@ -346,10 +349,12 @@ export function UserFlow({ files, onOpen }: { files: Files; onOpen: (screen: Scr
       </div>
       {storageError && (
         <p className={styles.error} role="status">
-          Could not save this flow in the browser.
+          {storageError}
         </p>
       )}
       <ReactFlow
+        onNodeDragStart={() => setDragging(true)}
+        onNodeDragStop={() => setDragging(false)}
         colorMode="dark"
         nodes={nodes}
         edges={edges}
