@@ -5,8 +5,10 @@ type BrowserEsbuildModule = NonNullable<PreviewBundleOptions['esbuild']> & {
 };
 
 const ESBUILD_WASM_VERSION = '0.25.12';
-const DEFAULT_ESM_URL = `https://esm.sh/esbuild-wasm@${ESBUILD_WASM_VERSION}/esm/browser.min.js`;
-const DEFAULT_WASM_URL = `https://unpkg.com/esbuild-wasm@${ESBUILD_WASM_VERSION}/esbuild.wasm`;
+const LOCAL_ESM_URL = '/vendor/esbuild/browser.min.js';
+const LOCAL_WASM_URL = '/vendor/esbuild/esbuild.wasm';
+const CDN_ESM_URL = `https://esm.sh/esbuild-wasm@${ESBUILD_WASM_VERSION}/esm/browser.min.js`;
+const CDN_WASM_URL = `https://unpkg.com/esbuild-wasm@${ESBUILD_WASM_VERSION}/esbuild.wasm`;
 
 let initPromise: Promise<NonNullable<PreviewBundleOptions['esbuild']>> | null = null;
 let testOverride: NonNullable<PreviewBundleOptions['esbuild']> | null = null;
@@ -19,10 +21,35 @@ export function setBrowserEsbuildOverride(
   if (!instance) initPromise = null;
 }
 
+async function tryInitFrom(
+  esmUrl: string,
+  wasmUrl: string,
+): Promise<BrowserEsbuildModule> {
+  const dynamicImport = new Function('u', 'return import(u)') as (
+    url: string,
+  ) => Promise<Partial<BrowserEsbuildModule> & { default?: BrowserEsbuildModule }>;
+  const loaded = await dynamicImport(esmUrl);
+  const api = (typeof loaded.build === 'function' ? loaded : loaded.default) as
+    | BrowserEsbuildModule
+    | undefined;
+  if (!api || typeof api.build !== 'function' || typeof api.initialize !== 'function') {
+    throw new Error(`Invalid browser esbuild-wasm module from ${esmUrl}`);
+  }
+  try {
+    await api.initialize({ wasmURL: wasmUrl, worker: true });
+  } catch (err) {
+    // Ignore "Cannot call initialize more than once" when hot-reloading in dev
+    if (!(err instanceof Error && /more than once/i.test(err.message))) {
+      throw err;
+    }
+  }
+  return api;
+}
+
 /**
  * Lazily loads and initializes `esbuild-wasm` once per browser session.
- * Uses runtime dynamic ESM import so Next.js/Turbopack never pulls Node-only
- * `esbuild-wasm` binaries into the client bundle.
+ * Prefers local `/vendor/esbuild/*` assets (zero CORS, instant load) and falls back
+ * automatically to CDN if local vendor assets are absent.
  */
 export async function getBrowserEsbuild(options?: {
   esmUrl?: string;
@@ -31,29 +58,15 @@ export async function getBrowserEsbuild(options?: {
   if (testOverride) return testOverride;
   if (initPromise) return initPromise;
 
-  const esmUrl = options?.esmUrl ?? DEFAULT_ESM_URL;
-  const wasmUrl = options?.wasmUrl ?? DEFAULT_WASM_URL;
-
   initPromise = (async () => {
-    const dynamicImport = new Function('u', 'return import(u)') as (
-      url: string,
-    ) => Promise<Partial<BrowserEsbuildModule> & { default?: BrowserEsbuildModule }>;
-    const loaded = await dynamicImport(esmUrl);
-    const api = (typeof loaded.build === 'function' ? loaded : loaded.default) as
-      | BrowserEsbuildModule
-      | undefined;
-    if (!api || typeof api.build !== 'function' || typeof api.initialize !== 'function') {
-      throw new Error('Failed to load browser esbuild-wasm module.');
+    if (options?.esmUrl || options?.wasmUrl) {
+      return tryInitFrom(options.esmUrl ?? CDN_ESM_URL, options.wasmUrl ?? CDN_WASM_URL);
     }
     try {
-      await api.initialize({ wasmURL: wasmUrl, worker: true });
-    } catch (err) {
-      // Ignore "Cannot call initialize more than once" when hot-reloading in dev
-      if (!(err instanceof Error && /more than once/i.test(err.message))) {
-        throw err;
-      }
+      return await tryInitFrom(LOCAL_ESM_URL, LOCAL_WASM_URL);
+    } catch {
+      return await tryInitFrom(CDN_ESM_URL, CDN_WASM_URL);
     }
-    return api;
   })().catch((err) => {
     initPromise = null;
     throw err;
