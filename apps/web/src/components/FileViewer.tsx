@@ -25,6 +25,7 @@ import { ShareMoreMenu } from './share/ShareMoreMenu';
 import shareEntryStyles from './share/ShareEntry.module.css';
 import { AnchoredMenuShell } from './chat/AnchoredMenuShell';
 import { VisualEditPanel, type VisualEditControls } from './VisualEditPanel';
+import { WorkspaceLayerTree, type VisualLayerNode } from './WorkspaceLayerTree';
 import type { VisualEditChange } from '../edit-mode/visual-edit';
 import { createPortal, flushSync } from 'react-dom';
 import { Button, Input, Select } from '@open-design/components';
@@ -1854,6 +1855,7 @@ interface WorkspaceViewerView {
   visualEdit?: {
     enabled: boolean;
     host: HTMLElement | null;
+    layersHost?: HTMLElement | null;
     register: (controls: VisualEditControls | null) => void;
     exit: () => void;
     shortcut: (key: 'select' | 'pan' | 'comment' | 'edit') => void;
@@ -3420,6 +3422,7 @@ function manualEditPatchKindToTracking(patch: ManualEditPatch): TrackingArtifact
     case 'set-link': return 'link';
     case 'set-image': return 'image';
     case 'remove-element': return 'element_remove';
+    case 'reorder-element': return 'html';
     case 'set-token': return 'token';
     case 'set-style': return 'style';
     case 'set-attributes': return 'attributes';
@@ -8802,6 +8805,7 @@ function HtmlViewer({
   const [visualPreviewError, setVisualPreviewError] = useState('');
   const [visualAncestry, setVisualAncestry] = useState<ManualEditTarget[]>([]);
   const [visualCandidates, setVisualCandidates] = useState<ManualEditTarget[]>([]);
+  const [visualLayerTree, setVisualLayerTree] = useState<VisualLayerNode[]>([]);
   function postVisualPreview(changes: VisualEditChange[], target = iframeRef.current) {
     visualPreview.current = changes;
     const requestId = ++visualPreviewRequest.current;
@@ -13429,11 +13433,19 @@ function HtmlViewer({
           }
           return;
         }
+        if (message.type === 'od-visual-tree') {
+          setVisualLayerTree(Array.isArray(message.tree) ? message.tree : []);
+          return;
+        }
         if (data.type === 'od-edit-select') {
           setVisualAncestry(Array.isArray(message.ancestry) ? message.ancestry : []);
           setVisualCandidates(Array.isArray(message.candidates) ? message.candidates : []);
         }
-        if (data.type === 'od-edit-text-commit' || data.type === 'od-edit-drag-commit') return;
+        if (data.type === 'od-edit-text-commit') {
+          visualControls.current?.inlineText?.(data.id, data.value);
+          return;
+        }
+        if (data.type === 'od-edit-drag-commit') return;
       }
       if (data.type === 'od-edit-targets' && Array.isArray(data.targets)) {
         setManualEditTargets(data.targets);
@@ -17000,7 +17012,10 @@ function HtmlViewer({
       }}
       persist={async (base, next) => {
         const ok = await applyManualEdit({ kind: 'set-full-source', source: next }, 'Visual Edit', base);
-        if (ok) visualPreview.current = [];
+        if (ok) {
+          visualPreview.current = [];
+          setTimeout(() => iframeRef.current?.contentWindow?.postMessage({ type: 'od-visual-request-tree' }, '*'), 60);
+        }
         return ok;
       }}
       pick={(id, hover) => iframeRef.current?.contentWindow?.postMessage({ type: 'od-visual-pick', id, hover }, '*')}
@@ -17015,6 +17030,39 @@ function HtmlViewer({
         return path ? toOwnerRelativePath(file.name, path) : null;
       }}
     />, visualEdit.host)
+    : null;
+  const workspaceLayerPanel = visualEdit?.enabled && visualEdit.layersHost && workspaceActive
+    ? createPortal(
+        <WorkspaceLayerTree
+          tree={visualLayerTree}
+          selectedId={selectedManualEditTarget?.id ?? null}
+          readOnly={Boolean(viewerOnly)}
+          onSelect={(id) => iframeRef.current?.contentWindow?.postMessage({ type: 'od-visual-pick', id, hover: false }, '*')}
+          onHover={(id) => iframeRef.current?.contentWindow?.postMessage({ type: 'od-visual-pick', id: id ?? '', hover: true }, '*')}
+          onReorder={(id, direction) => {
+            void applyManualEdit({ id, kind: 'reorder-element', direction }, `Move layer ${direction}`).then((ok) => {
+              if (ok) setTimeout(() => iframeRef.current?.contentWindow?.postMessage({ type: 'od-visual-request-tree' }, '*'), 60);
+            });
+          }}
+          onToggleVisibility={(id, nextHidden) => {
+            void applyManualEdit(
+              { id, kind: 'set-style', styles: { display: nextHidden ? 'none' : '' } },
+              nextHidden ? 'Hide layer' : 'Show layer',
+            ).then((ok) => {
+              if (ok) setTimeout(() => iframeRef.current?.contentWindow?.postMessage({ type: 'od-visual-request-tree' }, '*'), 60);
+            });
+          }}
+          onDelete={(id) => {
+            void applyManualEdit({ id, kind: 'remove-element' }, 'Delete layer').then((ok) => {
+              if (ok) {
+                if (selectedManualEditTarget?.id === id) void clearManualEditTargetSelection();
+                setTimeout(() => iframeRef.current?.contentWindow?.postMessage({ type: 'od-visual-request-tree' }, '*'), 60);
+              }
+            });
+          }}
+        />,
+        visualEdit.layersHost,
+      )
     : null;
   const manualEditPanel = !visualEdit && manualEditPanelActive ? (
     <ManualEditPanel
@@ -18293,6 +18341,7 @@ function HtmlViewer({
           >
             {manualEditPanel}
             {workspaceVisualPanel}
+            {workspaceLayerPanel}
             {!visualEdit && manualEditHoverAffordance}
             {showDeckThumbnailRail && !deckThumbnailsCollapsed ? (
               <DeckThumbnailRail

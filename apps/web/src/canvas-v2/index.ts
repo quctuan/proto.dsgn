@@ -12,4 +12,3 @@ export {
   type ReactTailwindPreviewFrameProps,
   type ReactTailwindPreviewHandle,
 } from './ReactTailwindPreviewFrame';
-export { CanvasV2Playground } from './CanvasV2Playground';

@@ -23,6 +23,7 @@ export interface VisualEditControls {
   undo: (redo: boolean) => void;
   escape: () => void;
   gesture: (id: string, phase: GesturePhase, values: HandleValues) => void;
+  inlineText?: (id: string, value: string) => void;
 }
 
 type Edits = Record<string, VisualEditChange>;
@@ -96,6 +97,7 @@ export function VisualEditPanel({
   const [uploading, setUploading] = useState(false);
   const [showChanges, setShowChanges] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState('');
   const [pending, setPending] = useState<{ resolve: (allow: boolean) => void } | null>(null);
   const actions = useRef<{ undo: Edits[]; redo: Edits[]; group?: string }>({ undo: [], redo: [] });
   const controlsRef = useRef<VisualEditControls | null>(null);
@@ -151,6 +153,7 @@ export function VisualEditPanel({
       undo: (redo) => controlsRef.current?.undo(redo),
       escape: () => controlsRef.current?.escape(),
       gesture: (id, phase, values) => controlsRef.current?.gesture(id, phase, values),
+      inlineText: (id, value) => controlsRef.current?.inlineText?.(id, value),
     });
     return () => register(null);
   }, [register]);
@@ -281,7 +284,10 @@ export function VisualEditPanel({
     else onClearSelection();
   }
 
-  controlsRef.current = { leave, save: () => void save(), undo, escape, gesture(id, phase, values) {
+  controlsRef.current = { leave, save: () => void save(), undo, escape, inlineText(id, value) {
+    if (!target || target.id !== id || locked || disabled) return;
+    update([{ key: 'text', label: 'Text' }], value);
+  }, gesture(id, phase, values) {
     if (phase === 'cancel') { setLive(null); return; }
     if (target?.id !== id || locked || disabled || !values || typeof values !== 'object') return;
     const entries = Object.entries(values);
@@ -297,13 +303,44 @@ export function VisualEditPanel({
     }
   } };
 
-  function askAI(field?: string) {
+  function askAI(field?: string, customPrompt?: string) {
     if (!target || !openAI) return;
     const path = [...ancestry, target].map((item) => item.tagName + (
       item.attributes.id ? '#' + item.attributes.id : ''
     )).join(' > ');
+    const promptBody = customPrompt?.trim()
+      ? customPrompt.trim()
+      : '';
     openAI(`Edit ${field ?? 'the selected element'} in ${fileName}.\nTarget: ${target.label} (${path}; id ${target.id}).\n`
-      + 'Keep unrelated elements and flow interactions intact. Explain affected files and instances before broad changes.\n\nRequested change: ');
+      + `Keep unrelated elements and flow interactions intact. Explain affected files and instances before broad changes.\n\nRequested change: ${promptBody}`);
+  }
+
+  function startScrub(field: Field, event: React.PointerEvent<HTMLSpanElement>) {
+    if (!field.unit || locked || disabled || event.button !== 0) return;
+    const { value, rendered } = values(field);
+    const raw = value || rendered;
+    const numeric = raw.match(/^(-?\d+(?:\.\d+)?)(px|deg)?$/);
+    const startVal = numeric ? Number(numeric[1]) : 0;
+    const startX = event.clientX;
+    const allowNeg = /^(margin|left|top|letterSpacing|rotate)/.test(field.key);
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const el = event.currentTarget;
+    const onMove = (e: PointerEvent) => {
+      const step = e.shiftKey ? 10 : 1;
+      const delta = Math.round((e.clientX - startX) / 2) * step;
+      const next = allowNeg ? startVal + delta : Math.max(0, startVal + delta);
+      update([field], String(next));
+    };
+    const onEnd = () => {
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerup', onEnd);
+      el.removeEventListener('pointercancel', onEnd);
+      actions.current.group = undefined;
+    };
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerup', onEnd);
+    el.addEventListener('pointercancel', onEnd);
   }
 
   function fieldRow(field: Field, compact = false) {
@@ -319,7 +356,14 @@ export function VisualEditPanel({
     const inactive = locked || disabled;
     return <div className={compact ? `${styles.field} ${styles.compactField}` : styles.field} key={field.key}>
       <label>
-        <span aria-hidden={field.shortLabel ? true : undefined}>{field.shortLabel ?? field.label}</span>
+        <span
+          aria-hidden={field.shortLabel ? true : undefined}
+          className={field.unit && !inactive ? styles.scrubLabel : undefined}
+          title={field.unit && !inactive ? 'Drag horizontally to adjust value (Shift for 10×)' : undefined}
+          onPointerDown={field.unit ? (e) => startScrub(field, e) : undefined}
+        >
+          {field.shortLabel ?? field.label}
+        </span>
         <span className={styles.control} data-changed={changed || undefined}>
           {isColor && <input type="color" aria-label={`Pick ${field.label}`} disabled={inactive}
             value={swatchValue} style={{ background: value || fallback || 'transparent' }}
@@ -460,8 +504,55 @@ export function VisualEditPanel({
         </button>)}
       </div>}
     </header>
+    {target && (
+      <nav className={styles.breadcrumb} aria-label="Element hierarchy" onMouseLeave={() => pick('', true)}>
+        {[...ancestry, target].map((item, idx, arr) => {
+          const isCurrent = idx === arr.length - 1;
+          return (
+            <span key={item.id} className={styles.breadcrumbItem}>
+              {idx > 0 && <span className={styles.breadcrumbSep} aria-hidden="true">›</span>}
+              <button
+                type="button"
+                className={styles.breadcrumbBtn}
+                aria-current={isCurrent ? 'location' : undefined}
+                title={item.label}
+                onMouseEnter={() => pick(item.id, true)}
+                onFocus={() => pick(item.id, true)}
+                onClick={() => pick(item.id)}
+              >
+                {item.tagName}
+              </button>
+            </span>
+          );
+        })}
+      </nav>
+    )}
+    {target && openAI && !readOnly && (
+      <form
+        className={styles.promptBar}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!aiPrompt.trim()) return;
+          askAI(`<${target.tagName}>`, aiPrompt);
+          setAiPrompt('');
+        }}
+      >
+        <input
+          type="text"
+          className={styles.promptInput}
+          aria-label={`Ask AI to edit ${target.tagName}`}
+          placeholder={`Prompt AI to edit <${target.tagName}>…`}
+          value={aiPrompt}
+          disabled={saving || uploading}
+          onChange={(e) => setAiPrompt(e.target.value)}
+        />
+        <button type="submit" className={styles.promptSend} disabled={!aiPrompt.trim() || saving || uploading}>
+          Ask AI
+        </button>
+      </form>
+    )}
     <div className={styles.body}>
-      {!target && <div className={styles.empty}><Icon name="pencil" size={22} /><strong>Select an element to edit</strong><p>Click on the screen. Shift-click to select its parent.</p></div>}
+      {!target && <div className={styles.empty}><Icon name="pencil" size={22} /><strong>Select an element to edit</strong><p>Click on the screen. Cmd+Click deep-selects; Shift+Click selects parent; double-click text to edit.</p></div>}
       {target && <>
         {!original && <div className={styles.message}>This element has no unique {isReactTailwind ? 'JSX' : 'HTML'} source. You can inspect it or ask the agent to edit it.</div>}
         {dynamicInfo && (dynamicInfo.inMapLoop || !dynamicInfo.canDirectEditStyle) && (
@@ -663,9 +754,16 @@ export function VisualEditPanel({
       </>}
     </div>
     <footer className={styles.footer}>
-      {(conflict || localError || previewError || error) && <p className={styles.error} role="alert">
-        {conflict ? 'The file changed outside this edit. Review or discard your draft before editing the latest file.' : localError || previewError || error}
-      </p>}
+      {(conflict || localError || previewError || error) && <div className={styles.errorWrap} role="alert">
+        <p className={styles.error}>
+          {conflict ? 'The file changed outside this edit. Rebase your draft onto the latest file or discard.' : localError || previewError || error}
+        </p>
+        {conflict && source !== null && (
+          <button type="button" className={styles.rebaseBtn} onClick={() => setBase(source)}>
+            Rebase draft
+          </button>
+        )}
+      </div>}
       {showChanges && dirty && <div className={styles.changes}>
         {changes.map((change) => <div key={changeId(change.target.id, change.key)}>
           <button onClick={() => pick(change.target.id)}>{change.target.label}</button>

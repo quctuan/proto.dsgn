@@ -128,38 +128,41 @@ export function mountCanvasHandles(
           add('height', 'y', 1, left + width / 4, bottom - 3 / scale, 'Height · Resize to fixed pixels');
         }
       }
-      add(
-        'paddingLeft',
-        'x',
-        1,
-        left + Math.min(width / 3, Math.max(4 / scale, parseFloat(css.paddingLeft) / 2)),
-        cy,
-        'Padding left',
-      );
-      add(
-        'paddingRight',
-        'x',
-        -1,
-        right - Math.min(width / 3, Math.max(4 / scale, parseFloat(css.paddingRight) / 2)),
-        cy,
-        'Padding right',
-      );
-      add(
-        'paddingTop',
-        'y',
-        1,
-        cx,
-        top + Math.min(height / 3, Math.max(4 / scale, parseFloat(css.paddingTop) / 2)),
-        'Padding top',
-      );
-      add(
-        'paddingBottom',
-        'y',
-        -1,
-        cx,
-        bottom - Math.min(height / 3, Math.max(4 / scale, parseFloat(css.paddingBottom) / 2)),
-        'Padding bottom',
-      );
+      // Hide inner padding handles on tiny elements (< 44x32) so they never overlap resize handles
+      if (width >= 44 && height >= 32) {
+        add(
+          'paddingLeft',
+          'x',
+          1,
+          left + Math.min(width / 3, Math.max(4 / scale, parseFloat(css.paddingLeft) / 2)),
+          cy,
+          'Padding left',
+        );
+        add(
+          'paddingRight',
+          'x',
+          -1,
+          right - Math.min(width / 3, Math.max(4 / scale, parseFloat(css.paddingRight) / 2)),
+          cy,
+          'Padding right',
+        );
+        add(
+          'paddingTop',
+          'y',
+          1,
+          cx,
+          top + Math.min(height / 3, Math.max(4 / scale, parseFloat(css.paddingTop) / 2)),
+          'Padding top',
+        );
+        add(
+          'paddingBottom',
+          'y',
+          -1,
+          cx,
+          bottom - Math.min(height / 3, Math.max(4 / scale, parseFloat(css.paddingBottom) / 2)),
+          'Padding bottom',
+        );
+      }
       if (/flex|grid/.test(css.display)) {
         const children = Array.from(el.children)
           .filter((c) => !['absolute', 'fixed'].includes(view.getComputedStyle(c).position))
@@ -254,11 +257,17 @@ export function mountCanvasHandles(
     const dx = (e.clientX - drag.x) / scale,
       dy = (e.clientY - drag.y) / scale;
     if (!Object.keys(drag.last).length && Math.abs(dx) + Math.abs(dy) < 2) return;
+    const rawVal = Math.max(
+      h.key === 'width' || h.key === 'height' ? 1 : 0,
+      Math.round(start[h.key]! + h.sign * (h.axis === 'y' ? dy : dx)),
+    );
+    // Hold Shift on single-axis resize / padding / gap to snap cleanly to 4px Tailwind scale
+    const snappedVal =
+      h.axis !== 'both' && e.shiftKey
+        ? Math.max(h.key === 'width' || h.key === 'height' ? 4 : 0, Math.round(rawVal / 4) * 4)
+        : rawVal;
     const next: HandleValues = {
-      [h.key]: Math.max(
-        h.key === 'width' || h.key === 'height' ? 1 : 0,
-        Math.round(start[h.key]! + h.sign * (h.axis === 'y' ? dy : dx)),
-      ),
+      [h.key]: snappedVal,
     };
     if (h.axis === 'both') {
       next.height = Math.max(1, Math.round(start.height! + dy));

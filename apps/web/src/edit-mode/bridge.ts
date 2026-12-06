@@ -1056,7 +1056,11 @@ export function buildManualEditBridge(enabled: boolean): string {
         guidesMemoryId = null;
         guidesMemoryClearedAt = 0;
       }
-      if (enabled) setTimeout(postTargets, 0);
+      if (enabled) setTimeout(function(){ postTargets(); postVisualTree(); }, 0);
+      return;
+    }
+    if (ev.data.type === 'od-visual-request-tree' && visualEdit && enabled) {
+      postVisualTree();
       return;
     }
     if (ev.data.type === 'od-edit-selected-target') {
@@ -1178,6 +1182,48 @@ export function buildManualEditBridge(enabled: boolean): string {
     if (drag.bumpedDisplay) msg.display = 'inline-block';
     window.parent.postMessage(msg, '*');
   }, true);
+  function buildVisualLayerTree(node, depth){
+    if (!node || depth > 14) return null;
+    if (node.nodeType !== 1) return null;
+    var tag = node.tagName ? node.tagName.toLowerCase() : '';
+    if (!tag || ['script','style','template','noscript','link','meta'].includes(tag)) return null;
+    if (node.hasAttribute && (node.hasAttribute('data-od-guides') || node.hasAttribute('data-visual-handles') || node.hasAttribute('data-od-inspect-overlay'))) return null;
+    var children = [];
+    for (var i = 0; i < node.children.length; i++) {
+      var childTree = buildVisualLayerTree(node.children[i], depth + 1);
+      if (childTree) children.push(childTree);
+    }
+    var id = stableId(node);
+    var text = '';
+    if (node.children.length === 0) {
+      text = String(node.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 32);
+    }
+    var aria = node.getAttribute ? (node.getAttribute('aria-label') || node.getAttribute('data-od-label') || '') : '';
+    var domId = node.id ? ('#' + node.id) : '';
+    var label = aria || (text ? (tag + ' "' + text + '"') : (tag + domId));
+    var isHidden = false;
+    try {
+      var cs = window.getComputedStyle(node);
+      isHidden = cs.display === 'none' || cs.visibility === 'hidden';
+    } catch (e) {}
+    return {
+      id: id,
+      tagName: tag,
+      label: label,
+      isHidden: isHidden,
+      isContainer: children.length > 0,
+      children: children
+    };
+  }
+  function postVisualTree(){
+    if (!visualEdit || !enabled || !document.body) return;
+    var roots = [];
+    for (var i = 0; i < document.body.children.length; i++) {
+      var item = buildVisualLayerTree(document.body.children[i], 0);
+      if (item) roots.push(item);
+    }
+    window.parent.postMessage({ type: 'od-visual-tree', tree: roots }, '*');
+  }
   function selectVisualTarget(el, candidates){
     visualRuntimeElements.forEach(function(node, id){ if (!node.isConnected) visualRuntimeElements.delete(id); });
     var target = targetFrom(el, true);
@@ -1205,15 +1251,29 @@ export function buildManualEditBridge(enabled: boolean): string {
     ev.stopImmediatePropagation();
     var el = closestTarget(ev);
     if (visualEdit && el) {
-      var candidates = (document.elementsFromPoint ? document.elementsFromPoint(ev.clientX, ev.clientY) : [el])
-        .filter(function(node){ return node !== document.body && isDiscoveryTarget(node); })
+      var rawStack = (document.elementsFromPoint ? document.elementsFromPoint(ev.clientX, ev.clientY) : [el])
+        .filter(function(node){ return node !== document.body && isDiscoveryTarget(node); });
+      var candidates = rawStack
         .slice(0, 12).map(function(node){ return targetFrom(node, false); });
-      if (ev.shiftKey) {
+      if ((ev.metaKey || ev.ctrlKey) && rawStack.length > 0) {
+        // Cmd/Ctrl+Click deep-selects the innermost layer under the cursor
+        el = rawStack[0];
+      } else if (ev.shiftKey) {
         var parent = el.parentElement;
         while (parent && parent !== document.body && !isDiscoveryTarget(parent)) parent = parent.parentElement;
         if (parent && parent !== document.body) el = parent;
+      } else if (ev.detail >= 2 && selectedTargetId && rawStack.length > 1) {
+        // Double-click inside a selected container drills down 1 level into child
+        var selIdx = rawStack.findIndex(function(node){ return stableId(node) === selectedTargetId; });
+        if (selIdx > 0) el = rawStack[selIdx - 1];
       }
       selectVisualTarget(el, candidates);
+      if (ev.detail >= 2 && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey) {
+        var dblKind = inferKind(el);
+        if ((dblKind === 'text' || dblKind === 'link') && el.children.length === 0) {
+          makeEditable(el, ev);
+        }
+      }
       return;
     }
     if (!el) {

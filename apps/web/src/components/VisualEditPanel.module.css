@@ -88,6 +88,76 @@
 .layoutModes button, .alignment button { color: var(--visual-muted); }
 .layoutModes button[aria-pressed=true], .alignment button[aria-pressed=true] { background: var(--accent-soft); color: var(--visual-accent-text); }
 .alignmentRow { display: grid; grid-template-columns: minmax(72px, .72fr) minmax(0, 1fr); align-items: center; gap: 6px; }
+.breadcrumb {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-subtle);
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.breadcrumb::-webkit-scrollbar { display: none; }
+.breadcrumbItem { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.breadcrumbSep { color: var(--visual-muted, #646b72); opacity: 0.6; font-size: 11px; user-select: none; }
+.panel .breadcrumbBtn {
+  padding: 2px 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: var(--visual-muted, #646b72);
+  white-space: nowrap;
+}
+.panel .breadcrumbBtn[aria-current=location] {
+  background: var(--accent-soft);
+  color: var(--visual-accent-text);
+  font-weight: 600;
+}
+.scrubLabel {
+  cursor: ew-resize;
+  user-select: none;
+}
+.promptBar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.promptInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border) !important;
+  background: var(--visual-input, #fbfcfd) !important;
+  font-size: 12px !important;
+}
+.panel .promptSend {
+  flex: none;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--visual-accent-text, var(--accent));
+}
+.errorWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rebaseBtn {
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--visual-accent-text, var(--accent));
+  background: var(--accent-soft);
+}
 .alignment { display: grid; grid-template-columns: repeat(3, 28px); width: max-content; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; }
 .alignment button { display: grid; place-items: center; height: 26px; padding: 0; }
 .alignment button span { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }

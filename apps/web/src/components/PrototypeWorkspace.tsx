@@ -34,9 +34,10 @@ export function PrototypeWorkspace({ projectId, projectName, uiQualityPresetEnab
   const [savingPreset, setSavingPreset] = useState(false);
   const [presetError, setPresetError] = useState('');
   const [tab, setTab] = useState<'canvas' | 'preview'>('canvas');
-  const [panel, setPanel] = useState<'pages' | 'comments'>('pages');
+  const [panel, setPanel] = useState<'pages' | 'layers' | 'comments'>('pages');
   const [tool, setTool] = useState<'select' | 'pan' | 'edit' | 'comment'>('select');
   const [visualHost, setVisualHost] = useState<HTMLElement | null>(null);
+  const [layersHost, setLayersHost] = useState<HTMLElement | null>(null);
   const visualControls = useRef<VisualEditControls | null>(null);
   const [inspected, setInspected] = useState<InspectTarget | null>(null);
   const [propertiesCollapsed, setPropertiesCollapsed] = useState(false);
@@ -88,6 +89,7 @@ export function PrototypeWorkspace({ projectId, projectName, uiQualityPresetEnab
         setDev(false);
         setSelected(current?.boardId ?? null);
         setTool('edit');
+        setPanel('layers');
         return;
       }
       setTool(next === 'edit' ? 'select' : next);
@@ -247,6 +249,7 @@ export function PrototypeWorkspace({ projectId, projectName, uiQualityPresetEnab
               visualEdit: {
                 enabled: tool === 'edit' && current?.boardId === file.boardId,
                 host: visualHost,
+                layersHost,
                 register: (controls) => { visualControls.current = controls; },
                 exit: () => changeTool('select'),
                 shortcut: changeTool,
@@ -276,8 +279,8 @@ export function PrototypeWorkspace({ projectId, projectName, uiQualityPresetEnab
       </div>
       <aside id={`flows-${projectId}`} className="proto-workspace__inspector" hidden={sidebarCollapsed}>
         <div className={styles.sidebarHeader}><strong>{projectName || 'Untitled project'}</strong><button type="button" aria-label="Collapse sidebar" title="Collapse sidebar" aria-controls={`flows-${projectId}`} aria-expanded={true} onClick={() => setSidebarCollapsed(true)}><Icon name="panel-left" size={18} /></button></div>
-        <div className="proto-workspace__panel-tabs" role="tablist" aria-label="Project navigation"><button role="tab" aria-selected={panel === 'pages'} onClick={() => setPanel('pages')}>Flows</button><button role="tab" aria-selected={panel === 'comments'} onClick={() => setPanel('comments')}>Comment</button></div>
-        {panel === 'pages' ? <><div className="proto-workspace__section-label">{tab === 'canvas' ? 'Design screens' : 'Prototype revisions'}<span>{visible.length}</span></div>{visible.map((file, index) => <button key={file.boardId} className="proto-workspace__page" aria-current={selected === file.boardId ? 'page' : undefined} onClick={() => selectFrame(file.boardId, () => { const g = frameGeometry(file.boardId, index); setOffset({ x: (sidebarCollapsed ? 80 : 280) - g.x * zoom, y: 140 - g.y * zoom }); })}><span className="proto-workspace__page-icon">▤</span><span>{aliases[file.boardId] || file.name.replace(/^prototypes\//, '')}</span></button>)}{!visible.length && <p className="proto-workspace__hint">{tab === 'canvas' ? 'Screens created by your agent appear here.' : 'Each generated revision appears here.'}</p>}</> : <div className="proto-workspace__comments"><p className="proto-workspace__hint">Click a point on a screen to leave a comment.</p><div id={`proto-comments-${projectId}`} /></div>}
+        <div className="proto-workspace__panel-tabs" role="tablist" aria-label="Project navigation"><button role="tab" aria-selected={panel === 'pages'} onClick={() => setPanel('pages')}>Flows</button><button role="tab" aria-selected={panel === 'layers'} onClick={() => setPanel('layers')}>Layers</button><button role="tab" aria-selected={panel === 'comments'} onClick={() => setPanel('comments')}>Comment</button></div>
+        {panel === 'pages' ? <><div className="proto-workspace__section-label">{tab === 'canvas' ? 'Design screens' : 'Prototype revisions'}<span>{visible.length}</span></div>{visible.map((file, index) => <button key={file.boardId} className="proto-workspace__page" aria-current={selected === file.boardId ? 'page' : undefined} onClick={() => selectFrame(file.boardId, () => { const g = frameGeometry(file.boardId, index); setOffset({ x: (sidebarCollapsed ? 80 : 280) - g.x * zoom, y: 140 - g.y * zoom }); })}><span className="proto-workspace__page-icon">▤</span><span>{aliases[file.boardId] || file.name.replace(/^prototypes\//, '')}</span></button>)}{!visible.length && <p className="proto-workspace__hint">{tab === 'canvas' ? 'Screens created by your agent appear here.' : 'Each generated revision appears here.'}</p>}</> : panel === 'layers' ? <div className="proto-workspace__layers" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>{tool !== 'edit' ? <div style={{ padding: '12px' }}><p className="proto-workspace__hint">Switch to Edit mode (E) to inspect, select, and reorder layers on the active screen.</p>{current && !readOnly && <button type="button" className="proto-workspace__page" onClick={() => changeTool('edit')}>Enter Visual Edit</button>}</div> : <div ref={setLayersHost} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }} />}</div> : <div className="proto-workspace__comments"><p className="proto-workspace__hint">Click a point on a screen to leave a comment.</p><div id={`proto-comments-${projectId}`} /></div>}
       </aside>
     </div>
     {menu && <div role="menu" aria-label="Screen actions" data-board-menu className={styles.contextMenu} style={{ left: menu.x, top: menu.y }} onPointerDown={event => event.stopPropagation()}>

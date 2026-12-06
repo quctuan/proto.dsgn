@@ -179,6 +179,23 @@ export function applyManualEditPatch(source: string, patch: ManualEditPatch): Ma
       return { ok: false, source, error: 'Cannot remove the last rendered element in the document.' };
     }
     el.remove();
+  } else if (patch.kind === 'reorder-element') {
+    const parent = el.parentElement;
+    if (!parent) {
+      return { ok: false, source, error: 'Cannot reorder the root element.' };
+    }
+    const siblings = Array.from(parent.children).filter((child) => !isNonRenderableBodyChild(child));
+    const idx = siblings.indexOf(el);
+    if (idx === -1) {
+      return { ok: false, source, error: 'Element not found among siblings.' };
+    }
+    if (patch.direction === 'up' && idx > 0) {
+      parent.insertBefore(el, siblings[idx - 1]!);
+    } else if (patch.direction === 'down' && idx < siblings.length - 1) {
+      parent.insertBefore(siblings[idx + 1]!, el);
+    } else {
+      return { ok: true, source };
+    }
   }
 
   return { ok: true, source: serializeSource(doc, source) };
