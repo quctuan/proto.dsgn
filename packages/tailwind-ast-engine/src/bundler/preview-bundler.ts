@@ -1,9 +1,17 @@
 import { instrumentTsxForPreview } from '../instrument';
 import type { PreviewBundleOptions, PreviewBundleResult, VirtualFileMap } from '../types';
+import { SHADCN_UI_THEME_CSS, SHADCN_UI_VIRTUAL_FILES } from './shadcn-ui-kit';
 import { buildPreviewHtmlDocument } from './tailwind-runtime';
 
 const DEFAULT_CDN_BASE = 'https://esm.sh';
 const RESOLVE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.css'];
+const PINNED_REACT_SPECIFIERS: Record<string, string> = {
+  react: 'react@18.3.1',
+  'react/jsx-runtime': 'react@18.3.1/jsx-runtime',
+  'react/jsx-dev-runtime': 'react@18.3.1/jsx-dev-runtime',
+  'react-dom': 'react-dom@18.3.1',
+  'react-dom/client': 'react-dom@18.3.1/client',
+};
 
 interface EsbuildResolveArgs {
   path: string;
@@ -76,9 +84,12 @@ function resolveVirtualFile(
 }
 
 function toCdnUrl(specifier: string, cdnBase: string): string {
-  const trimmedBase = cdnBase.replace(/\/+$/, '');
   if (/^https?:\/\//.test(specifier)) return specifier;
-  return `${trimmedBase}/${specifier}`;
+  const trimmedBase = cdnBase.replace(/\/+$/, '');
+  const pinnedReact = PINNED_REACT_SPECIFIERS[specifier];
+  if (pinnedReact) return `${trimmedBase}/${pinnedReact}`;
+  const sep = specifier.includes('?') ? '&' : '?';
+  return `${trimmedBase}/${specifier}${sep}external=react,react-dom`;
 }
 
 function getLoaderForPath(filePath: string): 'tsx' | 'ts' | 'jsx' | 'js' {
@@ -97,11 +108,21 @@ export async function bundlePreviewProject(
   options: PreviewBundleOptions,
 ): Promise<PreviewBundleResult> {
   const cdnBase = options.cdnBase ?? DEFAULT_CDN_BASE;
+  const includeShadcnUi = options.includeShadcnUi !== false;
   const normalizedEntry = normalizePath(options.entryFile);
 
   const virtualFiles = new Map<string, string>();
+  const userFilePaths = new Set<string>();
+
+  if (includeShadcnUi) {
+    for (const [rawPath, content] of Object.entries(SHADCN_UI_VIRTUAL_FILES)) {
+      virtualFiles.set(normalizePath(rawPath), content);
+    }
+  }
   for (const [rawPath, content] of Object.entries(options.files)) {
-    virtualFiles.set(normalizePath(rawPath), content);
+    const normalized = normalizePath(rawPath);
+    virtualFiles.set(normalized, content);
+    userFilePaths.add(normalized);
   }
 
   if (!virtualFiles.has(normalizedEntry)) {
@@ -172,7 +193,9 @@ export async function bundlePreviewProject(
         }
 
         const loader = getLoaderForPath(args.path);
-        if (loader === 'tsx' || loader === 'jsx') {
+        // Only instrument user project files so clicking a built-in shadcn/ui component
+        // targets the caller's JSX node (via forwarded `...props`) instead of virtual internals.
+        if ((loader === 'tsx' || loader === 'jsx') && userFilePaths.has(args.path)) {
           const instrumented = instrumentTsxForPreview(source, args.path);
           instrumentedFiles[args.path] = instrumented.code;
           return {
@@ -215,13 +238,27 @@ export async function bundlePreviewProject(
       };
     }
 
-    const combinedCss = [options.globalCss?.trim() ?? '', ...importedCssChunks]
+    const userCss = [options.globalCss?.trim() ?? '', ...importedCssChunks]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const hasShadcnTheme =
+      userCss.includes('--color-background') || userCss.includes('--background:');
+    const combinedCss = [
+      includeShadcnUi && !hasShadcnTheme ? SHADCN_UI_THEME_CSS.trim() : '',
+      userCss.replace(/^\s*@import\s+["']tailwindcss["'];?\s*/gm, '').trim(),
+    ]
       .filter(Boolean)
       .join('\n\n');
 
     const html = buildPreviewHtmlDocument({
       jsCode: outputFile.text,
-      globalCss: combinedCss || undefined,
+      globalCss: combinedCss
+        ? combinedCss.includes('@import "tailwindcss"') || combinedCss.includes("@import 'tailwindcss'")
+          ? combinedCss
+          : `@import "tailwindcss";\n\n${combinedCss}`
+        : undefined,
+      cdnBase,
     });
 
     return {

@@ -3,7 +3,15 @@ import { screenLabel } from '../../src/user-flow/model';
 
 export type Screen = string;
 export const atlasScreens = ['home', 'guide'] as const;
-export const screenName = (screen: Screen) => screen === 'home' ? 'Overview' : screen === 'guide' ? 'Trail detail' : screenLabel(screen);
+export const screenName = (screen: Screen) => {
+  if (screen === 'home') return 'Overview';
+  if (screen === 'guide') return 'Trail detail';
+  if (/\.(tsx|jsx)$/i.test(screen)) {
+    const base = screen.split('/').pop()?.replace(/\.(tsx|jsx)$/i, '') ?? screen;
+    return `React · ${base}`;
+  }
+  return screenLabel(screen);
+};
 
 const navigation = `<header><a class="wordmark" href="#home" data-route="home">▲ &nbsp; ATLAS</a><a href="#guide" data-route="guide">Trail guide ↗</a></header>`;
 
@@ -66,6 +74,11 @@ export function renderScreen(files: Files, screen: Screen, baseHref?: string, fr
   const file = screenFile(screen);
   const source = files[file];
   if (source === undefined) return '';
+  if (/\.(tsx|jsx)$/i.test(file)) {
+    const safeTitle = screenName(screen).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const safeFile = file.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#f8fafc;color:#0f172a;font-family:'Inter',system-ui,-apple-system,sans-serif;padding:32px;box-sizing:border-box}.card{max-width:460px;width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;box-shadow:0 4px 16px rgba(15,23,42,.06)}.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:11px;font-weight:600;margin-bottom:14px}h1{margin:0 0 8px;font-size:20px;font-weight:700;letter-spacing:-.02em}p{margin:0;font-size:13px;line-height:1.6;color:#475569}code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:#f1f5f9;padding:2px 6px;border-radius:6px;color:#0f172a}</style></head><body><div class="card"><div class="badge">React + Tailwind v4 + shadcn/ui</div><h1>${safeTitle}</h1><p>Interactive live preview for <code>${safeFile}</code> runs in the <strong>Preview</strong> tab with direct Tailwind AST visual editing and pre-installed shadcn/ui components.</p></div></body></html>`;
+  }
   if (!atlasScreens.some(key => key === screen)) {
     const directory = file.slice(0, file.lastIndexOf('/') + 1);
     return buildSrcdoc(source, { baseHref: baseHref && new URL(directory || './', baseHref).href, freezeMotion, blockFormNavigation: true });

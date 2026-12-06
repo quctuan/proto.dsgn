@@ -118,6 +118,12 @@ export interface PreviewBundleOptions {
   cdnBase?: string;
   /** Optional Tailwind CSS content (e.g. globals.css with @theme) */
   globalCss?: string;
+  /**
+   * Automatically provide pre-installed shadcn/ui components (`@/components/ui/*`),
+   * `@/lib/utils` (`cn`), and shadcn/ui Tailwind v4 theme tokens as virtual fallbacks
+   * (user files with the same path always override). Default: `true`.
+   */
+  includeShadcnUi?: boolean;
   /** Provide a custom esbuild instance (e.g. esbuild-wasm in browser or native esbuild in Node/tests) */
   esbuild?: {
     build: (options: Record<string, unknown>) => Promise<{

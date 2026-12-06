@@ -92,7 +92,14 @@ type Props = {
   onStorageError: (collection: string, error?: unknown) => void;
   onVisualTool: (enabled: boolean) => void;
   onVisualToolExit: (panel: 'Agent' | 'Comments', action: () => void) => void;
-  onVisualPick: (frame: HTMLIFrameElement, screen: Screen, x: number, y: number, parent: boolean) => void;
+  onVisualPick: (
+    frame: HTMLIFrameElement,
+    screen: Screen,
+    x: number,
+    y: number,
+    parent: boolean,
+    opts?: { deep?: boolean; detail?: number },
+  ) => void;
   onVisualHover: (frame: HTMLIFrameElement, x: number, y: number) => void;
 };
 
@@ -999,7 +1006,10 @@ export function ScreensBoard({ files, screens, active: boardVisible, projectKey,
                         const bounds = frame.getBoundingClientRect();
                         const x = event.detail ? event.clientX - bounds.left : bounds.width / 2;
                         const y = event.detail ? event.clientY - bounds.top : bounds.height / 2;
-                        onVisualPick(frame, key, x / zoom, y / zoom, event.shiftKey);
+                        onVisualPick(frame, key, x / zoom, y / zoom, event.shiftKey, {
+                          deep: event.metaKey || event.ctrlKey,
+                          detail: event.detail,
+                        });
                         return;
                       }
                       if (effectiveTool === 'text') {

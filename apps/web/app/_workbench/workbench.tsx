@@ -3,21 +3,43 @@
 import {
   ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Code2,
   Eye, FileCode, GitBranch, History, Layers, MessageCircle, Monitor,
-  PanelRight, Pencil, RotateCw, Smartphone, Tablet, X,
+  PanelRight, Pencil, Plus, RotateCw, Smartphone, Tablet, X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  applyAstPatches,
+  inspectJsxNode,
+  listJsxTree,
+  type AstPatchCommand,
+} from '@open-design/tailwind-ast-engine';
 import { mountCanvasHandles } from '../../src/edit-mode/canvas-handles';
 import { VisualEditPanel, type VisualEditControls } from '../../src/components/VisualEditPanel';
 import { WorkspaceLayerTree, type VisualLayerNode } from '../../src/components/WorkspaceLayerTree';
 import { applyManualEditPatch, isPlainTextWithBreaks, readTextWithBreaks } from '../../src/edit-mode/source-patches';
 import { computeSpacingGuides, type SpacingGuide } from '../../src/canvas-v2/geometry';
+import {
+  ReactTailwindPreviewFrame,
+  type ReactTailwindPreviewHandle,
+} from '../../src/canvas-v2/ReactTailwindPreviewFrame';
+import {
+  STARTER_APP_TSX,
+  STARTER_GLOBAL_CSS,
+  STARTER_MAIN_TSX,
+} from '../../src/canvas-v2/starter-template';
 import type { ManualEditTarget } from '../../src/edit-mode/types';
-import type { VisualEditChange } from '../../src/edit-mode/visual-edit';
+import { isVisualEditAttribute, visualEditCssName, type VisualEditChange } from '../../src/edit-mode/visual-edit';
 import type { ProjectFile } from '../../src/types';
 import type { ChatMessage } from '@open-design/contracts';
 import { writeProjectTextFileDetailed } from '../../src/providers/registry';
 import { createWorkbenchProject, readWorkbenchFiles, runWorkbenchAgent, syncWorkbenchFiles, workbenchAgentId, type WorkbenchProject, type WorkbenchTurnRequest } from './agent-run';
 import { atlasScreens, initialFiles, renderScreen, screenFile, screenName, type FileName, type Files, type Screen } from './fixture';
+import {
+  findOidByStructuralPath,
+  findParentOidAndIndex,
+  isReactScreenFile,
+  jsxNodeToManualEditTarget,
+  jsxTreeToVisualLayers,
+} from './react-screen-bridge';
 import styles from './workbench.module.css';
 import { loadLocalState, saveLocalState } from './local-state';
 import { Button as ArcButton } from './arc/button';
@@ -73,7 +95,6 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   const projectTitle = source?.title ?? 'Atlas Field Guide';
   const starterFiles: Files = source?.files ?? initialFiles;
   const startScreen = source?.entry ?? 'home';
-  const screens = useMemo<readonly Screen[]>(() => source ? Object.keys(source.files).filter(file => /\.html?$/i.test(file)) : atlasScreens, [source]);
   const commentStorageKey = `proto.dsgn:${projectKey}:comments:v1`;
   const visualStorageKey = `proto.dsgn:${projectKey}:visual-revisions:v1`;
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -133,6 +154,11 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   const [spacingGuides, setSpacingGuides] = useState<SpacingGuide[]>([]);
   const [inlineEditingId, setInlineEditingId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const reactPreviewRef = useRef<ReactTailwindPreviewHandle>(null);
+  const [reactHoverOid, setReactHoverOid] = useState<string | null>(null);
+  const [reactAltPressed, setReactAltPressed] = useState(false);
+  const [reactComputedSummary, setReactComputedSummary] = useState<Record<string, string> | null>(null);
+  const selectedStructuralPathRef = useRef<string | null>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const attached = useRef<(() => void) | undefined>();
   const conversationRef = useRef<HTMLDivElement>(null);
@@ -145,6 +171,23 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   latestRevision.current = latest.id;
   const readOnly = !localLoaded || revision.id !== latest.id;
   const files = revision.files;
+  const screens = useMemo<readonly Screen[]>(() => {
+    const baseScreens: Screen[] = source
+      ? Object.keys(files).filter((file) => /\.html?$/i.test(file))
+      : [...atlasScreens];
+    const reactScreens = Object.keys(files).filter((file) => isReactScreenFile(file));
+    return Array.from(new Set([...baseScreens, ...reactScreens]));
+  }, [source, files]);
+  const currentFile = screenFile(screen);
+  const isReactScreen = isReactScreenFile(currentFile);
+  const reactJsxTree = useMemo(
+    () => (isReactScreen ? listJsxTree(files[currentFile] ?? '', currentFile) : []),
+    [isReactScreen, files, currentFile],
+  );
+  const activePreviewLayers = useMemo(
+    () => (isReactScreen ? jsxTreeToVisualLayers(reactJsxTree) : previewLayers),
+    [isReactScreen, reactJsxTree, previewLayers],
+  );
   const doc = useMemo(() => renderScreen(files, screen, source?.previewBase), [files, screen, source?.previewBase]);
   const flowScreens = useMemo<FlowScreen[]>(() => screens.map(key => ({
     id: screenFile(key), label: screenName(key), width: 900, height: 600,
@@ -344,7 +387,11 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       highlightWorkbenchTarget(visualFrame.current, null, 'selected');
       highlightWorkbenchTarget(visualFrame.current, null, 'hover');
     }
+    reactPreviewRef.current?.clearOptimistic();
     setSelection(null);
+    setReactHoverOid(null);
+    setReactComputedSummary(null);
+    selectedStructuralPathRef.current = null;
     setActiveRect(null);
     setSpacingGuides([]);
     setInlineEditingId(null);
@@ -666,7 +713,99 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     });
   }, [editableTarget, selection?.id, screen, panel, collapsed, tab, revisionId, frameEpoch, readOnly, runState]);
 
+  const handleReactSelectOid = useCallback(
+    (oid: string | null) => {
+      if (!oid) {
+        setSelection(null);
+        selectedStructuralPathRef.current = null;
+        return;
+      }
+      const src = files[currentFile] ?? '';
+      const inspected = inspectJsxNode(src, oid);
+      selectedStructuralPathRef.current = inspected?.structuralPath ?? null;
+      const target = jsxNodeToManualEditTarget(src, oid, reactComputedSummary);
+      if (!target) return;
+      addMention(screen, target, false);
+      setSelection(target);
+      setAncestry([]);
+      setCandidates([]);
+      setVisualError(null);
+    },
+    [files, currentFile, reactComputedSummary, screen],
+  );
+
+  // Sync live computed CSS summary from React+Tailwind preview into VisualEditPanel
+  useEffect(() => {
+    if (!isReactScreen || !selection?.id || !reactComputedSummary) return;
+    const src = files[currentFile] ?? '';
+    const updated = jsxNodeToManualEditTarget(src, selection.id, reactComputedSummary);
+    if (updated) setSelection(updated);
+  }, [isReactScreen, reactComputedSummary, currentFile]);
+
+  async function handleReactPatchCommands(commands: readonly AstPatchCommand[]) {
+    if (!isReactScreen || readOnly || runState !== 'idle' || commands.length === 0) return;
+    const src = files[currentFile] ?? '';
+    const patched = applyAstPatches(src, commands);
+    if (!patched.ok) {
+      setVisualError(patched.error ?? 'Could not update React/Tailwind source.');
+      return;
+    }
+    const nextOid = selection?.id ? patched.oidRemap[selection.id] ?? selection.id : null;
+    const saved = await saveVisual(src, patched.source);
+    if (saved && nextOid) {
+      const target = jsxNodeToManualEditTarget(patched.source, nextOid, reactComputedSummary);
+      if (target) {
+        selectedStructuralPathRef.current = inspectJsxNode(patched.source, nextOid)?.structuralPath ?? null;
+        setSelection(target);
+      }
+    }
+  }
+
+  async function openOrCreateReactScreen() {
+    if (files['src/App.tsx']) {
+      navigate('src/App.tsx');
+      setTab('Preview');
+      return;
+    }
+    if (readOnly || runState !== 'idle') return;
+    const nextFiles: Files = {
+      ...files,
+      'src/globals.css': files['src/globals.css'] ?? STARTER_GLOBAL_CSS,
+      'src/main.tsx': files['src/main.tsx'] ?? STARTER_MAIN_TSX,
+      'src/App.tsx': STARTER_APP_TSX,
+    };
+    const committed = await commit(nextFiles, 'Added React + shadcn/ui screen');
+    if (committed) {
+      setScreen('src/App.tsx');
+      setTab('Preview');
+      setNotice('Created React + Tailwind + shadcn/ui screen');
+    }
+  }
+
   function previewVisual(changes: VisualEditChange[]) {
+    if (isReactScreen) {
+      reactPreviewRef.current?.clearOptimistic();
+      const stylesByOid = new Map<string, Record<string, string | null>>();
+      const textByOid = new Map<string, string>();
+      for (const change of changes) {
+        const oid = change.target.id;
+        if (change.key === 'text') {
+          textByOid.set(oid, change.value);
+        } else if (!isVisualEditAttribute(change.key)) {
+          const map = stylesByOid.get(oid) ?? {};
+          map[visualEditCssName(change.key)] = change.value === '' ? null : change.value;
+          stylesByOid.set(oid, map);
+        }
+      }
+      const allOids = new Set([...stylesByOid.keys(), ...textByOid.keys()]);
+      for (const oid of allOids) {
+        reactPreviewRef.current?.applyOptimistic(oid, {
+          styles: stylesByOid.get(oid),
+          text: textByOid.get(oid),
+        });
+      }
+      return;
+    }
     restoreVisual.current?.();
     restoreVisual.current = null;
     const frame = tab === 'Preview' ? (iframeRef.current ?? visualFrame.current) : visualFrame.current;
@@ -705,6 +844,14 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     setVisualError(null);
     setRevisionId(saved.id);
     setMentions(current => current.map(item => ({ ...item, revision: saved.id })));
+    if (isReactScreenFile(file) && selectedStructuralPathRef.current) {
+      const nextTree = listJsxTree(next, file);
+      const remappedOid = findOidByStructuralPath(nextTree, selectedStructuralPathRef.current);
+      if (remappedOid) {
+        const nextTarget = jsxNodeToManualEditTarget(next, remappedOid, reactComputedSummary);
+        if (nextTarget) setSelection(nextTarget);
+      }
+    }
     setNotice('Visual changes saved');
     return true;
   }
@@ -951,6 +1098,11 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
               {tab === 'Preview' && <>
                 <IconButton label="Refresh preview" onClick={() => afterVisualEdit(() => { setFrameEpoch(frameEpoch + 1); clearSelection(); })}><RotateCw /></IconButton>
                 <select className={styles.routePicker} aria-label="Preview route" value={screen} onChange={event => navigate(event.target.value as Screen)}>{screens.map(key => <option key={key} value={key}>{key === 'home' ? '/overview' : key === 'guide' ? '/trail' : screenName(key)}</option>)}</select>
+                {!files['src/App.tsx'] && !readOnly && runState === 'idle' && (
+                  <ArcButton variant="secondary" size="sm" className={styles.button} title="Create a React + Tailwind v4 + shadcn/ui screen" onClick={() => void openOrCreateReactScreen()}>
+                    <Plus size={13} /> <span>React + UI</span>
+                  </ArcButton>
+                )}
                 <label className={styles.device}><nextDevice.icon size={15} /><select aria-label="Preview device" value={device} onChange={event => { setDevice(event.target.value as Device); }} title={nextDevice.label}>{Object.entries(devices).map(([key, entry]) => <option key={key} value={key}>{entry.label}</option>)}</select></label>
                 <span className={styles.rule} />
               </>}
@@ -975,10 +1127,14 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                     <IconButton label="Hide layers" onClick={() => setPreviewLayersOpen(false)}><X size={13} /></IconButton>
                   </div>
                   <WorkspaceLayerTree
-                    tree={previewLayers}
+                    tree={activePreviewLayers}
                     selectedId={selection?.id ?? null}
                     readOnly={readOnly || runState !== 'idle'}
                     onSelect={(id) => {
+                      if (isReactScreen) {
+                        handleReactSelectOid(id);
+                        return;
+                      }
                       const frame = iframeRef.current;
                       const d = frame?.contentDocument;
                       if (!frame || !d) return;
@@ -986,15 +1142,40 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                       if (el) selectElement(frame, el, []);
                     }}
                     onHover={(id) => {
+                      if (isReactScreen) {
+                        setReactHoverOid(id);
+                        return;
+                      }
                       const frame = iframeRef.current;
                       const d = frame?.contentDocument;
                       if (!frame || !d) return;
                       highlightWorkbenchTarget(frame, id ? targetInDocument(d, id) : null, 'hover');
                     }}
-                    onReorder={(id, direction) => void applyPreviewLayerPatch({ id, kind: 'reorder-element', direction })}
-                    onToggleVisibility={(id, nextHidden) => void applyPreviewLayerPatch({ id, kind: 'set-style', styles: { display: nextHidden ? 'none' : '' } })}
+                    onReorder={(id, direction) => {
+                      if (isReactScreen) {
+                        const rel = findParentOidAndIndex(reactJsxTree, id);
+                        if (!rel) return;
+                        const toIndex = direction === 'up' ? Math.max(0, rel.index - 1) : Math.min(rel.siblingCount - 1, rel.index + 1);
+                        if (toIndex !== rel.index) {
+                          void handleReactPatchCommands([{ kind: 'reorder-jsx-child', parentOid: rel.parentOid, childOid: id, toIndex }]);
+                        }
+                        return;
+                      }
+                      void applyPreviewLayerPatch({ id, kind: 'reorder-element', direction });
+                    }}
+                    onToggleVisibility={(id, nextHidden) => {
+                      if (isReactScreen) {
+                        void handleReactPatchCommands([{ kind: 'set-tailwind-styles', oid: id, styles: { display: nextHidden ? 'none' : null } }]);
+                        return;
+                      }
+                      void applyPreviewLayerPatch({ id, kind: 'set-style', styles: { display: nextHidden ? 'none' : '' } });
+                    }}
                     onDelete={(id) => {
                       if (selection?.id === id) clearSelection();
+                      if (isReactScreen) {
+                        void handleReactPatchCommands([{ kind: 'remove-jsx-node', oid: id }]);
+                        return;
+                      }
                       void applyPreviewLayerPatch({ id, kind: 'remove-element' });
                     }}
                   />
@@ -1002,6 +1183,29 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
               )}
               <div className={styles.previewArea} data-device={device}>
               <div className={styles.previewFrame} style={{ width: nextDevice.width ?? '100%' }}>
+                {isReactScreen ? (
+                  <ReactTailwindPreviewFrame
+                    key={`${currentFile}-${frameEpoch}`}
+                    ref={reactPreviewRef}
+                    entryFile={files['src/main.tsx'] ? 'src/main.tsx' : currentFile}
+                    sourceFilePath={currentFile}
+                    source={files[currentFile] ?? ''}
+                    files={files}
+                    globalCss={files['src/globals.css']}
+                    tree={reactJsxTree}
+                    selectedOid={selection?.id ?? null}
+                    hoverOid={reactHoverOid}
+                    altPressed={reactAltPressed}
+                    editEnabled={!collapsed && panel === 'Visual Edit'}
+                    title={`Preview · ${screenName(screen)}`}
+                    onSelectOid={handleReactSelectOid}
+                    onHoverOid={setReactHoverOid}
+                    onAltChange={setReactAltPressed}
+                    onComputedSummary={setReactComputedSummary}
+                    onPatchCommands={(cmds) => void handleReactPatchCommands(cmds)}
+                  />
+                ) : (
+                <>
                 <iframe key={frameEpoch} ref={iframeRef} title={`Preview · ${screenName(screen)}`} sandbox="allow-same-origin allow-forms" srcDoc={doc} onLoad={attachPreview} data-panel={collapsed ? 'Agent' : pickingForChat ? 'Pick for chat' : panel} />
                 {!collapsed && panel === 'Visual Edit' && !inlineEditingId && (
                   <div
@@ -1098,6 +1302,8 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                   onPost={(point, viewport, text) => { addThread(screen, point, text, viewport); setPreviewCommentTool(false); }}
                   onMove={(id, viewport) => setPreviewPinMove({ id, anchor: { screen, viewport } })}
                   actions={commentActions} />}
+                </>
+                )}
               </div>
               </div>
             </div>}
@@ -1164,6 +1370,11 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
             }}
             history={{ undo: false, redo: false, run: () => {} }}
             pick={(id, hover) => {
+              if (isReactScreen) {
+                if (hover) setReactHoverOid(id);
+                else handleReactSelectOid(id);
+                return;
+              }
               const frame = tab === 'Preview' ? (iframeRef.current ?? visualFrame.current) : visualFrame.current;
               const doc = frame?.contentDocument;
               if (!frame || !doc) return;

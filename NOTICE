@@ -7,3 +7,6 @@ licensed under the Apache License, Version 2.0.
 This product includes AST JSX/Tailwind code-editing patterns and parser utilities adapted
 from Onlook (https://github.com/onlook-dev/onlook, tag v1-final),
 Copyright Onlook contributors, licensed under the Apache License, Version 2.0.
+
+This product includes React + Tailwind v4 UI component templates adapted from
+shadcn/ui (https://github.com/shadcn-ui/ui), Copyright shadcn, licensed under the MIT License.

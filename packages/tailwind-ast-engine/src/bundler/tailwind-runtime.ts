@@ -9,6 +9,7 @@ export interface PreviewHtmlOptions {
   globalCss?: string;
   title?: string;
   tailwindCdnUrl?: string;
+  cdnBase?: string;
 }
 
 /**
@@ -157,6 +158,20 @@ function escapeHtmlAttr(text: string): string {
 export function buildPreviewHtmlDocument(options: PreviewHtmlOptions): string {
   const title = escapeHtmlAttr(options.title ?? 'proto.dsgn Preview');
   const tailwindUrl = escapeHtmlAttr(options.tailwindCdnUrl ?? TAILWIND_V4_BROWSER_CDN);
+  const cdnBase = (options.cdnBase ?? 'https://esm.sh').replace(/\/+$/, '');
+  const importMap = JSON.stringify(
+    {
+      imports: {
+        react: `${cdnBase}/react@18.3.1`,
+        'react/jsx-runtime': `${cdnBase}/react@18.3.1/jsx-runtime`,
+        'react/jsx-dev-runtime': `${cdnBase}/react@18.3.1/jsx-dev-runtime`,
+        'react-dom': `${cdnBase}/react-dom@18.3.1`,
+        'react-dom/client': `${cdnBase}/react-dom@18.3.1/client`,
+      },
+    },
+    null,
+    2,
+  );
   const cssBlock = options.globalCss?.trim()
     ? `\n  <style type="text/tailwindcss">\n${options.globalCss.replace(/<\/style/gi, '<\\/style')}\n  </style>`
     : '';
@@ -169,6 +184,9 @@ export function buildPreviewHtmlDocument(options: PreviewHtmlOptions): string {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${title}</title>
+  <script type="importmap">
+${importMap}
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" data-od-google-font="inter" />

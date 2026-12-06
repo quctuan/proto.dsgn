@@ -52,4 +52,11 @@ export {
   TAILWIND_V4_BROWSER_CDN,
   type PreviewHtmlOptions,
 } from './bundler/tailwind-runtime';
+export {
+  getShadcnVirtualFiles,
+  SHADCN_UI_COMPONENT_NAMES,
+  SHADCN_UI_PROMPT_GUIDE,
+  SHADCN_UI_THEME_CSS,
+  SHADCN_UI_VIRTUAL_FILES,
+} from './bundler/shadcn-ui-kit';
 export { bundlePreviewProject } from './bundler/preview-bundler';
