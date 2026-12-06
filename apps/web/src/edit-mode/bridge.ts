@@ -972,6 +972,19 @@ export function buildManualEditBridge(enabled: boolean): string {
     visualReverts.reverse().forEach(function(revert){ revert(); });
     visualReverts = [];
   }
+  function ensurePreviewGoogleFont(fontFamilyValue){
+    if (!fontFamilyValue || !document.head) return;
+    var primary = String(fontFamilyValue).split(',')[0].trim().replace(/^['"]|['"]$/g, '');
+    if (!primary || /^(system-ui|sans-serif|serif|monospace|inherit|initial|unset|-apple-system)$/i.test(primary)) return;
+    var key = primary.toLowerCase();
+    if (document.head.querySelector('link[data-od-google-font="' + key + '"]')) return;
+    var link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = 'https://fonts.googleapis.com/css2?family=' + encodeURIComponent(primary).replace(/%20/g, '+') + ':wght@300;400;500;600;700;800&display=swap';
+    link.setAttribute('data-od-google-font', key);
+    document.head.appendChild(link);
+  }
+  ensurePreviewGoogleFont('Inter');
   function applyVisualPreview(edits, requestId){
     resetVisualPreview();
     var missing = false;
@@ -1000,6 +1013,7 @@ export function buildManualEditBridge(enabled: boolean): string {
         else el.removeAttribute(change.key);
       } else if (el.style) {
         var property = camelToKebab(change.key);
+        if (property === 'font-family' && change.value) ensurePreviewGoogleFont(change.value);
         var value = el.style.cssText;
         if (change.value) el.style.setProperty(property, change.value);
         else el.style.removeProperty(property);

@@ -2,6 +2,13 @@ import type { CustomThemeTokens, DynamicNodeInfo, ElementOid } from '@open-desig
 import type { HandleValues, GesturePhase } from '../edit-mode/canvas-handles';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  DEFAULT_PROJECT_FONT,
+  ensureGoogleFontLoaded,
+  extractPrimaryFontName,
+  formatFontFamilyCss,
+  GOOGLE_FONTS_CATALOG,
+} from '../edit-mode/google-fonts';
+import {
   detectProjectSourceKind,
   inspectReactTailwindTarget,
   parseOid,
@@ -16,7 +23,7 @@ import {
   AlignCenter, AlignCenterHorizontal, AlignCenterVertical,
   AlignEndHorizontal, AlignEndVertical, AlignJustify, AlignLeft, AlignRight,
   AlignStartHorizontal, AlignStartVertical, ArrowDown, ArrowRight,
-  Eye, EyeOff, FlipHorizontal2, FlipVertical2, Grid2X2, Italic,
+  ChevronDown, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Grid2X2, Italic,
   Layers2, LayoutGrid, Maximize2, Minus, Plus, RotateCw, Scan,
   Sparkles, Square, Strikethrough, Underline,
 } from 'lucide-react';
@@ -136,7 +143,16 @@ export function VisualEditPanel({
   const [showMargin, setShowMargin] = useState(false);
   const [showConstraints, setShowConstraints] = useState(false);
   const [showPosMode, setShowPosMode] = useState(false);
+  const [fontPickerOpen, setFontPickerOpen] = useState(false);
+  const [fontSearch, setFontSearch] = useState('');
   const [pending, setPending] = useState<{ resolve: (allow: boolean) => void } | null>(null);
+
+  // Load default Google Font (Inter) in host document for UI & font preview
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      ensureGoogleFontLoaded(document, DEFAULT_PROJECT_FONT);
+    }
+  }, []);
 
   const actions = useRef<{ undo: Edits[]; redo: Edits[]; group?: string }>({ undo: [], redo: [] });
   const controlsRef = useRef<VisualEditControls | null>(null);
@@ -191,6 +207,7 @@ export function VisualEditPanel({
 
   useEffect(() => {
     setPickerOpen(false);
+    setFontPickerOpen(false);
     actions.current.group = undefined;
   }, [target?.id]);
 
@@ -588,20 +605,88 @@ export function VisualEditPanel({
   const hasShadow = Boolean(shadowVal && shadowVal !== 'none');
 
   function alignInParent(axis: 'x' | 'y', index: number) {
-    if (!canAlign) return;
-    const horizontal = axis === 'x';
-    const offset = horizontal ? 'left' : 'top';
-    const opposite = horizontal ? 'right' : 'bottom';
-    const dimension = horizontal ? 'width' : 'height';
-    const distance = horizontal ? canAlign.width - canAlign.outerWidth : canAlign.height - canAlign.outerHeight;
-    const rendered = values({ key: dimension, label: dimension }).rendered;
-    if (!Number.isFinite(distance) || !/^\d+(?:\.\d+)?px$/.test(rendered)) return;
-    updateFields([
-      { field: { key: offset, label: axis.toUpperCase() }, raw: Math.round(distance * index / 2) + 'px' },
-      { field: { key: opposite, label: opposite }, raw: 'auto' },
-      { field: { key: dimension, label: dimension }, raw: rendered },
-    ]);
+    if (inactive || !target) return;
+    // 1. Absolute positioned element -> align inside parent bounds via left/top
+    if (canAlign) {
+      const horizontal = axis === 'x';
+      const offset = horizontal ? 'left' : 'top';
+      const opposite = horizontal ? 'right' : 'bottom';
+      const dimension = horizontal ? 'width' : 'height';
+      const distance = horizontal ? canAlign.width - canAlign.outerWidth : canAlign.height - canAlign.outerHeight;
+      const rendered = values({ key: dimension, label: dimension }).rendered;
+      if (Number.isFinite(distance) && /^\d+(?:\.\d+)?px$/.test(rendered)) {
+        updateFields([
+          { field: { key: offset, label: axis.toUpperCase() }, raw: Math.round(distance * index / 2) + 'px' },
+          { field: { key: opposite, label: opposite }, raw: 'auto' },
+          { field: { key: dimension, label: dimension }, raw: rendered },
+        ]);
+        return;
+      }
+    }
+
+    // 2. Flex / Grid child or standard in-flow block element
+    if (axis === 'x') {
+      if (/grid/.test(target.parentDisplay ?? '')) {
+        const vals = ['start', 'center', 'end'] as const;
+        update([{ key: 'justifySelf', label: 'Justify self' }], vals[index] ?? 'start');
+        return;
+      }
+      const leftVal = index === 0 ? '0px' : 'auto';
+      const rightVal = index === 2 ? '0px' : 'auto';
+      updateFields([
+        { field: { key: 'marginLeft', label: 'Margin left' }, raw: leftVal },
+        { field: { key: 'marginRight', label: 'Margin right' }, raw: rightVal },
+      ]);
+    } else {
+      if (parentLayout) {
+        const vals = ['flex-start', 'center', 'flex-end'] as const;
+        update([{ key: 'alignSelf', label: 'Align self' }], vals[index] ?? 'flex-start');
+        return;
+      }
+      const topVal = index === 0 ? '0px' : 'auto';
+      const botVal = index === 2 ? '0px' : 'auto';
+      updateFields([
+        { field: { key: 'marginTop', label: 'Margin top' }, raw: topVal },
+        { field: { key: 'marginBottom', label: 'Margin bottom' }, raw: botVal },
+      ]);
+    }
   }
+
+  const activeAlignX = useMemo(() => {
+    if (!target) return -1;
+    const ml = current('marginLeft');
+    const mr = current('marginRight');
+    const js = current('justifySelf');
+    if (js === 'start' || js === 'flex-start') return 0;
+    if (js === 'center') return 1;
+    if (js === 'end' || js === 'flex-end') return 2;
+    if (ml === 'auto' && mr === 'auto') return 1;
+    if (ml === 'auto' && (mr === '0px' || mr === '0')) return 2;
+    if ((ml === '0px' || ml === '0') && mr === 'auto') return 0;
+    return -1;
+  }, [edits, original, target?.id]);
+
+  const activeAlignY = useMemo(() => {
+    if (!target) return -1;
+    const as = current('alignSelf');
+    if (as === 'start' || as === 'flex-start') return 0;
+    if (as === 'center') return 1;
+    if (as === 'end' || as === 'flex-end') return 2;
+    return -1;
+  }, [edits, original, target?.id]);
+
+  const filteredFonts = useMemo(() => {
+    const q = fontSearch.trim().toLowerCase();
+    if (!q) return GOOGLE_FONTS_CATALOG;
+    return GOOGLE_FONTS_CATALOG.filter(
+      (f) => f.family.toLowerCase().includes(q) || f.category.toLowerCase().includes(q),
+    );
+  }, [fontSearch]);
+
+  const activeFontName = useMemo(() => {
+    const f = values({ key: 'fontFamily', label: 'Font family' });
+    return extractPrimaryFontName(f.value || f.rendered) || DEFAULT_PROJECT_FONT;
+  }, [edits, original, target?.id]);
 
   const picks = [...new Map([...(target ? [target] : []), ...candidates, ...ancestry.slice().reverse()]
     .filter((item) => !item.isHidden).map((item) => [item.id, item])).values()];
@@ -644,7 +729,9 @@ export function VisualEditPanel({
               className={styles.iconBtn}
               aria-pressed={promptOpen}
               aria-label="Prompt AI to edit element"
-              title="Prompt AI to edit selected element"
+              data-tip="Prompt AI"
+              data-tip-pos="bottom"
+              data-tip-align="end"
               onClick={() => setPromptOpen((v) => !v)}
             >
               <Sparkles size={14} aria-hidden="true" />
@@ -657,7 +744,9 @@ export function VisualEditPanel({
               className={styles.iconBtn}
               aria-expanded={pickerOpen}
               aria-label="Choose element"
-              title="Choose overlapping or parent layer"
+              data-tip="Layers at point"
+              data-tip-pos="bottom"
+              data-tip-align="end"
               onClick={() => setPickerOpen(!pickerOpen)}
             >
               <Layers2 size={14} aria-hidden="true" />
@@ -666,8 +755,10 @@ export function VisualEditPanel({
           <button
             type="button"
             className={styles.iconBtn}
-            title="Close Visual Edit"
             aria-label="Close Visual Edit"
+            data-tip="Close (Esc)"
+            data-tip-pos="bottom"
+            data-tip-align="end"
             onClick={onClose}
           >
             <Icon name="close" size={14} />
@@ -776,7 +867,7 @@ export function VisualEditPanel({
               </div>
             )}
 
-            {/* 1. POSITION (Figma UI3 exact) */}
+            {/* 1. POSITION (Figma UI3 exact: Always-visible 6-icon Alignment bar + X/Y + Rotation/Flip) */}
             <section className={styles.section} aria-label="Position">
               <div className={styles.sectionHead}>
                 <h3 className={styles.sectionTitle}>Position</h3>
@@ -786,7 +877,8 @@ export function VisualEditPanel({
                     className={styles.iconBtn}
                     aria-pressed={showPosMode}
                     aria-label="Positioning mode"
-                    title={`Position: ${position}`}
+                    data-tip={`Position: ${position}`}
+                    data-tip-align="end"
                     onClick={() => setShowPosMode((v) => !v)}
                   >
                     <Scan size={13} aria-hidden="true" />
@@ -794,39 +886,50 @@ export function VisualEditPanel({
                 </div>
               </div>
 
-              {canAlign && (
-                <div className={styles.subBlock}>
-                  <span className={styles.subLabel}>Alignment</span>
-                  <div className={styles.row2}>
-                    <div className={styles.segmented} role="group" aria-label="Horizontal position alignment">
-                      {([AlignStartVertical, AlignCenterVertical, AlignEndVertical] as const).map((Glyph, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          disabled={inactive}
-                          aria-label={`Align ${['left', 'horizontal center', 'right'][idx]}`}
-                          onClick={() => alignInParent('x', idx)}
-                        >
-                          <Glyph size={14} aria-hidden="true" />
-                        </button>
-                      ))}
-                    </div>
-                    <div className={styles.segmented} role="group" aria-label="Vertical position alignment">
-                      {([AlignStartHorizontal, AlignCenterHorizontal, AlignEndHorizontal] as const).map((Glyph, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          disabled={inactive}
-                          aria-label={`Align ${['top', 'vertical center', 'bottom'][idx]}`}
-                          onClick={() => alignInParent('y', idx)}
-                        >
-                          <Glyph size={14} aria-hidden="true" />
-                        </button>
-                      ))}
-                    </div>
+              <div className={styles.subBlock}>
+                <span className={styles.subLabel}>Alignment</span>
+                <div className={styles.row2}>
+                  <div className={styles.segmented} role="group" aria-label="Horizontal alignment">
+                    {([
+                      [AlignStartVertical, 'Align left'],
+                      [AlignCenterVertical, 'Align horizontal center'],
+                      [AlignEndVertical, 'Align right'],
+                    ] as const).map(([Glyph, lbl], idx) => (
+                      <button
+                        key={lbl}
+                        type="button"
+                        disabled={inactive}
+                        aria-label={lbl}
+                        aria-pressed={activeAlignX === idx}
+                        data-tip={lbl}
+                        onClick={() => alignInParent('x', idx)}
+                      >
+                        <Glyph size={14} aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                  <div className={styles.segmented} role="group" aria-label="Vertical alignment">
+                    {([
+                      [AlignStartHorizontal, 'Align top'],
+                      [AlignCenterHorizontal, 'Align vertical center'],
+                      [AlignEndHorizontal, 'Align bottom'],
+                    ] as const).map(([Glyph, lbl], idx) => (
+                      <button
+                        key={lbl}
+                        type="button"
+                        disabled={inactive}
+                        aria-label={lbl}
+                        aria-pressed={activeAlignY === idx}
+                        data-tip={lbl}
+                        data-tip-align={idx === 2 ? 'end' : undefined}
+                        onClick={() => alignInParent('y', idx)}
+                      >
+                        <Glyph size={14} aria-hidden="true" />
+                      </button>
+                    ))}
                   </div>
                 </div>
-              )}
+              </div>
 
               <div className={styles.subBlock}>
                 <span className={styles.subLabel}>Position</span>
@@ -852,8 +955,8 @@ export function VisualEditPanel({
                   <div className={styles.segmented} role="group" aria-label="Rotate and flip">
                     <button
                       type="button"
-                      title="Rotate 90°"
                       aria-label="Rotate 90 degrees"
+                      data-tip="Rotate 90°"
                       disabled={inactive}
                       onClick={() => {
                         const raw = current('rotate');
@@ -865,8 +968,8 @@ export function VisualEditPanel({
                     </button>
                     <button
                       type="button"
-                      title="Flip horizontally"
                       aria-label="Flip horizontally"
+                      data-tip="Flip horizontal"
                       aria-pressed={scaleX < 0}
                       disabled={inactive || !canFlip}
                       onClick={() => update([{ key: 'scale', label: 'Scale' }], `${-scaleX} ${scaleY}`)}
@@ -875,8 +978,9 @@ export function VisualEditPanel({
                     </button>
                     <button
                       type="button"
-                      title="Flip vertically"
                       aria-label="Flip vertically"
+                      data-tip="Flip vertical"
+                      data-tip-align="end"
                       aria-pressed={scaleY < 0}
                       disabled={inactive || !canFlip}
                       onClick={() => update([{ key: 'scale', label: 'Scale' }], `${scaleX} ${-scaleY}`)}
@@ -918,7 +1022,8 @@ export function VisualEditPanel({
                     className={styles.iconBtn}
                     aria-pressed={showMargin}
                     aria-label="Toggle margin controls"
-                    title="Margin"
+                    data-tip="Margin"
+                    data-tip-align="end"
                     onClick={() => setShowMargin((v) => !v)}
                   >
                     <Maximize2 size={13} aria-hidden="true" />
@@ -932,8 +1037,9 @@ export function VisualEditPanel({
                   <div className={styles.segmented} role="group" aria-label="Layout flow">
                     <button
                       type="button"
-                      title="Freeform (Block)"
                       aria-label="Freeform block layout"
+                      data-tip="Freeform (Block)"
+                      data-tip-align="start"
                       aria-pressed={!flex && !grid}
                       disabled={inactive}
                       onClick={() => update([{ key: 'display', label: 'Display' }], display.startsWith('inline-') ? 'inline-block' : 'block')}
@@ -942,8 +1048,8 @@ export function VisualEditPanel({
                     </button>
                     <button
                       type="button"
-                      title="Vertical Auto Layout (Flex column)"
                       aria-label="Vertical layout"
+                      data-tip="Vertical layout"
                       aria-pressed={flex && vertical}
                       disabled={inactive}
                       onClick={() => updateFields([
@@ -955,8 +1061,8 @@ export function VisualEditPanel({
                     </button>
                     <button
                       type="button"
-                      title="Horizontal Auto Layout (Flex row)"
                       aria-label="Horizontal layout"
+                      data-tip="Horizontal layout"
                       aria-pressed={flex && !vertical}
                       disabled={inactive}
                       onClick={() => updateFields([
@@ -968,8 +1074,9 @@ export function VisualEditPanel({
                     </button>
                     <button
                       type="button"
-                      title="Grid layout"
                       aria-label="Grid layout"
+                      data-tip="Grid layout"
+                      data-tip-align="end"
                       aria-pressed={grid}
                       disabled={inactive}
                       onClick={() => updateFields([
@@ -993,7 +1100,8 @@ export function VisualEditPanel({
                     className={styles.iconBtn}
                     aria-pressed={showConstraints}
                     aria-label="Size constraints and modes"
-                    title="Sizing modes (Hug / Fill / Min / Max)"
+                    data-tip="Hug / Fill / Min-Max"
+                    data-tip-align="end"
                     onClick={() => setShowConstraints((v) => !v)}
                   >
                     <LayoutGrid size={13} aria-hidden="true" />
@@ -1050,20 +1158,29 @@ export function VisualEditPanel({
                           ? val === 'start' ? 'end' : val === 'end' ? 'start' : val : val;
                         const horizontal = flip(x, horizontalAlign);
                         const vert = flip(y, verticalAlign);
+                        const isSelectedCell = horizontal === horizontalValue && vert === verticalValue;
                         const label = `${yLabel === 'Start' ? 'Top' : yLabel === 'End' ? 'Bottom' : 'Middle'} ${xLabel === 'Start' ? 'left' : xLabel === 'End' ? 'right' : 'center'}`;
                         return (
                           <button
                             type="button"
                             key={label}
-                            title={label}
                             aria-label={label}
+                            data-tip={label}
                             disabled={inactive}
-                            aria-pressed={horizontal === horizontalValue && vert === verticalValue}
+                            aria-pressed={isSelectedCell}
                             onClick={() => updateFields([
                               { field: { key: horizontalAlign, label: 'Horizontal alignment' }, raw: horizontalAlign === 'justifyContent' && flex ? 'flex-' + horizontal : horizontal },
                               { field: { key: verticalAlign, label: 'Vertical alignment' }, raw: verticalAlign === 'justifyContent' && flex ? 'flex-' + vert : vert },
                             ].map((entry) => ({ ...entry, raw: entry.raw === 'flex-center' ? 'center' : entry.raw })))}
-                          />
+                          >
+                            {isSelectedCell ? (
+                              <span className={styles.matrixBars} aria-hidden="true">
+                                <span /><span /><span />
+                              </span>
+                            ) : (
+                              <span className={styles.matrixDot} aria-hidden="true" />
+                            )}
+                          </button>
                         );
                       }))}
                     </div>
@@ -1106,7 +1223,8 @@ export function VisualEditPanel({
                     className={styles.iconBtn}
                     aria-pressed={showIndividualPadding}
                     aria-label="Individual padding sides"
-                    title="Individual padding sides"
+                    data-tip="Individual padding"
+                    data-tip-align="end"
                     onClick={() => setShowIndividualPadding((v) => !v)}
                   >
                     <Scan size={13} aria-hidden="true" />
@@ -1173,7 +1291,8 @@ export function VisualEditPanel({
                     className={styles.iconBtn}
                     aria-pressed={isHidden}
                     aria-label={isHidden ? 'Show element' : 'Hide element'}
-                    title={isHidden ? 'Show element' : 'Hide element'}
+                    data-tip={isHidden ? 'Show layer' : 'Hide layer'}
+                    data-tip-align="end"
                     disabled={inactive}
                     onClick={() => update([{ key: 'display', label: 'Display' }], isHidden ? '' : 'none', isHidden)}
                   >
@@ -1219,7 +1338,8 @@ export function VisualEditPanel({
                     className={styles.iconBtn}
                     aria-pressed={showCorners}
                     aria-label="Individual corner radii"
-                    title="Individual corners"
+                    data-tip="Individual corners"
+                    data-tip-align="end"
                     onClick={() => setShowCorners((v) => !v)}
                   >
                     <Scan size={13} aria-hidden="true" />
@@ -1268,16 +1388,92 @@ export function VisualEditPanel({
                   </div>
                 )}
 
-                <div className={styles.pill} data-changed={edits[changeId(target.id, 'fontFamily')] !== undefined || undefined}>
-                  <input
-                    className={styles.pillInput}
-                    style={{ paddingInlineStart: 8 }}
+                {/* Google Fonts Searchable Picker (Default: Inter) */}
+                <div
+                  className={styles.fontPickerWrap}
+                  onBlur={(e) => {
+                    if (fontPickerOpen && !e.currentTarget.contains(e.relatedTarget)) {
+                      setFontPickerOpen(false);
+                    }
+                  }}
+                >
+                  <button
+                    type="button"
+                    className={styles.fontTrigger}
                     aria-label="Font family"
+                    aria-haspopup="listbox"
+                    aria-expanded={fontPickerOpen}
                     disabled={inactive}
-                    value={values({ key: 'fontFamily', label: 'Font family' }).value}
-                    placeholder={values({ key: 'fontFamily', label: 'Font family' }).rendered || 'Inherit font'}
-                    onChange={(e) => update([{ key: 'fontFamily', label: 'Font family' }], e.target.value, e.target.value === '')}
-                  />
+                    data-changed={edits[changeId(target.id, 'fontFamily')] !== undefined || undefined}
+                    onClick={() => {
+                      setFontPickerOpen((open) => !open);
+                      setFontSearch('');
+                    }}
+                  >
+                    <span className={styles.fontTriggerName} style={{ fontFamily: formatFontFamilyCss(activeFontName) }}>
+                      {activeFontName}
+                    </span>
+                    <ChevronDown size={13} aria-hidden="true" />
+                  </button>
+
+                  {fontPickerOpen && (
+                    <div className={styles.fontDropdown}>
+                      <div className={styles.fontSearchWrap}>
+                        <input
+                          type="search"
+                          autoFocus
+                          className={styles.fontSearchInput}
+                          aria-label="Search Google Fonts"
+                          placeholder="Search Google Fonts…"
+                          value={fontSearch}
+                          onChange={(e) => setFontSearch(e.target.value)}
+                        />
+                      </div>
+                      <div className={styles.fontList} role="listbox" aria-label="Google Fonts">
+                        {filteredFonts.map((font) => {
+                          const isCurrentFont = font.family.toLowerCase() === activeFontName.toLowerCase();
+                          return (
+                            <button
+                              key={font.family}
+                              type="button"
+                              role="option"
+                              aria-selected={isCurrentFont}
+                              className={styles.fontOption}
+                              onMouseEnter={() => {
+                                if (typeof document !== 'undefined') ensureGoogleFontLoaded(document, font.family);
+                              }}
+                              onClick={() => {
+                                if (typeof document !== 'undefined') ensureGoogleFontLoaded(document, font.family);
+                                update([{ key: 'fontFamily', label: 'Font family' }], formatFontFamilyCss(font.family));
+                                setFontPickerOpen(false);
+                              }}
+                            >
+                              <span style={{ fontFamily: formatFontFamilyCss(font.family) }}>
+                                {font.family}
+                                {font.family === DEFAULT_PROJECT_FONT ? ' (Default)' : ''}
+                              </span>
+                              <span className={styles.fontCat}>{font.category}</span>
+                            </button>
+                          );
+                        })}
+                        {filteredFonts.length === 0 && fontSearch.trim() && (
+                          <button
+                            type="button"
+                            className={styles.fontOption}
+                            onClick={() => {
+                              const custom = fontSearch.trim();
+                              if (typeof document !== 'undefined') ensureGoogleFontLoaded(document, custom);
+                              update([{ key: 'fontFamily', label: 'Font family' }], formatFontFamilyCss(custom));
+                              setFontPickerOpen(false);
+                            }}
+                          >
+                            <span>Use &ldquo;{fontSearch.trim()}&rdquo; from Google Fonts</span>
+                            <span className={styles.fontCat}>Custom</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div className={styles.row2}>

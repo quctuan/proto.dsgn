@@ -1,3 +1,4 @@
+import { buildGoogleFontCssUrl, extractPrimaryFontName, GOOGLE_FONTS_CATALOG } from './google-fonts';
 import { emptyManualEditStyles, MANUAL_EDIT_STYLE_PROPS, type ManualEditFields, type ManualEditPatch, type ManualEditStyles } from './types';
 
 const MANUAL_EDIT_RUNTIME_OVERRIDES_ID = 'od-manual-edit-runtime-overrides';
@@ -699,11 +700,42 @@ function findSoleMeaningfulTextNode(el: Element): Text | null {
   return ambiguous ? null : found;
 }
 
+function ensureDocumentGoogleFontLink(doc: Document, fontFamilyValue: string): void {
+  if (!doc.head) return;
+  const primary = extractPrimaryFontName(fontFamilyValue);
+  if (!primary) return;
+  const matched = GOOGLE_FONTS_CATALOG.find(
+    (entry) => entry.family.toLowerCase() === primary.toLowerCase(),
+  );
+  if (!matched) return;
+  const href = buildGoogleFontCssUrl(matched.family);
+  if (!href) return;
+  const key = matched.family.toLowerCase();
+  const alreadyLinked = Array.from(doc.head.querySelectorAll('link[rel="stylesheet"]')).some((link) => {
+    const existingHref = link.getAttribute('href') ?? '';
+    return (
+      link.getAttribute('data-od-google-font') === key ||
+      existingHref.toLowerCase().includes(encodeURIComponent(matched.family).replace(/%20/g, '+').toLowerCase())
+    );
+  });
+  if (alreadyLinked) return;
+  const link = doc.createElement('link');
+  link.setAttribute('rel', 'stylesheet');
+  link.setAttribute('href', href);
+  link.setAttribute('data-od-google-font', key);
+  doc.head.appendChild(link);
+}
+
 function setInlineStyles(el: HTMLElement, styles: Partial<ManualEditStyles>): void {
   for (const [name, value] of Object.entries(styles)) {
     const cssName = camelToKebab(name);
     if (typeof value !== 'string' || value.trim() === '') el.style.removeProperty(cssName);
-    else el.style.setProperty(cssName, value.trim());
+    else {
+      el.style.setProperty(cssName, value.trim());
+      if (cssName === 'font-family' && el.ownerDocument) {
+        ensureDocumentGoogleFontLink(el.ownerDocument, value.trim());
+      }
+    }
   }
 }
 

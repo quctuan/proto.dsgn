@@ -6,6 +6,7 @@
 export const STARTER_GLOBAL_CSS = `@import "tailwindcss";
 
 @theme {
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
   --color-brand: #2563eb;
   --color-brand-hover: #1d4ed8;
   --color-surface: #ffffff;
