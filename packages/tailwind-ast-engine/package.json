@@ -1,0 +1,38 @@
+{
+  "name": "@open-design/tailwind-ast-engine",
+  "version": "0.25.1",
+  "private": true,
+  "type": "module",
+  "description": "Isomorphic React (TSX/JSX) + Tailwind v4 AST instrumentation, bi-directional class mapper, surgical magic-string patcher, and preview bundler for proto.dsgn.",
+  "license": "Apache-2.0",
+  "main": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "scripts": {
+    "build": "node ./esbuild.config.mjs && tsc -p tsconfig.json --emitDeclarationOnly",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@babel/parser": "^7.27.0",
+    "@babel/traverse": "^7.27.0",
+    "@babel/types": "^7.27.0",
+    "esbuild-wasm": "^0.25.0",
+    "magic-string": "^0.30.17",
+    "tailwind-merge": "^3.0.2"
+  },
+  "devDependencies": {
+    "@types/babel__traverse": "^7.20.7",
+    "@typescript/native": "npm:typescript@7.0.2",
+    "esbuild": "0.28.0",
+    "vitest": "4.1.6"
+  }
+}

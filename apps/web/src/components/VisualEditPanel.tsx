@@ -1,5 +1,11 @@
+import type { CustomThemeTokens, DynamicNodeInfo, ElementOid } from '@open-design/tailwind-ast-engine';
 import type { HandleValues, GesturePhase } from '../edit-mode/canvas-handles';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  detectProjectSourceKind,
+  inspectReactTailwindTarget,
+  parseOid,
+} from '../edit-mode/react-tailwind-adapter';
 import { inspectVisualEditSource } from '../edit-mode/source-patches';
 import {
   buildVisualEditSource, isVisualEditAttribute, visualEditCssName, visualEditValueError,
@@ -55,8 +61,11 @@ function normalizeAlignment(value: string, fallback = 'start') {
 export function VisualEditPanel({
   source, fileName, target, ancestry, candidates, busy, readOnly, error, previewError,
   preview, persist, pick, onClose, register, openAI, history, onClearSelection, uploadImage, onEditableTarget,
+  onOidRemap, themeTokens,
 }: {
   onEditableTarget?: (id: string | null) => void;
+  onOidRemap?: (remap: Record<ElementOid, ElementOid>) => void;
+  themeTokens?: CustomThemeTokens;
   source: string | null;
   fileName: string;
   target: ManualEditTarget | null;
@@ -98,9 +107,20 @@ export function VisualEditPanel({
   const dirty = changes.length > 0 || Object.keys(invalid).length > 0;
   const conflict = dirty && base !== null && source !== base;
   const editSource = dirty ? base ?? source : source;
-  const original = useMemo(() => target && editSource != null ? inspectVisualEditSource(editSource, target) : null,
-    [editSource, target?.id, target?.tagName]);
-  const locked = readOnly || !original || conflict;
+  const isReactTailwind = useMemo(
+    () =>
+      detectProjectSourceKind(fileName, source ?? undefined) === 'react-tailwind' ||
+      Boolean(target?.id && parseOid(target.id)),
+    [fileName, source, target?.id],
+  );
+  const original = useMemo(() => {
+    if (!target || editSource == null) return null;
+    if (isReactTailwind) return inspectReactTailwindTarget(editSource, target.id);
+    return inspectVisualEditSource(editSource, target);
+  }, [editSource, isReactTailwind, target?.id, target?.tagName]);
+  const dynamicInfo: DynamicNodeInfo | null =
+    original && 'dynamicInfo' in original ? (original.dynamicInfo as DynamicNodeInfo) : null;
+  const locked = readOnly || !original || conflict || (dynamicInfo !== null && !dynamicInfo.canDirectEditStyle);
   const disabled = busy || saving || uploading || compare;
   const blocked = disabled || conflict || Boolean(previewError) || Object.keys(invalid).length > 0;
   const editableId = locked || disabled || previewError ? null : target?.id ?? null;
@@ -205,7 +225,10 @@ export function VisualEditPanel({
   async function save(): Promise<boolean> {
     if (!dirty) return true;
     if (readOnly || busy || savingRef.current || uploading || conflict || previewError || Object.keys(invalid).length || base === null) return false;
-    const result = buildVisualEditSource(base, changes);
+    const result = buildVisualEditSource(base, changes, {
+      fileName,
+      ...(themeTokens ? { theme: themeTokens } : {}),
+    });
     if (!result.ok) {
       setLocalError(result.error);
       return false;
@@ -215,6 +238,7 @@ export function VisualEditPanel({
     setLocalError('');
     try {
       if (!(await persist(base, result.source))) return false;
+      if (result.oidRemap && onOidRemap) onOidRemap(result.oidRemap);
       discard();
       setStatus('Saved');
       return true;
@@ -439,7 +463,13 @@ export function VisualEditPanel({
     <div className={styles.body}>
       {!target && <div className={styles.empty}><Icon name="pencil" size={22} /><strong>Select an element to edit</strong><p>Click on the screen. Shift-click to select its parent.</p></div>}
       {target && <>
-        {!original && <div className={styles.message}>This element has no unique HTML source. You can inspect it or ask the agent to edit it.</div>}
+        {!original && <div className={styles.message}>This element has no unique {isReactTailwind ? 'JSX' : 'HTML'} source. You can inspect it or ask the agent to edit it.</div>}
+        {dynamicInfo && (dynamicInfo.inMapLoop || !dynamicInfo.canDirectEditStyle) && (
+          <div className={styles.message}>
+            <span>{dynamicInfo.reason ?? 'Dynamic element — use AI Edit for complex expressions.'}</span>
+            {openAI && !readOnly && <button type="button" onClick={() => void askAI('this dynamic element')}>Edit with AI</button>}
+          </div>
+        )}
         {hasText ? group('Content', original?.text == null ? <div className={styles.message}>
           <span>{target.text || 'The text is generated or contains nested content.'}</span>
           {openAI && !readOnly && <button onClick={() => void askAI('the label')}>Edit text with AI</button>}

@@ -1,3 +1,9 @@
+import type { AstPatchResult, CustomThemeTokens, ElementOid } from '@open-design/tailwind-ast-engine';
+import {
+  buildReactTailwindEditSource,
+  detectProjectSourceKind,
+  parseOid,
+} from './react-tailwind-adapter';
 import { applyManualEditPatch, inspectVisualEditSource } from './source-patches';
 import type { ManualEditStyles, ManualEditTarget } from './types';
 
@@ -43,20 +49,70 @@ export function visualEditValueError(key: VisualEditKey, value: string): string 
     const fraction = value.endsWith('%') ? Number(value.slice(0, -1)) / 100 : Number(value);
     if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1) return 'Enter a value from 0 to 1.';
   }
-  if (/[;{}]|url\s*\(/i.test(value) || !CSS.supports(visualEditCssName(key), value)) {
+  const cssSupports = typeof CSS !== 'undefined' && typeof CSS.supports === 'function'
+    ? CSS.supports(visualEditCssName(key), value)
+    : true;
+  if (/[;{}]|url\s*\(/i.test(value) || !cssSupports) {
     return 'Enter a valid CSS value for this property.';
   }
   return null;
 }
 
-export function buildVisualEditSource(source: string, changes: readonly VisualEditChange[]) {
+export type BuildVisualEditSourceOptions = {
+  fileName?: string;
+  theme?: CustomThemeTokens;
+};
+
+export type BuildVisualEditSourceResult =
+  | {
+      ok: true;
+      source: string;
+      oidRemap?: Record<ElementOid, ElementOid>;
+      appliedClasses?: string[];
+    }
+  | {
+      ok: false;
+      error: string;
+      errorCode?: AstPatchResult['errorCode'];
+    };
+
+export function buildVisualEditSource(
+  source: string,
+  changes: readonly VisualEditChange[],
+  options?: BuildVisualEditSourceOptions,
+): BuildVisualEditSourceResult {
+  const isReactTailwind =
+    detectProjectSourceKind(options?.fileName, source) === 'react-tailwind' ||
+    (changes.length > 0 && Boolean(parseOid(changes[0]!.target.id)));
+
+  if (isReactTailwind) {
+    for (const change of changes) {
+      const error = visualEditValueError(change.key, change.value);
+      if (error) return { ok: false, error };
+    }
+    const result = buildReactTailwindEditSource(source, changes, options?.theme);
+    if (!result.ok) {
+      return {
+        ok: false,
+        error: result.error ?? 'Could not apply the React + Tailwind edit.',
+        ...(result.errorCode ? { errorCode: result.errorCode } : {}),
+      };
+    }
+    return {
+      ok: true,
+      source: result.source,
+      oidRemap: result.oidRemap,
+      ...(result.appliedClasses ? { appliedClasses: result.appliedClasses } : {}),
+    };
+  }
+
   let draft = source;
   for (const change of changes) {
     const { target, key, value, before } = change;
     const original = inspectVisualEditSource(source, target);
-    if (!original) return { ok: false as const, error: 'The selected element no longer maps to a unique source element.' };
+    if (!original) return { ok: false, error: 'The selected element no longer maps to a unique source element.' };
     const error = visualEditValueError(key, value);
-    if (error) return { ok: false as const, error };
+    if (error) return { ok: false, error };
     // Text content is patched separately from the link URL to preserve labels
     // with icons and to avoid one patch overwriting another field in the batch.
     const patch = key === 'text'
@@ -65,11 +121,11 @@ export function buildVisualEditSource(source: string, changes: readonly VisualEd
         ? { id: target.id, kind: 'set-attributes' as const, attributes: { [key]: value } }
         : { id: target.id, kind: 'set-style' as const, styles: { [key]: value } };
     if (key === 'text' && original.text !== before) {
-      return { ok: false as const, error: 'This text no longer matches the editable source.' };
+      return { ok: false, error: 'This text no longer matches the editable source.' };
     }
     const result = applyManualEditPatch(draft, patch);
-    if (!result.ok) return { ok: false as const, error: result.error ?? 'Could not apply the edit.' };
+    if (!result.ok) return { ok: false, error: result.error ?? 'Could not apply the edit.' };
     draft = result.source;
   }
-  return { ok: true as const, source: draft };
+  return { ok: true, source: draft };
 }
