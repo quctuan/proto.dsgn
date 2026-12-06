@@ -130,11 +130,17 @@ export function applyManualEditPatch(source: string, patch: ManualEditPatch): Ma
 
   if (patch.kind === 'set-text') {
     if (hasElementChildren(el)) {
-      const soleText = findSoleMeaningfulTextNode(el);
-      if (!soleText) {
-        return { ok: false, source, error: 'This element contains nested markup. Use the HTML tab instead.' };
+      if (isPlainTextWithBreaks(el)) {
+        writeTextWithBreaks(doc, el, patch.value);
+      } else {
+        const soleText = findSoleMeaningfulTextNode(el);
+        if (!soleText) {
+          return { ok: false, source, error: 'This element contains nested markup. Use the HTML tab instead.' };
+        }
+        soleText.nodeValue = patch.value;
       }
-      soleText.nodeValue = patch.value;
+    } else if (patch.value.includes('\n')) {
+      writeTextWithBreaks(doc, el, patch.value);
     } else {
       el.textContent = patch.value;
     }
@@ -218,6 +224,9 @@ export function readManualEditFields(source: string, id: string): ManualEditFiel
       src: el.getAttribute('src') ?? '',
       alt: el.getAttribute('alt') ?? '',
     };
+  }
+  if (isPlainTextWithBreaks(el)) {
+    return { text: readTextWithBreaks(el) };
   }
   return { text: el.textContent?.trim() ?? '' };
 }
@@ -315,6 +324,7 @@ export function inspectVisualEditSource(source: string, target: { id: string; ta
   if (element.closest('script, style, template, textarea, option') && !element.matches('textarea, option')) return null;
   const isTextContainer = element.matches('button, a, p, span, label, li, td, th, h1, h2, h3, h4, h5, h6, strong, em, small');
   const leafText = element.children.length === 0 && (isTextContainer || Boolean(element.textContent?.trim()));
+  const breakText = isPlainTextWithBreaks(element) && (isTextContainer || Boolean(element.textContent?.trim()));
   const node = leafText || isTextContainer ? findSoleMeaningfulTextNode(element) : null;
   const textPath: number[] = [];
   for (let child: Node | null = node; child && child !== element && child.parentNode; child = child.parentNode) {
@@ -322,7 +332,7 @@ export function inspectVisualEditSource(source: string, target: { id: string; ta
   }
   const style = (element as HTMLElement).style;
   return {
-    text: node?.nodeValue ?? (leafText && !element.textContent ? '' : null),
+    text: node?.nodeValue ?? (breakText ? readTextWithBreaks(element) : leafText && !element.textContent ? '' : null),
     textPath: node ? textPath : undefined,
     attributes: Object.fromEntries(['href', 'src', 'alt', 'placeholder'].map((name) => [name, element.getAttribute(name) ?? ''])),
     styles: style ? Object.fromEntries([...new Set([
@@ -652,6 +662,38 @@ function findElementByPath(doc: Document, id: string): Element | null {
 
 function hasElementChildren(el: Element): boolean {
   return Array.from(el.children).some((child) => child.nodeType === 1);
+}
+
+/** True when an element's only child elements are `<br>` line breaks (e.g. `<h1>Line 1<br>Line 2</h1>`). */
+export function isPlainTextWithBreaks(el: Element): boolean {
+  if (el.children.length === 0) return false;
+  return Array.from(el.children).every((child) => child.tagName.toLowerCase() === 'br');
+}
+
+/** Serializes plain text with `<br>` children into a clean newline-delimited string for editing. */
+export function readTextWithBreaks(el: Element): string {
+  let out = '';
+  for (const node of Array.from(el.childNodes)) {
+    if (node.nodeType === 1 && (node as Element).tagName.toLowerCase() === 'br') {
+      out += '\n';
+    } else if (node.nodeType === 3) {
+      out += node.nodeValue ?? '';
+    }
+  }
+  return out
+    .split('\n')
+    .map((line) => line.replace(/^\s+|\s+$/g, ''))
+    .join('\n');
+}
+
+/** Writes a newline-delimited string back into an element using `<br>` tags between lines. */
+export function writeTextWithBreaks(doc: Document, el: Element, value: string): void {
+  el.textContent = '';
+  const lines = value.split(/\r?\n/);
+  lines.forEach((line, index) => {
+    if (index > 0) el.appendChild(doc.createElement('br'));
+    if (line.length > 0) el.appendChild(doc.createTextNode(line));
+  });
 }
 
 /**

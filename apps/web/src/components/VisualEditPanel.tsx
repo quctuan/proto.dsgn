@@ -161,8 +161,30 @@ export function VisualEditPanel({
   const controlsRef = useRef<VisualEditControls | null>(null);
   const savingRef = useRef(false);
   const pickerButton = useRef<HTMLButtonElement>(null);
+  const fontPickerRef = useRef<HTMLDivElement>(null);
   const targetIdRef = useRef(target?.id);
   targetIdRef.current = target?.id;
+
+  useEffect(() => {
+    if (!fontPickerOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (fontPickerRef.current?.contains(event.target as Node)) return;
+      setFontPickerOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setFontPickerOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [fontPickerOpen]);
 
   const changes = useMemo(() => Object.values(edits), [edits]);
   const dirty = changes.length > 0 || Object.keys(invalid).length > 0;
@@ -794,6 +816,7 @@ export function VisualEditPanel({
               <button
                 type="button"
                 key={item.id}
+                onMouseDown={(e) => e.preventDefault()}
                 onMouseEnter={() => pick(item.id, true)}
                 onFocus={() => pick(item.id, true)}
                 onClick={() => { setPickerOpen(false); pick(item.id); pickerButton.current?.focus(); }}
@@ -1412,14 +1435,7 @@ export function VisualEditPanel({
                 )}
 
                 {/* Google Fonts Searchable Picker (Default: Inter) */}
-                <div
-                  className={styles.fontPickerWrap}
-                  onBlur={(e) => {
-                    if (fontPickerOpen && !e.currentTarget.contains(e.relatedTarget)) {
-                      setFontPickerOpen(false);
-                    }
-                  }}
-                >
+                <div ref={fontPickerRef} className={styles.fontPickerWrap}>
                   <button
                     type="button"
                     className={styles.fontTrigger}
@@ -1450,6 +1466,17 @@ export function VisualEditPanel({
                           placeholder="Search Google Fonts…"
                           value={fontSearch}
                           onChange={(e) => setFontSearch(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              const chosen = filteredFonts[0]?.family ?? fontSearch.trim();
+                              if (chosen) {
+                                if (typeof document !== 'undefined') ensureGoogleFontLoaded(document, chosen);
+                                update([{ key: 'fontFamily', label: 'Font family' }], formatFontFamilyCss(chosen));
+                                setFontPickerOpen(false);
+                              }
+                            }
+                          }}
                         />
                       </div>
                       <div className={styles.fontList} role="listbox" aria-label="Google Fonts">
@@ -1462,6 +1489,7 @@ export function VisualEditPanel({
                               role="option"
                               aria-selected={isCurrentFont}
                               className={styles.fontOption}
+                              onMouseDown={(e) => e.preventDefault()}
                               onMouseEnter={() => {
                                 if (typeof document !== 'undefined') ensureGoogleFontLoaded(document, font.family);
                               }}
@@ -1483,6 +1511,7 @@ export function VisualEditPanel({
                           <button
                             type="button"
                             className={styles.fontOption}
+                            onMouseDown={(e) => e.preventDefault()}
                             onClick={() => {
                               const custom = fontSearch.trim();
                               if (typeof document !== 'undefined') ensureGoogleFontLoaded(document, custom);

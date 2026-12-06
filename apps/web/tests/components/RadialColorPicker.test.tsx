@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   computePetalHex,
+  computeSelectedHex,
+  getFixedPetalHex,
   hexToHsl,
   hslToHex,
   parseCssColorToHex,
@@ -26,11 +28,13 @@ describe('RadialColorPicker & color math (Rune Icons style)', () => {
     expect(parseCssColorToHex('#f0a')).toBe('#ff00aa');
   });
 
-  it('computes 19 radial flower petals (12 outer + 6 inner + 1 center) and shifts tone along left arc', () => {
+  it('computes 19 radial flower petals (12 outer + 6 inner + 1 center) and maps arc tone cleanly', () => {
     expect(RADIAL_PICKER_PETALS).toHaveLength(19);
     const center = RADIAL_PICKER_PETALS.find((p) => p.ring === 'center')!;
     expect(computePetalHex(center, 1)).toBe('#ffffff');
     expect(computePetalHex(center, 0)).toBe('#0f0f0f');
+    expect(computeSelectedHex(358, 84, 1)).toBe('#ffffff');
+    expect(computeSelectedHex(358, 84, 0)).toBe('#000000');
 
     // Left arc angle math: top-left (dx < 0, dy < 0) -> bright (~1), bottom-left (dx < 0, dy > 0) -> dark (~0)
     expect(pointerToArcTone(-80, -60)).toBeGreaterThan(0.9);
@@ -38,7 +42,7 @@ describe('RadialColorPicker & color math (Rune Icons style)', () => {
     expect(pointerToArcTone(-100, 0)).toBeCloseTo(0.5, 2);
   });
 
-  it('renders 19 petal buttons + brightness arc slider and emits hex on petal click & Escape closes', () => {
+  it('updates outer ring, center circle, and thumb to selected color while keeping palette petals fixed during lightness changes', () => {
     const anchor = document.createElement('button');
     document.body.appendChild(anchor);
     const onChange = vi.fn();
@@ -56,11 +60,46 @@ describe('RadialColorPicker & color math (Rune Icons style)', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Background fill color picker' });
     expect(dialog).toBeInTheDocument();
-    expect(screen.getByRole('slider', { name: 'Color brightness' })).toBeInTheDocument();
 
-    const rosePetal = screen.getByRole('button', { name: /^Rose #/i });
-    fireEvent.click(rosePetal);
-    expect(onChange).toHaveBeenCalledWith(expect.stringMatching(/^#[0-9a-f]{6}$/i));
+    const outerRing = screen.getByTestId('radial-outer-ring');
+    const centerSwatch = screen.getByTestId('radial-center-swatch');
+    const arcThumb = screen.getByTestId('radial-arc-thumb');
+    const slider = screen.getByRole('slider', { name: 'Color brightness' });
+
+    // Record another petal's initial fixed color (Sky outer-8)
+    const skyPetal = screen.getByTestId('radial-petal-outer-8');
+    const initialSkyBg = skyPetal.style.backgroundColor;
+
+    // Pick Rose (outer-0)
+    const rosePetalDef = RADIAL_PICKER_PETALS.find((p) => p.id === 'outer-0')!;
+    const roseHex = getFixedPetalHex(rosePetalDef);
+    const roseBtn = screen.getByTestId('radial-petal-outer-0');
+    fireEvent.click(roseBtn);
+
+    expect(onChange).toHaveBeenLastCalledWith(roseHex);
+    expect(arcThumb).toHaveAttribute('fill', roseHex);
+    expect(outerRing.style.backgroundColor).toBe(centerSwatch.style.backgroundColor);
+
+    // Increase lightness via keyboard on the brightness arc slider
+    const beforeLightnessRing = outerRing.style.backgroundColor;
+    fireEvent.keyDown(slider, { key: 'ArrowUp' });
+    fireEvent.keyDown(slider, { key: 'ArrowUp' });
+
+    // Outer ring, center circle, and thumb update to the lighter shade of Rose
+    expect(outerRing.style.backgroundColor).not.toBe(beforeLightnessRing);
+    expect(outerRing.style.backgroundColor).toBe(centerSwatch.style.backgroundColor);
+    const lastEmitted = onChange.mock.calls[onChange.mock.calls.length - 1]![0] as string;
+    expect(arcThumb).toHaveAttribute('fill', lastEmitted);
+
+    // Palette petals remain completely fixed (unchanged!)
+    expect(skyPetal.style.backgroundColor).toBe(initialSkyBg);
+    expect(roseBtn.style.backgroundColor).toBe(
+      (() => {
+        const probe = document.createElement('div');
+        probe.style.backgroundColor = roseHex;
+        return probe.style.backgroundColor;
+      })(),
+    );
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);

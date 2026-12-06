@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ARC_END_DEG,
   ARC_START_DEG,
-  computePetalHex,
+  computeSelectedHex,
+  getFixedPetalHex,
   hexToHsl,
   hslToHex,
   parseCssColorToHex,
@@ -25,10 +26,13 @@ export interface RadialColorPickerProps {
   onClose: () => void;
 }
 
-// Stage center of the 184px flower disc inside the 236x204 dialStage
-const DISC_CX = 34 + 92; // 126
-const DISC_CY = 10 + 92; // 102
-const ARC_RADIUS = 106;
+// Stage geometry: 248x224 stage with 196px outer colored ring at (42, 12)
+const STAGE_W = 248;
+const STAGE_H = 224;
+const DISC_CX = 42 + 98; // 140
+const DISC_CY = 12 + 98; // 110
+const INNER_CENTER = 81; // 162px inner white disc / 2
+const ARC_RADIUS = 116;
 
 function describeArcPath(cx: number, cy: number, r: number, startDeg: number, endDeg: number): string {
   const start = toneToArcPoint(cx, cy, r, 0);
@@ -49,30 +53,36 @@ export function RadialColorPicker({
   const parsedHex = useMemo(() => parseCssColorToHex(value), [value]);
   const parsedHsl = useMemo(() => (parsedHex ? hexToHsl(parsedHex) : null), [parsedHex]);
 
-  // Tone in [0..1] along the curved left lightness arc (1 = top bright, 0 = bottom dark)
+  // Tone in [0..1] along the curved left lightness arc (1 = top bright white, 0 = bottom dark black)
   const [tone, setTone] = useState<number>(() => {
-    if (!parsedHsl) return 0.68;
-    return Math.min(1, Math.max(0, (parsedHsl.l - 6) / 94));
+    if (!parsedHsl) return 0.95;
+    return Math.min(1, Math.max(0, parsedHsl.l / 100));
   });
 
-  // Track active petal Hue/Sat so dragging the left arc smoothly darkens/lightens the selected color
+  // Active selected hue/saturation — dragging the lightness arc mutates ONLY this selected color
   const [activeHueSat, setActiveHueSat] = useState<{ h: number; s: number; petalId?: string }>(() => {
     if (!parsedHsl) return { h: 0, s: 0, petalId: 'center-neutral' };
-    if (parsedHsl.s < 8) return { h: 0, s: 0, petalId: 'center-neutral' };
+    if (parsedHsl.s < 6) return { h: 0, s: 0, petalId: 'center-neutral' };
     return { h: parsedHsl.h, s: parsedHsl.s };
   });
 
   const [hoveredHex, setHoveredHex] = useState<string | null>(null);
   const draggingArcRef = useRef(false);
 
-  // Position cleanly to the left of the swatch (or above if narrow viewport), clamped inside viewport
+  // Selected hex drives the thick outer ring, center circle, and arc thumb fill (Rune Icons exact behavior)
+  const selectedHex = useMemo(
+    () => computeSelectedHex(activeHueSat.h, activeHueSat.s, tone),
+    [activeHueSat.h, activeHueSat.s, tone],
+  );
+
+  // Position cleanly to the left of the swatch (or centered if narrow viewport), clamped inside viewport
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: 16, top: 16 });
   useEffect(() => {
     if (!anchorEl) return;
     const updatePosition = () => {
       const r = anchorEl.getBoundingClientRect();
-      const popW = 244;
-      const popH = 224;
+      const popW = STAGE_W + 8;
+      const popH = STAGE_H + 18;
       const preferredLeft = r.left - popW - 14;
       const left =
         preferredLeft >= 12
@@ -122,24 +132,23 @@ export function RadialColorPicker({
       const dy = clientY - (rect.top + DISC_CY);
       const nextTone = pointerToArcTone(dx, dy);
       setTone(nextTone);
-
-      const matchedPetal = activeHueSat.petalId
-        ? RADIAL_PICKER_PETALS.find((p) => p.id === activeHueSat.petalId)
-        : null;
-      if (matchedPetal) {
-        onChange(computePetalHex(matchedPetal, nextTone));
-      } else if (activeHueSat.s < 8) {
-        onChange(hslToHex(0, 0, Math.round(6 + nextTone * 94)));
-      } else {
-        onChange(hslToHex(activeHueSat.h, activeHueSat.s, Math.round(12 + nextTone * 82)));
-      }
+      onChange(computeSelectedHex(activeHueSat.h, activeHueSat.s, nextTone));
     },
-    [activeHueSat, onChange],
+    [activeHueSat.h, activeHueSat.s, onChange],
   );
 
   function selectPetal(petal: PetalSwatch) {
-    const hex = computePetalHex(petal, tone);
+    if (petal.ring === 'center') {
+      const neutralTone = 0.95;
+      const hex = computeSelectedHex(0, 0, neutralTone);
+      setActiveHueSat({ h: 0, s: 0, petalId: petal.id });
+      setTone(neutralTone);
+      onChange(hex);
+      return;
+    }
+    const hex = getFixedPetalHex(petal);
     setActiveHueSat({ h: petal.hue, s: petal.sat, petalId: petal.id });
+    setTone(petal.baseLightness / 100);
     onChange(hex);
   }
 
@@ -152,9 +161,9 @@ export function RadialColorPicker({
   const arcBottom = toneToArcPoint(DISC_CX, DISC_CY, ARC_RADIUS, 0);
 
   const arcMidColor =
-    activeHueSat.s >= 8 ? hslToHex(activeHueSat.h, activeHueSat.s, 54) : '#9ca3af';
+    activeHueSat.s >= 6 ? hslToHex(activeHueSat.h, activeHueSat.s, 52) : '#9ca3af';
 
-  const readoutHex = hoveredHex ?? parsedHex ?? computePetalHex(RADIAL_PICKER_PETALS[RADIAL_PICKER_PETALS.length - 1]!, tone);
+  const readoutHex = hoveredHex ?? selectedHex;
 
   if (typeof document === 'undefined') return null;
 
@@ -167,7 +176,7 @@ export function RadialColorPicker({
     >
       <div ref={stageRef} className={styles.dialStage}>
         {/* Curved left lightness slider arc (Rune Icons signature) */}
-        <svg className={styles.arcSvg} viewBox="0 0 236 204" aria-hidden="false">
+        <svg className={styles.arcSvg} viewBox={`0 0 ${STAGE_W} ${STAGE_H}`} aria-hidden="false">
           <defs>
             <linearGradient
               id={gradId}
@@ -178,8 +187,8 @@ export function RadialColorPicker({
               y2={arcBottom.y}
             >
               <stop offset="0%" stopColor="#ffffff" />
-              <stop offset="48%" stopColor={arcMidColor} />
-              <stop offset="100%" stopColor="#111113" stopOpacity="0.88" />
+              <stop offset="50%" stopColor={arcMidColor} />
+              <stop offset="100%" stopColor="#09090b" />
             </linearGradient>
           </defs>
 
@@ -188,7 +197,7 @@ export function RadialColorPicker({
             d={arcPath}
             fill="none"
             stroke={`url(#${gradId})`}
-            strokeWidth={12}
+            strokeWidth={14}
             strokeLinecap="round"
           />
 
@@ -197,7 +206,7 @@ export function RadialColorPicker({
             d={arcPath}
             fill="none"
             stroke="transparent"
-            strokeWidth={24}
+            strokeWidth={28}
             strokeLinecap="round"
             className={styles.arcTrackHit}
             role="slider"
@@ -229,25 +238,26 @@ export function RadialColorPicker({
                 e.preventDefault();
                 const next = Math.min(1, tone + 0.05);
                 setTone(next);
-                onChange(hslToHex(activeHueSat.h, activeHueSat.s, Math.round(12 + next * 82)));
+                onChange(computeSelectedHex(activeHueSat.h, activeHueSat.s, next));
               } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
                 e.preventDefault();
                 const next = Math.max(0, tone - 0.05);
                 setTone(next);
-                onChange(hslToHex(activeHueSat.h, activeHueSat.s, Math.round(12 + next * 82)));
+                onChange(computeSelectedHex(activeHueSat.h, activeHueSat.s, next));
               }
             }}
           />
 
-          {/* Crisp white thumb knob riding the curved arc */}
+          {/* Thumb filled with selected color + crisp white ring (Rune Icons exact) */}
           <circle
             cx={thumb.x}
             cy={thumb.y}
-            r={7.5}
-            fill="#ffffff"
-            stroke="rgba(15, 23, 42, 0.28)"
-            strokeWidth={1.5}
+            r={8.5}
+            fill={selectedHex}
+            stroke="#ffffff"
+            strokeWidth={3}
             className={styles.arcThumb}
+            data-testid="radial-arc-thumb"
             onPointerDown={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -269,43 +279,61 @@ export function RadialColorPicker({
           />
         </svg>
 
-        {/* White circular radial flower disc */}
-        <div className={styles.flowerDisc}>
-          {RADIAL_PICKER_PETALS.map((petal) => {
-            const rad = (petal.angleDeg * Math.PI) / 180;
-            const left = 92 + Math.cos(rad) * petal.radius;
-            const top = 92 + Math.sin(rad) * petal.radius;
-            const hex = computePetalHex(petal, tone);
-            const isSelected =
-              activeHueSat.petalId === petal.id ||
-              (parsedHex !== null && parsedHex.toLowerCase() === hex.toLowerCase());
-            const ringClass =
-              petal.ring === 'outer'
-                ? styles.petalOuter
-                : petal.ring === 'inner'
-                  ? styles.petalInner
-                  : styles.petalCenter;
+        {/* Thick outer colored ring reflecting the currently selected color */}
+        <div
+          className={styles.flowerRing}
+          style={{ backgroundColor: selectedHex }}
+          data-testid="radial-outer-ring"
+        >
+          {/* Crisp inner white disc holding fixed palette petals + live selected center circle */}
+          <div className={styles.flowerDisc}>
+            {RADIAL_PICKER_PETALS.map((petal, idx) => {
+              const rad = (petal.angleDeg * Math.PI) / 180;
+              const left = INNER_CENTER + Math.cos(rad) * petal.radius;
+              const top = INNER_CENTER + Math.sin(rad) * petal.radius;
+              const isCenter = petal.ring === 'center';
+              // Fixed palette color for outer/inner petals; live selected color for center circle
+              const displayHex = isCenter ? selectedHex : getFixedPetalHex(petal);
+              const isSelected = !isCenter && activeHueSat.petalId === petal.id;
 
-            return (
-              <button
-                key={petal.id}
-                type="button"
-                className={`${styles.petal} ${ringClass}`}
-                aria-label={`${petal.label} ${hex}`}
-                aria-pressed={isSelected}
-                style={{
-                  left,
-                  top,
-                  width: petal.size,
-                  height: petal.size,
-                  background: hex,
-                }}
-                onMouseEnter={() => setHoveredHex(hex)}
-                onMouseLeave={() => setHoveredHex(null)}
-                onClick={() => selectPetal(petal)}
-              />
-            );
-          })}
+              const hoverPush = petal.ring === 'outer' ? 4.5 : petal.ring === 'inner' ? 2.5 : 0;
+              const hoverX = (Math.cos(rad) * hoverPush).toFixed(2);
+              const hoverY = (Math.sin(rad) * hoverPush).toFixed(2);
+
+              const ringClass =
+                petal.ring === 'outer'
+                  ? styles.petalOuter
+                  : petal.ring === 'inner'
+                    ? styles.petalInner
+                    : styles.petalCenter;
+
+              const petalStyle = {
+                left,
+                top,
+                width: petal.size,
+                height: petal.size,
+                backgroundColor: displayHex,
+                '--hover-x': `${hoverX}px`,
+                '--hover-y': `${hoverY}px`,
+                '--bloom-delay': `${Math.min(idx, 12) * 12}ms`,
+              } as CSSProperties;
+
+              return (
+                <button
+                  key={petal.id}
+                  type="button"
+                  className={`${styles.petal} ${ringClass}`}
+                  aria-label={isCenter ? `Selected color ${displayHex}` : `${petal.label} ${displayHex}`}
+                  aria-pressed={isSelected}
+                  data-testid={isCenter ? 'radial-center-swatch' : `radial-petal-${petal.id}`}
+                  style={petalStyle}
+                  onMouseEnter={() => setHoveredHex(displayHex)}
+                  onMouseLeave={() => setHoveredHex(null)}
+                  onClick={() => selectPetal(petal)}
+                />
+              );
+            })}
+          </div>
         </div>
 
         {/* Crisp live hex pill below the flower */}

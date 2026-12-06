@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { JSDOM } from 'jsdom';
 import {
   applyManualEditPatch,
+  inspectVisualEditSource,
   isManualEditFullHtmlDocument,
   readManualEditAttributes,
   readManualEditFields,
@@ -335,6 +336,30 @@ describe('manual edit source patches', () => {
     expect(result.ok).toBe(true);
     expect(result.source).toContain('[data-od-id="brand-system-section"]');
     expect(result.source).toContain('display: none !important');
+  });
+
+  it('inspects and patches plain text elements containing <br> tags cleanly', () => {
+    const multilineSource = `<!doctype html><html><body><main><h1 data-od-id="break-heading">The granite<br> traverse.</h1></main></body></html>`;
+
+    const inspected = inspectVisualEditSource(multilineSource, { id: 'break-heading', tagName: 'h1' });
+    expect(inspected).not.toBeNull();
+    expect(inspected?.text).toBe('The granite\ntraverse.');
+
+    const updated = applyManualEditPatch(multilineSource, {
+      kind: 'set-text',
+      id: 'break-heading',
+      value: 'The granite\nsummit.',
+    });
+    expect(updated.ok).toBe(true);
+    expect(updated.source).toContain('<h1 data-od-id="break-heading">The granite<br>summit.</h1>');
+
+    const singleLine = applyManualEditPatch(updated.source, {
+      kind: 'set-text',
+      id: 'break-heading',
+      value: 'Granite Peak',
+    });
+    expect(singleLine.ok).toBe(true);
+    expect(singleLine.source).toContain('<h1 data-od-id="break-heading">Granite Peak</h1>');
   });
 });
 

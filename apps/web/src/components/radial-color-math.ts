@@ -55,7 +55,7 @@ export const RADIAL_PICKER_PETALS: readonly PetalSwatch[] = [
     baseLightness: p.l,
     ring: 'outer' as const,
     angleDeg: -90 + idx * 30,
-    radius: 52,
+    radius: 46,
     size: 34,
   })),
   ...INNER_PASTELS.map((p, idx) => ({
@@ -66,19 +66,19 @@ export const RADIAL_PICKER_PETALS: readonly PetalSwatch[] = [
     baseLightness: p.l,
     ring: 'inner' as const,
     angleDeg: -90 + idx * 60,
-    radius: 26,
-    size: 32,
+    radius: 24,
+    size: 33,
   })),
   {
     id: 'center-neutral',
     label: 'Neutral',
     hue: 0,
     sat: 0,
-    baseLightness: 94,
+    baseLightness: 95,
     ring: 'center' as const,
     angleDeg: 0,
     radius: 0,
-    size: 34,
+    size: 38,
   },
 ];
 
@@ -175,6 +175,24 @@ export function parseCssColorToHex(raw: string): string | null {
 }
 
 /**
+ * Returns a petal's fixed palette hex color. Palette petals in Rune Icons stay
+ * constant while the left lightness arc adjusts only the currently selected color.
+ */
+export function getFixedPetalHex(petal: PetalSwatch): string {
+  return hslToHex(petal.hue, petal.sat, petal.baseLightness);
+}
+
+/**
+ * Computes the currently selected color for a given hue/saturation and arc tone `t` in [0..1]
+ * (0 = bottom dark `#000000`, 0.5 = mid vibrant hue, 1 = top pure `#ffffff`).
+ */
+export function computeSelectedHex(hue: number, sat: number, tone: number): string {
+  const lightness = Math.round(clamp(tone, 0, 1) * 100);
+  if (sat < 4) return hslToHex(0, 0, lightness);
+  return hslToHex(hue, sat, lightness);
+}
+
+/**
  * Maps a lightness tone value `t` in [0..1] (0 = dark bottom of arc, 1 = bright top of arc)
  * onto a petal's effective lightness while keeping vibrant hues punchy at mid-arc (`t = 0.65`).
  */
@@ -193,11 +211,11 @@ export function computePetalHex(petal: PetalSwatch, tone: number): string {
 }
 
 /**
- * Converts a pointer angle (in degrees, where left = 180, top-left = 218, bottom-left = 142)
+ * Converts a pointer angle (in degrees, where left = 180, top-left = 216, bottom-left = 144)
  * into a normalized tone value `t` in [0..1] along the curved left arc.
  */
-export const ARC_START_DEG = 142; // bottom-left (dark, t = 0)
-export const ARC_END_DEG = 218;   // top-left (bright, t = 1)
+export const ARC_START_DEG = 144; // bottom-left (dark, t = 0)
+export const ARC_END_DEG = 216;   // top-left (bright, t = 1)
 
 export function pointerToArcTone(dx: number, dy: number): number {
   let deg = (Math.atan2(dy, dx) * 180) / Math.PI;

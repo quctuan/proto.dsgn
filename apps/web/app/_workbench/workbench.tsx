@@ -8,6 +8,9 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { mountCanvasHandles } from '../../src/edit-mode/canvas-handles';
 import { VisualEditPanel, type VisualEditControls } from '../../src/components/VisualEditPanel';
+import { WorkspaceLayerTree, type VisualLayerNode } from '../../src/components/WorkspaceLayerTree';
+import { applyManualEditPatch, isPlainTextWithBreaks, readTextWithBreaks } from '../../src/edit-mode/source-patches';
+import { computeSpacingGuides, type SpacingGuide } from '../../src/canvas-v2/geometry';
 import type { ManualEditTarget } from '../../src/edit-mode/types';
 import type { VisualEditChange } from '../../src/edit-mode/visual-edit';
 import type { ProjectFile } from '../../src/types';
@@ -23,7 +26,7 @@ import { ScreensBoard, type PinAnchor } from './screens-board';
 import { UserFlow } from './user-flow';
 import { PreviewComments } from './preview-comments';
 import { CommentsPanel, type CommentThread, type CommentActions } from './comment-thread';
-import { highlightWorkbenchTarget, previewWorkbenchDraft, targetInDocument, workbenchTarget } from './visual-selection';
+import { buildWorkbenchLayerTree, highlightWorkbenchTarget, previewWorkbenchDraft, targetInDocument, workbenchTarget } from './visual-selection';
 
 import { UserFlowWorkspace } from '../../src/user-flow/UserFlowWorkspace';
 import type { FlowScreen } from '../../src/user-flow/model';
@@ -125,6 +128,10 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   const nextCommentId = useRef(0);
   const [scrollTop, setScrollTop] = useState(0);
   const [activeRect, setActiveRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+  const [previewLayers, setPreviewLayers] = useState<VisualLayerNode[]>([]);
+  const [previewLayersOpen, setPreviewLayersOpen] = useState(true);
+  const [spacingGuides, setSpacingGuides] = useState<SpacingGuide[]>([]);
+  const [inlineEditingId, setInlineEditingId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const attached = useRef<(() => void) | undefined>();
@@ -287,11 +294,14 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   }, [turns, runState, localLoaded, reportStorageError]);
 
   useEffect(() => {
-    if (tab === 'Preview') attachPreview();
+    if (tab === 'Preview') {
+      if (iframeRef.current) visualFrame.current = iframeRef.current;
+      attachPreview();
+    }
     return () => attached.current?.();
     // The bridge reads the active tool from the iframe and only rebinds on navigation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, tab, frameEpoch, localLoaded]);
+  }, [doc, tab, frameEpoch, localLoaded, panel]);
   useEffect(() => {
     if (turns.length && conversationRef.current) {
       conversationRef.current.scrollTop = conversationRef.current.scrollHeight;
@@ -336,6 +346,8 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     }
     setSelection(null);
     setActiveRect(null);
+    setSpacingGuides([]);
+    setInlineEditingId(null);
   }
 
   function updateTab(next: Tab) {
@@ -442,6 +454,8 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     const body = frame?.contentDocument?.body;
     const browser = frame?.contentWindow;
     if (!body || !browser || frame?.contentDocument?.URL !== 'about:srcdoc') return;
+    if (tab === 'Preview') visualFrame.current = frame;
+    setPreviewLayers(buildWorkbenchLayerTree(frame.contentDocument));
     repaintMentions.current(frame, screen);
     function followDocument(href: string) {
       if (href.startsWith('#')) return;
@@ -554,12 +568,59 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     });
   }
 
-  function pickAt(frame: HTMLIFrameElement, key: Screen, x: number, y: number, parent: boolean) {
+  function startPreviewInlineText(frame: HTMLIFrameElement, el: HTMLElement, id: string) {
+    const canEdit = el.children.length === 0 || isPlainTextWithBreaks(el);
+    if (!canEdit) return;
+    const originalHtml = el.innerHTML;
+    const originalText = isPlainTextWithBreaks(el) ? readTextWithBreaks(el) : (el.textContent ?? '').trim();
+    setInlineEditingId(id);
+    el.setAttribute('contenteditable', 'true');
+    el.style.outline = '2px solid #0d99ff';
+    el.focus();
+    const doc = frame.contentDocument;
+    const sel = doc?.getSelection();
+    if (doc && sel) {
+      const range = doc.createRange();
+      range.selectNodeContents(el);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+    const finish = (commitText: boolean) => {
+      el.removeEventListener('blur', onBlur);
+      el.removeEventListener('keydown', onKey);
+      el.removeAttribute('contenteditable');
+      el.style.removeProperty('outline');
+      setInlineEditingId(null);
+      const nextText = (isPlainTextWithBreaks(el) ? readTextWithBreaks(el) : (el.innerText ?? el.textContent ?? '')).replace(/\r\n/g, '\n').trim();
+      if (!commitText) {
+        el.innerHTML = originalHtml;
+      } else if (nextText !== originalText) {
+        visualControls.current?.inlineText?.(id, nextText);
+      }
+    };
+    const onBlur = () => finish(true);
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+      else if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); finish(true); }
+    };
+    el.addEventListener('blur', onBlur);
+    el.addEventListener('keydown', onKey);
+  }
+
+  function pickAt(frame: HTMLIFrameElement, key: Screen, x: number, y: number, parent: boolean, opts?: { deep?: boolean; detail?: number }) {
     const child = frame.contentDocument;
     if (!child) return;
     const elements = child.elementsFromPoint(x, y).filter(element => child.body.contains(element) && element !== child.body);
     const first = elements[0];
-    const element = parent && first?.parentElement !== child.body ? first?.parentElement : first;
+    let element: Element | undefined = first;
+    if (opts?.deep && first) {
+      element = first;
+    } else if (parent && first?.parentElement && first.parentElement !== child.body) {
+      element = first.parentElement;
+    } else if (opts?.detail && opts.detail >= 2 && selection && elements.length > 1) {
+      const selIdx = elements.findIndex(node => workbenchTarget(node).id === selection.id);
+      if (selIdx > 0) element = elements[selIdx - 1];
+    }
     if (!element) { clearSelection(); return; }
     if (pickingForChat) {
       addMention(key, workbenchTarget(element), true);
@@ -568,8 +629,26 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     const pick = () => {
       if (key !== screen) setCurrentScreen(key);
       selectElement(frame, element, elements.slice(0, 12), key);
+      if (opts?.detail && opts.detail >= 2 && !parent && !opts.deep && element instanceof (child.defaultView?.HTMLElement ?? HTMLElement)) {
+        const tag = element.tagName.toLowerCase();
+        if ((element.children.length === 0 || isPlainTextWithBreaks(element)) && !['img', 'svg', 'input', 'textarea', 'select', 'hr', 'br'].includes(tag)) {
+          startPreviewInlineText(frame, element, workbenchTarget(element).id);
+        }
+      }
     };
     if (key === screen) pick(); else afterVisualEdit(pick);
+  }
+
+  async function applyPreviewLayerPatch(patch: Parameters<typeof applyManualEditPatch>[1]) {
+    if (readOnly || runState !== 'idle') return;
+    const file = screenFile(screen);
+    const currentSource = files[file] ?? '';
+    const patched = applyManualEditPatch(currentSource, patch);
+    if (!patched.ok) {
+      setVisualError(patched.error ?? 'Could not update layer.');
+      return;
+    }
+    await saveVisual(currentSource, patched.source);
   }
 
   useEffect(() => {
@@ -590,9 +669,10 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   function previewVisual(changes: VisualEditChange[]) {
     restoreVisual.current?.();
     restoreVisual.current = null;
-    const frame = visualFrame.current;
+    const frame = tab === 'Preview' ? (iframeRef.current ?? visualFrame.current) : visualFrame.current;
     if (!frame) return;
-    restoreVisual.current = previewWorkbenchDraft(frame, (files[screenFile(screen)] ?? ''), changes);
+    visualFrame.current = frame;
+    restoreVisual.current = previewWorkbenchDraft(frame, (files[screenFile(screen)] ?? ''), changes, screenFile(screen));
     if (selection && frame.contentDocument) {
       const selected = targetInDocument(frame.contentDocument, selection.id);
       if (selected) {
@@ -875,6 +955,9 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                 <span className={styles.rule} />
               </>}
               <IconButton label="Visual Edit" active={!collapsed && panel === 'Visual Edit'} onClick={() => openPanel(panel === 'Visual Edit' && !collapsed ? 'Agent' : 'Visual Edit')}><Pencil /></IconButton>
+              {tab === 'Preview' && !collapsed && panel === 'Visual Edit' && (
+                <IconButton label={previewLayersOpen ? 'Hide layers' : 'Show layers'} active={previewLayersOpen} onClick={() => setPreviewLayersOpen(v => !v)}><Layers /></IconButton>
+              )}
               <IconButton label="Comments" active={!collapsed && panel === 'Comments'} onClick={() => {
                 const opening = panel !== 'Comments' || collapsed;
                 openPanel(opening ? 'Comments' : 'Agent');
@@ -884,9 +967,112 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
           </div>
 
           <div id="workbench-content" role="tabpanel" aria-labelledby={`workbench-tab-${tab}`} className={styles.content}>
-            {tab === 'Preview' && <div className={styles.previewArea} data-device={device}>
+            {tab === 'Preview' && <div className={styles.previewShell}>
+              {!collapsed && panel === 'Visual Edit' && previewLayersOpen && (
+                <aside className={styles.previewLayers} aria-label="Preview layers">
+                  <div className={styles.previewLayersHead}>
+                    <span>Layers</span>
+                    <IconButton label="Hide layers" onClick={() => setPreviewLayersOpen(false)}><X size={13} /></IconButton>
+                  </div>
+                  <WorkspaceLayerTree
+                    tree={previewLayers}
+                    selectedId={selection?.id ?? null}
+                    readOnly={readOnly || runState !== 'idle'}
+                    onSelect={(id) => {
+                      const frame = iframeRef.current;
+                      const d = frame?.contentDocument;
+                      if (!frame || !d) return;
+                      const el = targetInDocument(d, id);
+                      if (el) selectElement(frame, el, []);
+                    }}
+                    onHover={(id) => {
+                      const frame = iframeRef.current;
+                      const d = frame?.contentDocument;
+                      if (!frame || !d) return;
+                      highlightWorkbenchTarget(frame, id ? targetInDocument(d, id) : null, 'hover');
+                    }}
+                    onReorder={(id, direction) => void applyPreviewLayerPatch({ id, kind: 'reorder-element', direction })}
+                    onToggleVisibility={(id, nextHidden) => void applyPreviewLayerPatch({ id, kind: 'set-style', styles: { display: nextHidden ? 'none' : '' } })}
+                    onDelete={(id) => {
+                      if (selection?.id === id) clearSelection();
+                      void applyPreviewLayerPatch({ id, kind: 'remove-element' });
+                    }}
+                  />
+                </aside>
+              )}
+              <div className={styles.previewArea} data-device={device}>
               <div className={styles.previewFrame} style={{ width: nextDevice.width ?? '100%' }}>
                 <iframe key={frameEpoch} ref={iframeRef} title={`Preview · ${screenName(screen)}`} sandbox="allow-same-origin allow-forms" srcDoc={doc} onLoad={attachPreview} data-panel={collapsed ? 'Agent' : pickingForChat ? 'Pick for chat' : panel} />
+                {!collapsed && panel === 'Visual Edit' && !inlineEditingId && (
+                  <div
+                    className={styles.previewVisualOverlay}
+                    role="region"
+                    aria-label="Visual Edit canvas overlay"
+                    onWheel={(event) => {
+                      iframeRef.current?.contentWindow?.scrollBy(event.deltaX, event.deltaY);
+                    }}
+                    onPointerMove={(event) => {
+                      const frame = iframeRef.current;
+                      const d = frame?.contentDocument;
+                      if (!frame || !d) return;
+                      const rect = frame.getBoundingClientRect();
+                      const x = event.clientX - rect.left;
+                      const y = event.clientY - rect.top;
+                      const el = d.elementFromPoint(x, y);
+                      const valid = el && el !== d.body && d.body.contains(el) ? el : null;
+                      highlightWorkbenchTarget(frame, valid, 'hover');
+                      if (event.altKey && valid && selection) {
+                        const selEl = targetInDocument(d, selection.id);
+                        if (selEl && selEl !== valid) {
+                          const sr = selEl.getBoundingClientRect();
+                          const hr = valid.getBoundingClientRect();
+                          setSpacingGuides(computeSpacingGuides(
+                            { x: sr.left, y: sr.top, width: sr.width, height: sr.height },
+                            { x: hr.left, y: hr.top, width: hr.width, height: hr.height },
+                          ));
+                          return;
+                        }
+                      }
+                      if (spacingGuides.length) setSpacingGuides([]);
+                    }}
+                    onPointerLeave={() => {
+                      if (iframeRef.current) highlightWorkbenchTarget(iframeRef.current, null, 'hover');
+                      if (spacingGuides.length) setSpacingGuides([]);
+                    }}
+                    onClick={(event) => {
+                      const frame = iframeRef.current;
+                      if (!frame) return;
+                      const rect = frame.getBoundingClientRect();
+                      pickAt(
+                        frame,
+                        screen,
+                        event.clientX - rect.left,
+                        event.clientY - rect.top,
+                        event.shiftKey,
+                        { deep: event.metaKey || event.ctrlKey, detail: event.detail },
+                      );
+                    }}
+                  />
+                )}
+                {!collapsed && panel === 'Visual Edit' && spacingGuides.map((g) => {
+                  const isH = g.orientation === 'horizontal';
+                  return (
+                    <span key={g.id}>
+                      <span
+                        className={styles.previewGuideLine}
+                        style={isH
+                          ? { left: g.x, top: g.y, width: g.length, height: 1 }
+                          : { left: g.x, top: g.y, width: 1, height: g.length }}
+                      />
+                      <span
+                        className={styles.previewGuideLabel}
+                        style={{ left: isH ? g.x + g.length / 2 : g.x, top: isH ? g.y : g.y + g.length / 2 }}
+                      >
+                        {g.distancePx}px
+                      </span>
+                    </span>
+                  );
+                })}
                 {!collapsed && pickingForChat && <button type="button" className={styles.previewPicker} aria-label="Pick an element in preview"
                   onClick={event => {
                     const frame = iframeRef.current;
@@ -912,6 +1098,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                   onPost={(point, viewport, text) => { addThread(screen, point, text, viewport); setPreviewCommentTool(false); }}
                   onMove={(id, viewport) => setPreviewPinMove({ id, anchor: { screen, viewport } })}
                   actions={commentActions} />}
+              </div>
               </div>
             </div>}
 
@@ -970,9 +1157,14 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
             target={selection} ancestry={ancestry} candidates={candidates} busy={false} readOnly={readOnly || runState !== 'idle'}
             error={visualError} previewError="" preview={previewVisual} persist={saveVisual}
             register={registerVisual} onClose={() => openPanel('Agent')} onClearSelection={clearSelection}
+            openAI={(nextPrompt) => {
+              setPrompt(nextPrompt);
+              openPanel('Agent');
+              requestAnimationFrame(() => promptRef.current?.focus());
+            }}
             history={{ undo: false, redo: false, run: () => {} }}
             pick={(id, hover) => {
-              const frame = visualFrame.current;
+              const frame = tab === 'Preview' ? (iframeRef.current ?? visualFrame.current) : visualFrame.current;
               const doc = frame?.contentDocument;
               if (!frame || !doc) return;
               const el = targetInDocument(doc, id);

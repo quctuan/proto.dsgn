@@ -14,6 +14,8 @@ export function CanvasName({ name, kind, selected, editable, onSelect, onRename 
   const [draft, setDraft] = useState<string | null>(null);
   const ending = useRef(false);
   const restoreFocus = useRef(false);
+  const downPoint = useRef<{ x: number; y: number } | null>(null);
+  const dragged = useRef(false);
 
   function finish(save: boolean, focus: boolean) {
     if (ending.current) return;
@@ -44,12 +46,38 @@ export function CanvasName({ name, kind, selected, editable, onSelect, onRename 
       className={styles.frameTitle}
       aria-label={`${kind === 'frame' ? 'Frame' : 'Section'} name: ${name}`}
       aria-pressed={selected}
-      title={name}
-      onClick={onSelect}
-      onDoubleClick={start}
+      title={editable ? `${name} — click when selected or double-click to rename` : name}
+      onPointerDown={event => {
+        downPoint.current = { x: event.clientX, y: event.clientY };
+        dragged.current = false;
+      }}
+      onPointerMove={event => {
+        if (!downPoint.current) return;
+        if (Math.hypot(event.clientX - downPoint.current.x, event.clientY - downPoint.current.y) >= 4) {
+          dragged.current = true;
+        }
+      }}
+      onPointerUp={() => { downPoint.current = null; }}
+      onClick={event => {
+        event.stopPropagation();
+        if (dragged.current) {
+          dragged.current = false;
+          return;
+        }
+        if (kind === 'section' && selected && editable && event.detail === 1) {
+          start();
+          return;
+        }
+        onSelect();
+      }}
+      onDoubleClick={event => {
+        event.stopPropagation();
+        start();
+      }}
       onKeyDown={event => {
-        if (event.key === 'F2') {
+        if (event.key === 'F2' || (event.key === 'Enter' && selected)) {
           event.preventDefault();
+          event.stopPropagation();
           start();
         }
       }}
@@ -57,10 +85,13 @@ export function CanvasName({ name, kind, selected, editable, onSelect, onRename 
   ) : (
     <input
       aria-label={`Rename ${kind}`}
-      className={styles.nameInput}
+      className={kind === 'section' ? styles.sectionNameInput : styles.nameInput}
       value={draft}
+      size={Math.max(4, Math.min(draft.length + 1, 32))}
       maxLength={120}
       autoFocus
+      onPointerDown={event => event.stopPropagation()}
+      onClick={event => event.stopPropagation()}
       onFocus={event => event.currentTarget.select()}
       onChange={event => setDraft(event.target.value)}
       onBlur={() => finish(true, false)}

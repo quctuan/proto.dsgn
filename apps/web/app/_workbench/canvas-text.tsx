@@ -24,9 +24,10 @@ type NoteProps = {
   onEdit: () => void;
   onEditEnd: () => void;
   onChange: (patch: Partial<CanvasNote>) => void;
+  onDelete?: () => void;
 };
 
-export function CanvasText({ note, elementRef, zoom, selected, enabled, editing, onSelect, onEdit, onEditEnd, onChange }: NoteProps) {
+export function CanvasText({ note, elementRef, zoom, selected, enabled, editing, onSelect, onEdit, onEditEnd, onChange, onDelete }: NoteProps) {
   const origin = useRef<{ x: number; y: number } | null>(null);
   const editEnded = useRef(false);
   const restoreFocus = useRef(false);
@@ -54,7 +55,12 @@ export function CanvasText({ note, elementRef, zoom, selected, enabled, editing,
     if (editEnded.current) return;
     editEnded.current = true;
     const text = value.trim();
-    if (text && text !== note.text) onChange({ text });
+    if (!text) {
+      onEditEnd();
+      onDelete?.();
+      return;
+    }
+    if (text !== note.text) onChange({ text });
     restoreFocus.current = refocus;
     onEditEnd();
   }
@@ -64,7 +70,12 @@ export function CanvasText({ note, elementRef, zoom, selected, enabled, editing,
       {editing ? (
         <textarea
           autoFocus
-          onFocus={event => { editEnded.current = false; event.currentTarget.select(); }}
+          onPointerDown={event => event.stopPropagation()}
+          onClick={event => event.stopPropagation()}
+          onFocus={event => {
+            editEnded.current = false;
+            event.currentTarget.select();
+          }}
           aria-label="Edit canvas text"
           defaultValue={note.text}
           maxLength={240}
@@ -107,11 +118,20 @@ export function CanvasText({ note, elementRef, zoom, selected, enabled, editing,
           onPointerUp={endDrag}
           onLostPointerCapture={() => { origin.current = null; setOffset({ x: 0, y: 0 }); }}
           onClick={event => {
+            event.stopPropagation();
             onSelect();
             if (event.detail === 0) onEdit();
           }}
-          onDoubleClick={onEdit}
+          onDoubleClick={event => {
+            event.stopPropagation();
+            onEdit();
+          }}
           onKeyDown={event => {
+            if (event.key === 'Enter' || event.key === 'F2') {
+              event.preventDefault();
+              onEdit();
+              return;
+            }
             const directions: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
             const delta = directions[event.key];
             if (!delta) return;

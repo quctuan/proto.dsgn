@@ -494,12 +494,42 @@ export function ScreensBoard({ files, screens, active: boardVisible, projectKey,
   const selectionSize = selected ? size(board, selected) : null;
   const sectionSketch = sketch ?? (draft?.kind === 'section' ? draft.box : null);
   const labels = { text: 'Note text', section: 'Section name', comment: 'Comment' };
+
+  function createTextAt(point: Point) {
+    const note: CanvasNote = { ...point, id: nextNoteId.current++, text: 'Text', size: 28, bold: false, italic: false, align: 'left' };
+    update(current => ({ ...current, notes: [...current.notes, note] }));
+    setTool('select');
+    setSelected(null);
+    setSelectedSection(null);
+    setDeviceMenu(false);
+    setDraft(null);
+    setSketch(null);
+    onClosePin();
+    setActiveNote(note.id);
+    setEditingNote(note.id);
+  }
+
+  function createSectionBox(box: Box) {
+    const section: Section = { ...box, name: 'Section', id: nextSectionId.current++ };
+    update(current => ({ ...current, sections: [...current.sections, section] }));
+    setTool('select');
+    setSelected(null);
+    setActiveNote(null);
+    setEditingNote(null);
+    setDeviceMenu(false);
+    setDraft(null);
+    setSketch(null);
+    onClosePin();
+    setSelectedSection(section.id);
+    focusCanvas();
+  }
+
   function handleCanvasClick(event: React.MouseEvent<HTMLDivElement>) {
-    if (suppressClick.current || effectiveTool === 'pan' || event.target instanceof Element && event.target.closest('button, form, textarea')) return;
+    if (suppressClick.current || effectiveTool === 'pan' || event.target instanceof Element && event.target.closest('button, form, textarea, input')) return;
     focusCanvas();
     onClosePin();
     if (effectiveTool === 'text') {
-      beginDraft({ kind: 'text', point: worldPoint(event) }, event.clientX, event.clientY);
+      createTextAt(worldPoint(event));
     } else if (effectiveTool === 'comment') {
       beginDraft({ kind: 'comment', screen, point: worldPoint(event) }, event.clientX, event.clientY);
     } else if (effectiveTool === 'select') {
@@ -775,15 +805,22 @@ export function ScreensBoard({ files, screens, active: boardVisible, projectKey,
     if (commitMove(event)) return;
     const gesture = drag.current;
     if (!gesture) return;
-    if ('section' in gesture) {
-      const box = sectionBox(gesture.start, worldPoint(event));
-      if (box.width * zoom >= 12 && box.height * zoom >= 12) {
-        beginDraft({ kind: 'section', box }, event.clientX, event.clientY);
-      }
-    }
     drag.current = null;
     setSketch(null);
     setDraggingPan(false);
+    if ('section' in gesture) {
+      const box = sectionBox(gesture.start, worldPoint(event));
+      if (box.width * zoom >= 12 && box.height * zoom >= 12) {
+        createSectionBox(box);
+      } else {
+        createSectionBox({
+          x: gesture.start.x,
+          y: gesture.start.y,
+          width: 360 / zoom,
+          height: 220 / zoom,
+        });
+      }
+    }
   }
 
   function closeThread() {
@@ -835,9 +872,9 @@ export function ScreensBoard({ files, screens, active: boardVisible, projectKey,
         const clientX = rect.left + rect.width / 2;
         const clientY = rect.top + rect.height / 2;
         const point = worldPoint({ clientX, clientY });
-        if (tool === 'text') beginDraft({ kind: 'text', point }, clientX, clientY);
+        if (tool === 'text') createTextAt(point);
         if (tool === 'comment') beginDraft({ kind: 'comment', screen, point }, clientX, clientY);
-        if (tool === 'section') beginDraft({ kind: 'section', box: { ...point, width: 320 / zoom, height: 160 / zoom } }, clientX, clientY);
+        if (tool === 'section') createSectionBox({ ...point, width: 360 / zoom, height: 220 / zoom });
       }}
       onClick={handleCanvasClick}
       onPointerDown={event => {
@@ -918,7 +955,11 @@ export function ScreensBoard({ files, screens, active: boardVisible, projectKey,
           {resizeOverlay && selectedSection !== null && <div className={styles.resizeOverlay} style={{
             left: resizeOverlay.x, top: resizeOverlay.y, width: resizeOverlay.width, height: resizeOverlay.height,
           }}>{resizeHandles(selectedSection)}</div>}
-          {sectionSketch && <div className={styles.sectionBox} data-sketch style={{ left: sectionSketch.x * zoom, top: sectionSketch.y * zoom, width: sectionSketch.width * zoom, height: sectionSketch.height * zoom }} />}
+          {sectionSketch && (
+            <div className={styles.sectionBox} data-sketch style={{ left: sectionSketch.x * zoom, top: sectionSketch.y * zoom, width: sectionSketch.width * zoom, height: sectionSketch.height * zoom }}>
+              <div className={styles.sectionLabel}><span>Section</span></div>
+            </div>
+          )}
           <div className={styles.frames}>
             {visibleScreens.map(key => {
               const { w, h, label } = size(board, key);
@@ -964,7 +1005,7 @@ export function ScreensBoard({ files, screens, active: boardVisible, projectKey,
                       if (effectiveTool === 'text') {
                         const rect = event.currentTarget.getBoundingClientRect();
                         const location = event.detail ? event : { clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 };
-                        beginDraft({ kind: 'text', point: worldPoint(location) }, location.clientX, location.clientY);
+                        createTextAt(worldPoint(location));
                         return;
                       }
                       selectFrame(key);
@@ -1003,6 +1044,10 @@ export function ScreensBoard({ files, screens, active: boardVisible, projectKey,
             onEdit={() => setEditingNote(note.id)}
             onEditEnd={() => setEditingNote(null)}
             onChange={patch => changeNote(note.id, patch)}
+            onDelete={() => {
+              update(current => ({ ...current, notes: current.notes.filter(item => item.id !== note.id) }));
+              setActiveNote(current => current === note.id ? null : current);
+            }}
           />)}
         </div>
       </div>
@@ -1040,8 +1085,8 @@ export function ScreensBoard({ files, screens, active: boardVisible, projectKey,
         <ToolButton label="Undo" disabled={!history.past.length} onClick={undo}><Undo2 /></ToolButton>
         <ToolButton label="Redo" disabled={!history.future.length} onClick={redo}><Redo2 /></ToolButton>
       </div>
-      {!draft && tool === 'text' && <span className={styles.hint} role="status">Click to add text</span>}
-      {!draft && tool === 'section' && <span className={styles.hint} role="status">Drag to draw a section</span>}
+      {!draft && tool === 'text' && <span className={styles.hint} role="status">Click anywhere to type text</span>}
+      {!draft && tool === 'section' && <span className={styles.hint} role="status">Click or drag to create a section</span>}
       {!draft && tool === 'comment' && <span className={styles.hint} role="status">Click anywhere on the canvas to leave a comment</span>}
     </div>
     {draft && composerPosition && <form className={styles.addForm} data-kind={draft.kind} style={{ left: composerPosition.x, top: composerPosition.y }} onSubmit={event => {

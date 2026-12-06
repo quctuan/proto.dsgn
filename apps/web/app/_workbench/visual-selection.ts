@@ -1,6 +1,9 @@
 import { manualEditDomPathForElement, manualEditKindForElement } from '../../src/edit-mode/bridge';
+import { ensureGoogleFontLoaded } from '../../src/edit-mode/google-fonts';
+import { isPlainTextWithBreaks } from '../../src/edit-mode/source-patches';
 import { emptyManualEditStyles, MANUAL_EDIT_STYLE_PROPS, type ManualEditTarget } from '../../src/edit-mode/types';
 import { buildVisualEditSource, isVisualEditAttribute, visualEditCssName, type VisualEditChange } from '../../src/edit-mode/visual-edit';
+import type { VisualLayerNode } from '../../src/components/WorkspaceLayerTree';
 
 export function targetInDocument(doc: Document, id: string): Element | null {
   if (!/^path-\d+(?:-\d+)*$/.test(id)) return null;
@@ -70,29 +73,87 @@ export function highlightWorkbenchTarget(frame: HTMLIFrameElement, element: Elem
   element?.setAttribute(attr, '');
 }
 
-export function previewWorkbenchDraft(frame: HTMLIFrameElement, base: string, changes: VisualEditChange[]): (() => void) | null {
+export function buildWorkbenchLayerTree(doc: Document | null | undefined): VisualLayerNode[] {
+  if (!doc?.body) return [];
+  const skipTags = new Set(['script', 'style', 'template', 'noscript', 'link', 'meta']);
+
+  function walk(el: Element, depth: number): VisualLayerNode | null {
+    if (depth > 14) return null;
+    const tag = el.tagName.toLowerCase();
+    if (skipTags.has(tag)) return null;
+    if (el.hasAttribute('data-visual-handles') || el.hasAttribute('data-od-guides')) return null;
+
+    const children: VisualLayerNode[] = [];
+    for (const child of Array.from(el.children)) {
+      const node = walk(child, depth + 1);
+      if (node) children.push(node);
+    }
+
+    const id = manualEditDomPathForElement(el);
+    const leafText = el.children.length === 0
+      ? (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 32)
+      : '';
+    const aria = el.getAttribute('aria-label') || el.getAttribute('alt') || '';
+    const domId = el.id ? `#${el.id}` : '';
+    const label = aria || (leafText ? `${tag} "${leafText}"` : `${tag}${domId}`);
+    let isHidden = false;
+    try {
+      const cs = doc!.defaultView?.getComputedStyle(el);
+      isHidden = cs?.display === 'none' || cs?.visibility === 'hidden';
+    } catch { /* ignore */ }
+
+    return {
+      id,
+      tagName: tag,
+      label,
+      isHidden,
+      isContainer: children.length > 0,
+      children,
+    };
+  }
+
+  const roots: VisualLayerNode[] = [];
+  for (const child of Array.from(doc.body.children)) {
+    const node = walk(child, 0);
+    if (node) roots.push(node);
+  }
+  return roots;
+}
+
+export function previewWorkbenchDraft(frame: HTMLIFrameElement, base: string, changes: VisualEditChange[], fileName?: string): (() => void) | null {
   const doc = frame.contentDocument;
   if (!doc || !changes.length) return null;
-  const result = buildVisualEditSource(base, changes);
+  const result = buildVisualEditSource(base, changes, fileName ? { fileName } : undefined);
   if (!result.ok) return null;
   const draft = new DOMParser().parseFromString(result.source, 'text/html');
   const reverts: Array<() => void> = [];
   for (const change of changes) {
+    if (change.key === 'fontFamily' && change.value) {
+      ensureGoogleFontLoaded(doc, change.value);
+    }
     const element = targetInDocument(doc, change.target.id);
     const next = targetInDocument(draft, change.target.id);
     if (!element || !next || element.tagName !== next.tagName) continue;
     if (change.key === 'text') {
-      const nodeAt = (root: Node) => (change.textPath ?? []).reduce<Node | null>((node, index) => node?.childNodes.item(index) ?? null, root);
-      const from = nodeAt(element);
-      const to = nodeAt(next);
-      if (from?.nodeType === Node.TEXT_NODE && to?.nodeType === Node.TEXT_NODE) {
-        const text = from.nodeValue;
-        from.nodeValue = to.nodeValue;
-        reverts.push(() => { from.nodeValue = text; });
-      } else if (!element.children.length && !next.children.length) {
-        const text = element.textContent;
-        element.textContent = next.textContent;
-        reverts.push(() => { element.textContent = text; });
+      if (change.textPath?.length) {
+        const nodeAt = (root: Node) => (change.textPath ?? []).reduce<Node | null>((node, index) => node?.childNodes.item(index) ?? null, root);
+        const from = nodeAt(element);
+        const to = nodeAt(next);
+        if (from?.nodeType === Node.TEXT_NODE && to?.nodeType === Node.TEXT_NODE) {
+          const text = from.nodeValue;
+          from.nodeValue = to.nodeValue;
+          reverts.push(() => { from.nodeValue = text; });
+          continue;
+        }
+      }
+      if (
+        isPlainTextWithBreaks(element) ||
+        isPlainTextWithBreaks(next) ||
+        (!element.children.length && !next.children.length)
+      ) {
+        const originalHtml = element.innerHTML;
+        element.innerHTML = next.innerHTML;
+        reverts.push(() => { element.innerHTML = originalHtml; });
       }
       continue;
     }

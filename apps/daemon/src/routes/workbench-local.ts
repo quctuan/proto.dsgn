@@ -23,7 +23,12 @@ async function readState(file: string) {
 
 function sameOrigin(req: Request) {
   const origin = req.get('origin');
-  return origin === undefined || origin === `http://${req.get('host')}`;
+  if (origin === undefined || origin === `http://${req.get('host')}`) return true;
+  const configured = (process.env.OD_ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  return configured.includes(origin);
 }
 
 function beginCodexLogin(cwd: string) {

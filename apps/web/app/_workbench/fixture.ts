@@ -71,6 +71,6 @@ export function renderScreen(files: Files, screen: Screen, baseHref?: string, fr
     return buildSrcdoc(source, { baseHref: baseHref && new URL(directory || './', baseHref).href, freezeMotion, blockFormNavigation: true });
   }
   const css = (files['styles.css'] ?? '').replace(/<\/style/gi, '<\\/style');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" data-od-google-font="inter"><style>${css}
 html { scrollbar-width: none; } html::-webkit-scrollbar { display: none; }</style></head><body>${source}</body></html>`;
 }
