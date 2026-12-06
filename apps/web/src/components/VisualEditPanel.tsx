@@ -28,6 +28,7 @@ import {
   Sparkles, Square, Strikethrough, Underline,
 } from 'lucide-react';
 import { Icon } from './Icon';
+import { RadialColorPicker } from './RadialColorPicker';
 import styles from './VisualEditPanel.module.css';
 
 export interface VisualEditControls {
@@ -145,6 +146,8 @@ export function VisualEditPanel({
   const [showPosMode, setShowPosMode] = useState(false);
   const [fontPickerOpen, setFontPickerOpen] = useState(false);
   const [fontSearch, setFontSearch] = useState('');
+  const [openColorKey, setOpenColorKey] = useState<VisualEditKey | null>(null);
+  const colorSwatchRefs = useRef<Partial<Record<VisualEditKey, HTMLButtonElement | null>>>({});
   const [pending, setPending] = useState<{ resolve: (allow: boolean) => void } | null>(null);
 
   // Load default Google Font (Inter) in host document for UI & font preview
@@ -208,6 +211,7 @@ export function VisualEditPanel({
   useEffect(() => {
     setPickerOpen(false);
     setFontPickerOpen(false);
+    setOpenColorKey(null);
     actions.current.group = undefined;
   }, [target?.id]);
 
@@ -513,28 +517,37 @@ export function VisualEditPanel({
     );
   }
 
-  /** Figma UI3 unified color pill: [ ■  #FFFFFF ] + clear button */
+  /** Figma UI3 unified color pill with Rune Icons radial flower picker */
   function colorRow(field: Field, tagLabel?: string) {
     const { id, rendered, value } = values(field);
     const changed = edits[id] !== undefined;
     const effective = value || rendered || '';
-    const swatchHex = /^#[0-9a-f]{6}$/i.test(effective) ? effective : '#888888';
+    const isTransparent = !effective || effective === 'transparent' || effective === 'rgba(0, 0, 0, 0)';
     const colors = Object.entries(target?.colorTokens ?? {});
     const colorToken = value.match(/^var\((--[\w-]+)\)$/)?.[1];
+    const isOpen = openColorKey === field.key;
 
     return (
       <div key={field.key} className={styles.subBlock}>
         <div className={styles.rowColorRail}>
           <div className={styles.colorPill} data-changed={changed || undefined}>
-            <span className={styles.swatch} style={{ background: effective || 'transparent' }}>
-              <input
-                type="color"
-                aria-label={`Pick ${field.label}`}
-                disabled={inactive}
-                value={swatchHex}
-                onChange={(e) => update([field], e.target.value)}
+            <button
+              type="button"
+              ref={(el) => { colorSwatchRefs.current[field.key] = el; }}
+              className={`${styles.swatch} ${isTransparent ? styles.swatchTransparent : ''}`}
+              aria-label={`Pick ${field.label}`}
+              aria-haspopup="dialog"
+              aria-expanded={isOpen}
+              data-tip={`Pick ${field.label.toLowerCase()}`}
+              data-tip-align="start"
+              disabled={inactive}
+              onClick={() => setOpenColorKey(isOpen ? null : field.key)}
+            >
+              <span
+                className={styles.swatchFill}
+                style={{ background: isTransparent ? 'transparent' : effective }}
               />
-            </span>
+            </button>
             {tagLabel && <span className={styles.colorTag}>{tagLabel}</span>}
             <input
               className={styles.pillInput}
@@ -549,13 +562,23 @@ export function VisualEditPanel({
             type="button"
             className={styles.iconBtn}
             aria-label={`Clear ${field.label}`}
-            title={`Clear ${field.label}`}
+            data-tip={`Clear ${field.label.toLowerCase()}`}
+            data-tip-align="end"
             disabled={inactive || !value}
             onClick={() => update([field], '', true)}
           >
             <Minus size={13} aria-hidden="true" />
           </button>
         </div>
+        {isOpen && !inactive && (
+          <RadialColorPicker
+            value={effective}
+            anchorEl={colorSwatchRefs.current[field.key] ?? null}
+            label={field.label}
+            onChange={(hex) => update([field], hex)}
+            onClose={() => setOpenColorKey(null)}
+          />
+        )}
         {colors.length > 0 && (
           <select
             className={styles.tokenSelect}
