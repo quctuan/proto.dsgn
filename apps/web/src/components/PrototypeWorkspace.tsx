@@ -64,9 +64,11 @@ export function PrototypeWorkspace({ projectId, projectName, uiQualityPresetEnab
   const screenDrag = useRef<{ name: string; x: number; y: number; left: number; top: number; width: number; height: number; resize: boolean } | null>(null);
   const [error, setError] = useState('');
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
-  const pages = files.filter(file => /\.html?$/i.test(file.name) && !file.name.startsWith('prototypes/'))
-    .sort((first, second) => Number(/^index\.html?$/i.test(second.name)) - Number(/^index\.html?$/i.test(first.name)));
-  const prototypes = files.filter(file => file.name.startsWith('prototypes/') && /\.html?$/i.test(file.name));
+  const pages = files.filter(file => /\.(html?|tsx|jsx)$/i.test(file.name) && !file.name.startsWith('prototypes/'))
+    .sort((first, second) =>
+      Number(/^(index\.html?|src\/App\.tsx|App\.tsx)$/i.test(second.name)) -
+      Number(/^(index\.html?|src\/App\.tsx|App\.tsx)$/i.test(first.name)));
+  const prototypes = files.filter(file => file.name.startsWith('prototypes/') && /\.(html?|tsx|jsx)$/i.test(file.name));
   const sourceFiles = tab === 'canvas' ? pages : prototypes;
   const visible = [
     ...sourceFiles.map(file => ({ ...file, boardId: file.name })),

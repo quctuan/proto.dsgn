@@ -16993,6 +16993,11 @@ function HtmlViewer({
       ancestry={visualAncestry} candidates={visualCandidates}
       busy={manualEditSaving} readOnly={Boolean(viewerOnly)} error={manualEditError} previewError={visualPreviewError}
       preview={postVisualPreview}
+      onOidRemap={(remap) => {
+        setSelectedManualEditTarget((current) =>
+          current && remap[current.id] ? { ...current, id: remap[current.id]! } : current,
+        );
+      }}
       persist={async (base, next) => {
         const ok = await applyManualEdit({ kind: 'set-full-source', source: next }, 'Visual Edit', base);
         if (ok) visualPreview.current = [];

@@ -1,0 +1,390 @@
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  bundlePreviewProject,
+  inspectJsxNode,
+  type AstPatchCommand,
+  type ElementOid,
+  type JsxTreeNode,
+  type VirtualFileMap,
+} from '@open-design/tailwind-ast-engine';
+import { CanvasBreadcrumb } from './CanvasBreadcrumb';
+import { getBrowserEsbuild } from './esbuild-browser';
+import { HostSelectionOverlay } from './HostSelectionOverlay';
+import {
+  isSensorToHostMessage,
+  type HostToSensorMessage,
+  type ParentLayoutInfo,
+  type RectBox,
+} from './protocol';
+import { injectThinSensorIntoHtml } from './thin-sensor-script';
+import { resolveNestedSelection } from './useCanvasSelection';
+import styles from './CanvasV2.module.css';
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+type HostToSensorPayload = DistributiveOmit<HostToSensorMessage, 'frameId'>;
+
+export interface ReactTailwindPreviewHandle {
+  applyOptimistic: (
+    oid: ElementOid,
+    patch: { styles?: Record<string, string | null>; classes?: string[]; text?: string },
+  ) => void;
+  clearOptimistic: (oid?: ElementOid) => void;
+  startInlineText: (oid: ElementOid) => void;
+}
+
+export interface ReactTailwindPreviewFrameProps {
+  entryFile: string;
+  sourceFilePath: string;
+  source: string;
+  files: VirtualFileMap;
+  globalCss?: string;
+  tree: readonly JsxTreeNode[];
+  selectedOid: ElementOid | null;
+  hoverOid: ElementOid | null;
+  altPressed: boolean;
+  editEnabled?: boolean;
+  zoom?: number;
+  title?: string;
+  onSelectOid: (oid: ElementOid | null) => void;
+  onHoverOid: (oid: ElementOid | null) => void;
+  onAltChange: (pressed: boolean) => void;
+  onComputedSummary?: (summary: Record<string, string> | null) => void;
+  onPatchCommands: (commands: readonly AstPatchCommand[]) => void;
+}
+
+export const ReactTailwindPreviewFrame = forwardRef<
+  ReactTailwindPreviewHandle,
+  ReactTailwindPreviewFrameProps
+>(function ReactTailwindPreviewFrame(
+  {
+    entryFile,
+    sourceFilePath,
+    source,
+    files,
+    globalCss,
+    tree,
+    selectedOid,
+    hoverOid,
+    altPressed,
+    editEnabled = true,
+    zoom = 1,
+    title = 'React + Tailwind Preview',
+    onSelectOid,
+    onHoverOid,
+    onAltChange,
+    onComputedSummary,
+    onPatchCommands,
+  },
+  ref,
+) {
+  const frameId = useId();
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [srcDoc, setSrcDoc] = useState<string>('');
+  const [bundling, setBundling] = useState<boolean>(true);
+  const [bundleError, setBundleError] = useState<string | null>(null);
+  const [selectedRect, setSelectedRect] = useState<RectBox | null>(null);
+  const [hoverRect, setHoverRect] = useState<RectBox | null>(null);
+  const [parentInfo, setParentInfo] = useState<ParentLayoutInfo | null>(null);
+  const lastScrollYRef = useRef<number>(0);
+
+  const postToIframe = useCallback(
+    (msg: HostToSensorPayload) => {
+      const win = iframeRef.current?.contentWindow;
+      if (!win) return;
+      win.postMessage({ ...msg, frameId }, '*');
+    },
+    [frameId],
+  );
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      applyOptimistic(oid, patch) {
+        postToIframe({ type: 'proto-canvas-v2:optimistic', oid, patch });
+      },
+      clearOptimistic(oid) {
+        postToIframe({ type: 'proto-canvas-v2:clear-optimistic', oid });
+      },
+      startInlineText(oid) {
+        postToIframe({ type: 'proto-canvas-v2:start-inline-text', oid });
+      },
+    }),
+    [postToIframe],
+  );
+
+  // Sync edit mode toggle
+  useEffect(() => {
+    postToIframe({ type: 'proto-canvas-v2:set-mode', enabled: editEnabled });
+  }, [editEnabled, postToIframe]);
+
+  // Request fresh rects whenever selectedOid or hoverOid changes
+  useEffect(() => {
+    postToIframe({
+      type: 'proto-canvas-v2:measure',
+      selectedOid,
+      hoverOid,
+    });
+  }, [selectedOid, hoverOid, postToIframe]);
+
+  // Track Alt key globally on host for Figma distance guides
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') onAltChange(true);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') onAltChange(false);
+    };
+    const onBlur = () => onAltChange(false);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [onAltChange]);
+
+  // Bundle virtual React+Tailwind project via esbuild-wasm (debounced 50ms)
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      // Snapshot scroll position before re-bundling
+      try {
+        lastScrollYRef.current = iframeRef.current?.contentWindow?.scrollY ?? 0;
+      } catch {
+        // Ignore cross-origin access
+      }
+
+      setBundling(true);
+      void (async () => {
+        try {
+          const esbuild = await getBrowserEsbuild();
+          const mergedFiles: VirtualFileMap = {
+            ...files,
+            [sourceFilePath]: source,
+          };
+          const res = await bundlePreviewProject({
+            entryFile,
+            files: mergedFiles,
+            globalCss,
+            esbuild,
+          });
+          if (cancelled) return;
+          if (!res.ok || !res.html) {
+            setBundleError(res.error ?? 'Failed to bundle React + Tailwind preview.');
+            setBundling(false);
+            return;
+          }
+          setBundleError(null);
+          setSrcDoc(injectThinSensorIntoHtml(res.html, frameId));
+          setBundling(false);
+        } catch (err) {
+          if (cancelled) return;
+          setBundleError(err instanceof Error ? err.message : String(err));
+          setBundling(false);
+        }
+      })();
+    }, 50);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [entryFile, files, frameId, globalCss, source, sourceFilePath]);
+
+  // Listen to messages from the Thin Iframe Sensor
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (!isSensorToHostMessage(data) || data.frameId !== frameId) return;
+
+      switch (data.type) {
+        case 'proto-canvas-v2:ready': {
+          // Restore scroll position & re-measure active selection after reload
+          try {
+            if (lastScrollYRef.current > 0) {
+              iframeRef.current?.contentWindow?.scrollTo(0, lastScrollYRef.current);
+            }
+          } catch {
+            // Ignore
+          }
+          postToIframe({ type: 'proto-canvas-v2:set-mode', enabled: editEnabled });
+          postToIframe({
+            type: 'proto-canvas-v2:measure',
+            selectedOid,
+            hoverOid,
+          });
+          break;
+        }
+        case 'proto-canvas-v2:hover': {
+          onAltChange(data.altKey);
+          const top = data.stack[0] ?? null;
+          onHoverOid(top ? top.oid : null);
+          setHoverRect(top ? top.rect : null);
+          break;
+        }
+        case 'proto-canvas-v2:select': {
+          onAltChange(data.modifiers.altKey);
+          const resolved = resolveNestedSelection({
+            stack: data.stack,
+            currentOid: selectedOid,
+            modifiers: data.modifiers,
+            detail: data.detail,
+            canDirectEditText: (oid) =>
+              Boolean(inspectJsxNode(source, oid)?.dynamicInfo.canDirectEditText),
+          });
+          onSelectOid(resolved.nextOid);
+          if (resolved.startInlineText && resolved.nextOid) {
+            postToIframe({ type: 'proto-canvas-v2:start-inline-text', oid: resolved.nextOid });
+          }
+          break;
+        }
+        case 'proto-canvas-v2:rects': {
+          setSelectedRect(data.selectedRect);
+          setHoverRect(data.hoverRect);
+          setParentInfo(data.parentInfo);
+          onComputedSummary?.(data.computedSummary);
+          break;
+        }
+        case 'proto-canvas-v2:inline-text-commit': {
+          onPatchCommands([
+            {
+              kind: 'set-jsx-text',
+              oid: data.oid,
+              value: data.value,
+            },
+          ]);
+          break;
+        }
+        case 'proto-canvas-v2:inline-text-cancel': {
+          break;
+        }
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [
+    editEnabled,
+    frameId,
+    hoverOid,
+    onAltChange,
+    onComputedSummary,
+    onHoverOid,
+    onPatchCommands,
+    onSelectOid,
+    postToIframe,
+    selectedOid,
+    source,
+  ]);
+
+  const selectedNodeInfo = useMemo(
+    () => (selectedOid ? inspectJsxNode(source, selectedOid) : null),
+    [selectedOid, source],
+  );
+  const hoverNodeInfo = useMemo(
+    () => (hoverOid ? inspectJsxNode(source, hoverOid) : null),
+    [hoverOid, source],
+  );
+
+  const selectedDynamicFlags = useMemo(() => {
+    if (!selectedNodeInfo) return [];
+    const flags: string[] = [];
+    if (selectedNodeInfo.dynamicInfo.inMapLoop) flags.push('map');
+    if (selectedNodeInfo.dynamicInfo.classAttrKind === 'dynamic-expr') flags.push('expr');
+    else if (
+      selectedNodeInfo.dynamicInfo.classAttrKind === 'cn-call' ||
+      selectedNodeInfo.dynamicInfo.classAttrKind === 'template-literal'
+    ) {
+      flags.push('partial');
+    }
+    return flags;
+  }, [selectedNodeInfo]);
+
+  return (
+    <div className={styles.frameWrap}>
+      {bundleError && (
+        <div className={styles.statusBanner} role="alert">
+          <strong>Preview build error:</strong> {bundleError}
+        </div>
+      )}
+
+      <div className={styles.iframeStage}>
+        {bundling && !srcDoc && (
+          <div className={styles.loadingState} role="status">
+            Building React + Tailwind preview…
+          </div>
+        )}
+
+        <iframe
+          ref={iframeRef}
+          title={title}
+          className={styles.iframe}
+          srcDoc={srcDoc || '<!doctype html><html><body></body></html>'}
+          sandbox="allow-scripts allow-same-origin"
+        />
+
+        {editEnabled && (
+          <HostSelectionOverlay
+            selectedOid={selectedOid}
+            selectedTagName={selectedNodeInfo?.tagName ?? null}
+            selectedDynamicFlags={selectedDynamicFlags}
+            selectedRect={selectedRect}
+            hoverOid={hoverOid}
+            hoverTagName={hoverNodeInfo?.tagName ?? null}
+            hoverRect={hoverRect}
+            parentInfo={parentInfo}
+            altPressed={altPressed}
+            zoom={zoom}
+            onResizePreview={(oid, dims) => {
+              postToIframe({
+                type: 'proto-canvas-v2:optimistic',
+                oid,
+                patch: { styles: dims },
+              });
+            }}
+            onResizeCommit={(oid, dims) => {
+              onPatchCommands([
+                {
+                  kind: 'set-tailwind-styles',
+                  oid,
+                  styles: dims,
+                },
+              ]);
+            }}
+            onResizeCancel={(oid) => {
+              postToIframe({ type: 'proto-canvas-v2:clear-optimistic', oid });
+            }}
+            onReorderCommit={(parentOid, childOid, toIndex) => {
+              onPatchCommands([
+                {
+                  kind: 'reorder-jsx-child',
+                  parentOid,
+                  childOid,
+                  toIndex,
+                },
+              ]);
+            }}
+          />
+        )}
+      </div>
+
+      <CanvasBreadcrumb
+        tree={tree}
+        selectedOid={selectedOid}
+        onSelect={onSelectOid}
+        onHover={onHoverOid}
+      />
+    </div>
+  );
+});
