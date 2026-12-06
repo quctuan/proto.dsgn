@@ -6,18 +6,21 @@ import {
   PanelRight, Pencil, RotateCw, Smartphone, Tablet, X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { mountCanvasHandles } from '../../src/edit-mode/canvas-handles';
 import { VisualEditPanel, type VisualEditControls } from '../../src/components/VisualEditPanel';
 import type { ManualEditTarget } from '../../src/edit-mode/types';
 import type { VisualEditChange } from '../../src/edit-mode/visual-edit';
 import type { ProjectFile } from '../../src/types';
 import type { ChatMessage } from '@open-design/contracts';
-import { fetchAgents, writeProjectTextFileDetailed } from '../../src/providers/registry';
+import { writeProjectTextFileDetailed } from '../../src/providers/registry';
 import { createWorkbenchProject, readWorkbenchFiles, runWorkbenchAgent, syncWorkbenchFiles, workbenchAgentId, type WorkbenchProject, type WorkbenchTurnRequest } from './agent-run';
 import { atlasScreens, initialFiles, renderScreen, screenFile, screenName, type FileName, type Files, type Screen } from './fixture';
 import styles from './workbench.module.css';
+import { loadLocalState, saveLocalState } from './local-state';
 import { Button as ArcButton } from './arc/button';
 import { AgentComposer, type ComposerOptions, type ElementMention } from './agent-composer';
 import { ScreensBoard, type PinAnchor } from './screens-board';
+import { UserFlow } from './user-flow';
 import { PreviewComments } from './preview-comments';
 import { CommentsPanel, type CommentThread, type CommentActions } from './comment-thread';
 import { highlightWorkbenchTarget, previewWorkbenchDraft, targetInDocument, workbenchTarget } from './visual-selection';
@@ -39,7 +42,17 @@ export interface WorkbenchSource {
 type Panel = 'Agent' | 'Visual Edit' | 'Comments';
 
 type Revision = { id: number; label: string; files: Files };
-type Turn = WorkbenchTurnRequest & { response: string; revision?: number };
+type Turn = Omit<WorkbenchTurnRequest, 'options'> & {
+  options: Omit<ComposerOptions, 'files'> & { files: { name: string }[] };
+  response: string;
+  revision?: number;
+};
+type AgentState = { project: WorkbenchProject | null; history: ChatMessage[]; turns: Turn[] };
+
+function isRevisionHistory(saved: Revision[], starterFiles: Files) {
+  return Array.isArray(saved) && saved.length > 0 && saved.every(item => item && typeof item.id === 'number'
+    && typeof item.label === 'string' && Object.keys(starterFiles).every(name => typeof item.files?.[name as FileName] === 'string'));
+}
 
 const devices = {
   responsive: { label: 'Responsive', width: undefined, icon: Monitor },
@@ -52,7 +65,7 @@ function IconButton({ children, label, active, onClick }: { children: ReactNode;
   return <ArcButton variant="ghost" size="sm" type="button" className={styles.iconButton} title={label} aria-label={label} aria-pressed={active} onClick={onClick}>{children}</ArcButton>;
 }
 
-export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?: Tab; source?: WorkbenchSource }) {
+export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab; source?: WorkbenchSource }) {
   const projectKey = source?.id ?? 'atlas';
   const projectTitle = source?.title ?? 'Atlas Field Guide';
   const starterFiles: Files = source?.files ?? initialFiles;
@@ -76,6 +89,7 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
   const [ancestry, setAncestry] = useState<ManualEditTarget[]>([]);
   const [candidates, setCandidates] = useState<ManualEditTarget[]>([]);
   const [visualError, setVisualError] = useState<string | null>(null);
+  const [editableTarget, setEditableTarget] = useState<string | null>(null);
   const visualFrame = useRef<HTMLIFrameElement | null>(null);
   const visualControls = useRef<VisualEditControls | null>(null);
   const restoreVisual = useRef<(() => void) | null>(null);
@@ -99,7 +113,12 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
   const [previewPinMove, setPreviewPinMove] = useState<{ id: number; anchor: PinAnchor } | null>(null);
   const [previewCommentTool, setPreviewCommentTool] = useState(false);
   const [threads, setThreads] = useState<CommentThread[]>([]);
-  const [commentsLoaded, setCommentsLoaded] = useState(false);
+  const [localLoaded, setLocalLoaded] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
+  const [loginUrl, setLoginUrl] = useState('');
+  const [loginPending, setLoginPending] = useState(false);
+  const savingRevision = useRef(false);
   const [currentThread, setCurrentThread] = useState<number | null>(null);
   const [showResolved, setShowResolved] = useState(false);
   const [commentRequest, setCommentRequest] = useState<{ tool: 'select' | 'comment' } | null>(null);
@@ -117,7 +136,7 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
   const latest = revisions[revisions.length - 1]!;
   const latestRevision = useRef(latest.id);
   latestRevision.current = latest.id;
-  const readOnly = revision.id !== latest.id;
+  const readOnly = !localLoaded || revision.id !== latest.id;
   const files = revision.files;
   const doc = useMemo(() => renderScreen(files, screen, source?.previewBase), [files, screen, source?.previewBase]);
   const flowScreens = useMemo<FlowScreen[]>(() => screens.map(key => ({
@@ -127,7 +146,6 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
     const key = screens.find(candidate => screenFile(candidate) === item.id);
     return key ? renderScreen(files, key, source?.previewBase, true) : '';
   }, [files, screens, source?.previewBase]);
-  const [codeSaving, setCodeSaving] = useState(false);
   const revisionThreads = threads.filter(item => item.revision === revisionId);
   const visibleThreads = revisionThreads.filter(item => item.resolved === showResolved);
   const nextDevice = devices[device];
@@ -136,17 +154,49 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
   const repaintMentions = useRef(paintMentions);
   repaintMentions.current = paintMentions;
 
+  const reportStorageError = useCallback((collection: string, error?: unknown) => {
+    setSaveErrors(previous => {
+      const message = error instanceof Error ? error.message : error ? 'Could not save to this Mac.' : '';
+      if ((previous[collection] ?? '') === message) return previous;
+      return { ...previous, [collection]: message };
+    });
+  }, []);
+
   function checkConnection() {
     setAgentConnection('checking');
-    void fetchAgents()
-      .then(agents => {
-        const codex = agents.find(agent => agent.id === workbenchAgentId);
-        setAgentConnection(codex?.available && codex.authStatus === 'ok' ? 'ready' : 'unavailable');
-      })
-      .catch(() => setAgentConnection('unavailable'));
+    void fetch('/api/workbench/codex-login', { cache: 'no-store' })
+      .then(async response => response.ok && (await response.json()).connected === true)
+      .catch(() => false)
+      .then(ready => {
+        setAgentConnection(ready ? 'ready' : 'unavailable');
+        if (ready) setLoginUrl('');
+      });
+  }
+
+  async function startLogin() {
+    setLoginPending(true);
+    try {
+      const response = await fetch('/api/workbench/codex-login', { method: 'POST' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      setLoginUrl(result.url);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'ChatGPT sign-in could not open.');
+    } finally {
+      setLoginPending(false);
+    }
   }
 
   useEffect(() => {
+    if (!loginUrl) return;
+    window.addEventListener('focus', checkConnection);
+    return () => window.removeEventListener('focus', checkConnection);
+  }, [loginUrl]);
+
+  useEffect(() => {
+    const view = new URLSearchParams(window.location.search).get('view');
+    if (view === 'screens') setTab('Screens');
+    if (view === 'flow' || view === 'user-flow') updateTab('User Flow');
     checkConnection();
     return () => pendingRun.current?.stream.abort();
   }, []);
@@ -172,22 +222,13 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
     }
   }, [mentions, screen, doc, tab, revisionId]);
 
+  const currentThreads = useRef(threads);
+  currentThreads.current = threads;
   useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(visualStorageKey) ?? '[]') as Revision[];
-      if (!Array.isArray(saved) || !saved.length || !saved.every(item => item && typeof item.id === 'number'
-        && typeof item.label === 'string' && Object.keys(starterFiles).every(name => typeof item.files?.[name] === 'string'))) return;
-      if (source && Object.keys(starterFiles).some(name => saved.at(-1)?.files[name] !== starterFiles[name])) return;
-      setRevisions(saved);
-      setRevisionId(saved.at(-1)!.id);
-    } catch { /* Use the starter project when there is no valid local revision. */ }
-  }, []);
-
-  useEffect(() => {
+    let active = true;
     function restoreLink(saved: CommentThread[]) {
       const match = /^#comment-(\d+)(?:-reply-(\d+))?$/.exec(window.location.hash);
-      if (!match) return;
-      const target = saved.find(item => item.id === Number(match[1]));
+      const target = match && saved.find(item => item.id === Number(match[1]));
       if (!target) return;
       setScreen(target.screen);
       setRevisionId(target.revision);
@@ -197,40 +238,60 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
       setShowResolved(target.resolved);
       setCurrentThread(target.id);
     }
-
-    function readSaved(): CommentThread[] {
-      try {
-        const data: unknown = JSON.parse(localStorage.getItem(commentStorageKey) ?? '[]');
-        return Array.isArray(data) ? data : [];
-      } catch {
-        return [];
+    void Promise.all([
+      loadLocalState<Revision[]>('revisions', visualStorageKey, saved => isRevisionHistory(saved, starterFiles), source?.id),
+      loadLocalState<CommentThread[]>('comments', commentStorageKey, Array.isArray, source?.id),
+      loadLocalState<AgentState>('agent', undefined, saved => Array.isArray(saved.turns) && Array.isArray(saved.history), source?.id),
+    ]).then(([history, comments, agent]) => {
+      if (!active) return;
+      if (history) {
+        setRevisions(history);
+        setRevisionId(history.at(-1)!.id);
       }
-    }
+      if (agent) {
+        projectRef.current = agent.project ?? projectRef.current;
+        setAgentProject(projectRef.current);
+        chatHistory.current = agent.history;
+        setTurns(agent.turns);
+      }
+      if (comments) {
+        setThreads(comments);
+        nextCommentId.current = Math.max(0, ...comments.map(thread => thread.id));
+        restoreLink(comments);
+      }
+      setLocalLoaded(true);
+    }).catch(error => { if (active) setLoadError(error.message); });
 
-    const saved = readSaved();
-    setThreads(saved);
-    setCommentsLoaded(true);
-    restoreLink(saved);
-    const onHashChange = () => restoreLink(readSaved());
+    const onHashChange = () => restoreLink(currentThreads.current);
     window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    return () => {
+      active = false;
+      window.removeEventListener('hashchange', onHashChange);
+    };
   }, []);
 
   useEffect(() => {
-    if (!commentsLoaded) return;
-    try {
-      localStorage.setItem(commentStorageKey, JSON.stringify(threads));
-    } catch {
-      // Commenting remains available in the current session.
-    }
-  }, [threads, commentsLoaded]);
+    if (!localLoaded) return;
+    void saveLocalState('comments', threads, source?.id).then(
+      () => reportStorageError('Comments'),
+      error => reportStorageError('Comments', error),
+    );
+  }, [threads, localLoaded, reportStorageError]);
+
+  useEffect(() => {
+    if (!localLoaded || runState !== 'idle' || !turns.length) return;
+    void saveLocalState('agent', { project: projectRef.current, history: chatHistory.current, turns }, source?.id).then(
+      () => reportStorageError('Agent'),
+      error => reportStorageError('Agent', error),
+    );
+  }, [turns, runState, localLoaded, reportStorageError]);
 
   useEffect(() => {
     if (tab === 'Preview') attachPreview();
     return () => attached.current?.();
     // The bridge reads the active tool from the iframe and only rebinds on navigation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, tab, frameEpoch]);
+  }, [doc, tab, frameEpoch, localLoaded]);
   useEffect(() => {
     if (turns.length && conversationRef.current) {
       conversationRef.current.scrollTop = conversationRef.current.scrollHeight;
@@ -344,13 +405,28 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
     });
   }
 
-  function commit(next: Files, label: string) {
+  async function persistRevisions(history: Revision[]) {
+    if (savingRevision.current) throw new Error('Another revision is saving. Try again.');
+    savingRevision.current = true;
+    try {
+      await saveLocalState('revisions', history, source?.id);
+      latestRevision.current = history[history.length - 1]!.id;
+      setRevisions(history);
+    } finally {
+      savingRevision.current = false;
+    }
+  }
+
+  async function commit(next: Files, label: string) {
+    if (latestRevision.current !== latest.id) {
+      setNotice('The canvas changed. Try again on the latest version.');
+      return;
+    }
     const id = latest.id + 1;
     const nextHistory = [...revisions, { id, label, files: next }];
-    latestRevision.current = id;
-    setRevisions(nextHistory);
-    try { localStorage.setItem(visualStorageKey, JSON.stringify(nextHistory)); } catch {
-      setNotice('This revision is available for this browser session.');
+    try { await persistRevisions(nextHistory); } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Could not save the local revision.');
+      return;
     }
     setRevisionId(id);
     setRevisionMenu(false);
@@ -496,6 +572,21 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
     if (key === screen) pick(); else afterVisualEdit(pick);
   }
 
+  useEffect(() => {
+    const frame = visualFrame.current;
+    const doc = frame?.contentDocument;
+    if (!frame || !doc || !selection || editableTarget !== selection.id || collapsed || panel !== 'Visual Edit' || readOnly || runState !== 'idle') return;
+    const el = targetInDocument(doc, selection.id) as HTMLElement | null;
+    if (!el?.style) return;
+    return mountCanvasHandles(el, frame, (phase, values) => {
+      visualControls.current?.gesture(selection.id, phase, values);
+      if (tab === 'Preview') {
+        const rect = el.getBoundingClientRect();
+        setActiveRect({x:rect.x,y:rect.y + (frame.contentWindow?.scrollY ?? 0),width:rect.width,height:rect.height});
+      }
+    });
+  }, [editableTarget, selection?.id, screen, panel, collapsed, tab, revisionId, frameEpoch, readOnly, runState]);
+
   function previewVisual(changes: VisualEditChange[]) {
     restoreVisual.current?.();
     restoreVisual.current = null;
@@ -514,7 +605,7 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
 
   async function saveVisual(base: string, next: string) {
     const file = screenFile(screen);
-    if (readOnly || latest.files[file] !== base) {
+    if (readOnly || latestRevision.current !== latest.id || latest.files[file] !== base) {
       setVisualError('This screen changed. Discard the draft to edit the latest version.');
       return false;
     }
@@ -526,16 +617,12 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
     const saved = { id: latest.id + 1, label: 'Visual Edit', files: { ...files, [file]: next } };
     const history = [...revisions, saved];
     try {
-      localStorage.setItem(visualStorageKey, JSON.stringify(history));
-    } catch {
-      if (!source) {
-        setVisualError('Could not save this version in the browser. Your draft is still here.');
-        return false;
-      }
+      await persistRevisions(history);
+    } catch (error) {
+      setVisualError(error instanceof Error ? error.message : 'Could not save this version to the local file.');
+      return false;
     }
     setVisualError(null);
-    latestRevision.current = saved.id;
-    setRevisions(history);
     setRevisionId(saved.id);
     setMentions(current => current.map(item => ({ ...item, revision: saved.id })));
     setNotice('Visual changes saved');
@@ -567,7 +654,7 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
   async function submitPrompt(message: string, options: ComposerOptions) {
     if (!message || pendingRun.current || readOnly) return false;
     if (agentConnection !== 'ready') {
-      setNotice('Codex is not connected. Run codex login, then click Reconnect Codex.');
+      setNotice('Sign in with ChatGPT to connect Codex.');
       return false;
     }
     const controls = visualControls.current;
@@ -586,12 +673,23 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
     const active = { cancel: new AbortController(), stream: new AbortController() };
     pendingRun.current = active;
     setRunState('preparing');
+    const turn: WorkbenchTurnRequest = { id: crypto.randomUUID(), message, mentions, context, options };
+    const savedTurn: Turn = {
+      ...turn,
+      options: { ...options, files: options.files.map(file => ({ name: file.name })) },
+      response: '',
+    };
     let project: WorkbenchProject;
     try {
       project = projectRef.current ?? await createWorkbenchProject(projectTitle);
       projectRef.current = project;
       setAgentProject(project);
       await syncWorkbenchFiles(project, files);
+      await saveLocalState('agent', {
+        project, history: chatHistory.current,
+        turns: [...turns, { ...savedTurn, response: 'The conversation was interrupted before Codex returned a response.' }],
+      }, source?.id);
+      reportStorageError('Agent');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not prepare the agent project.');
       pendingRun.current = null;
@@ -599,11 +697,10 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
       return false;
     }
 
-    const turn: Turn = { id: crypto.randomUUID(), message, mentions, context, options, response: '' };
     const updateTurn = (patch: Partial<Turn>) =>
       setTurns(previous => previous.map(item => item.id === turn.id ? { ...item, ...patch } : item));
     showPanel('Agent');
-    setTurns(previous => [...previous, turn]);
+    setTurns(previous => [...previous, savedTurn]);
     setMentions([]);
     setContext([]);
     setRunState('running');
@@ -622,7 +719,7 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
         project.synced = next;
         if (options.mode === 'Build' && Object.keys(next).some(key => next[key as FileName] !== files[key as FileName])) {
           if (latestRevision.current === latest.id) {
-            updateTurn({ revision: commit(next, 'Codex edit') });
+            updateTurn({ revision: await commit(next, 'Codex edit') });
           } else {
             setNotice('The canvas changed during the run. Open the agent project to review the files.');
           }
@@ -699,6 +796,13 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
   const markers = positionedThreads.filter(item => item.screen === screen && !item.canvasPoint && item.resolved === showResolved);
   const codeValue = codeDrafts[codeFile] ?? files[codeFile] ?? '';
 
+  if (!localLoaded) return (
+    <main className={styles.shell}>
+      <p role="status">{loadError || 'Opening your local workspace…'}</p>
+      {loadError && <button className={styles.button} onClick={() => window.location.reload()}>Retry</button>}
+    </main>
+  );
+
   return (
     <main ref={workbenchRef} className={styles.shell} onKeyDown={event => {
       if (event.defaultPrevented || event.nativeEvent.isComposing || event.repeat || event.altKey || tab === 'User Flow') return;
@@ -731,8 +835,10 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
         <div className={styles.breadcrumb}><a href="/" aria-label="Dashboard" className={styles.brand}><span />proto.dsgn</a><span className={styles.slash}>/</span><strong>{projectTitle}</strong></div>
         <div className={styles.headerActions}>
           <span className={styles.demoLabel}>
-            {agentConnection === 'ready' ? 'Codex connected' : agentConnection === 'checking' ? 'Checking Codex…' :
-              <button type="button" onClick={checkConnection} title="Run codex login on this Mac, then retry">Reconnect Codex</button>}
+            {agentConnection === 'ready' ? 'Codex connected' : loginUrl ?
+              <><a href={loginUrl} target="_blank" rel="noreferrer">Continue to ChatGPT ↗</a> · <button type="button" onClick={checkConnection}>Check sign-in</button></> :
+              agentConnection === 'checking' ? 'Checking Codex…' :
+              <button type="button" disabled={loginPending} onClick={() => void startLogin()}>{loginPending ? 'Opening sign-in…' : 'Sign in with ChatGPT'}</button>}
           </span>
           {agentProject && agentProject.id !== source?.id && <a className={styles.agentProjectLink} href={`/workbench-demo?project=${encodeURIComponent(agentProject.id)}`}>Agent project</a>}
           <ArcButton variant="secondary" size="sm" className={styles.button} aria-label="Export HTML" onClick={exportHtml}><ArrowDownToLine /> <span className={styles.exportLabel}>Export HTML</span></ArcButton>
@@ -744,7 +850,9 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
         </div>
       </header>
 
-      <div className={styles.workspace} data-collapsed={collapsed}>
+      {Object.entries(saveErrors).filter(([, message]) => message).map(([area, message]) =>
+        <p className={styles.localError} role="alert" key={area}>{area} · {message}</p>)}
+      <div className={styles.workspace} data-collapsed={collapsed} data-flow={tab === 'User Flow'}>
         <section className={styles.workbench} aria-label="Project workbench">
           <div className={styles.toolbar}>
             <div className={styles.tabs} role="tablist" aria-label="Workspace views">
@@ -807,10 +915,10 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
               </div>
             </div>}
 
-            {flowOpened && <UserFlowWorkspace active={tab === 'User Flow'} projectId={projectKey} files={source?.catalog ?? []} screens={flowScreens}
-              browserStorageKey={source ? undefined : `proto.dsgn:${projectKey}:user-flow:v1`} renderThumbnail={renderFlowScreen} openScreen={openFlowScreen} />}
+            {source && flowOpened && <UserFlowWorkspace active={tab === 'User Flow'} projectId={projectKey} files={source.catalog} screens={flowScreens}
+              renderThumbnail={renderFlowScreen} openScreen={openFlowScreen} />}
             <div className={styles.boardHost} hidden={tab !== 'Screens'}>
-              <ScreensBoard active={tab === 'Screens'} files={files} screens={screens} projectKey={projectKey} groupName={source ? projectTitle : 'Field guide'} baseHref={source?.previewBase} revision={revisionId} screen={screen} onSelect={navigate} onPreview={key => {
+              <ScreensBoard onStorageError={reportStorageError} active={tab === 'Screens'} files={files} screens={screens} projectKey={projectKey} groupName={source ? projectTitle : 'Field guide'} baseHref={source?.previewBase} revision={revisionId} screen={screen} onSelect={navigate} onPreview={key => {
                 navigate(key);
                 setTab('Preview');
               }} pins={visibleThreads} activePin={panel === 'Comments' ? currentThread : null} commentRequest={commentRequest}
@@ -832,11 +940,22 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
                 onComment={(key, point, viewport, body) => addThread(key, point, body, viewport, viewport ? undefined : point)} />
             </div>
 
+            {!source && tab === 'User Flow' && <UserFlow files={files} onOpen={key => {
+              setCurrentScreen(key);
+              setTab('Preview');
+              showPanel('Visual Edit');
+            }} />}
+
             {tab === 'Code' && <div className={styles.code}>
               <aside className={styles.fileTree}><b>Files</b>{(Object.keys(files) as FileName[]).map(key => <button key={key} aria-current={key === codeFile} onClick={() => setCodeFile(key)}><FileCode size={15} />{key}{codeDrafts[key] !== undefined && <i />}</button>)}</aside>
-              <div className={styles.codeEditor}><div className={styles.codeHeader}><span>{codeFile}</span><button className={styles.button} disabled={readOnly || codeSaving || runState !== 'idle' || codeDrafts[codeFile] === undefined} onClick={() => {
-                commit({ ...files, [codeFile]: codeValue }, `Edited ${codeFile}`);
-                setCodeDrafts(previous => { const next = { ...previous }; delete next[codeFile]; return next; });
+              <div className={styles.codeEditor}><div className={styles.codeHeader}><span>{codeFile}</span><button className={styles.button} disabled={readOnly || runState !== 'idle' || codeDrafts[codeFile] === undefined} onClick={async () => {
+                if (!(await commit({ ...files, [codeFile]: codeValue }, `Edited ${codeFile}`))) return;
+                setCodeDrafts(previous => {
+                  if (previous[codeFile] !== codeValue) return previous;
+                  const next = { ...previous };
+                  delete next[codeFile];
+                  return next;
+                });
                 setNotice('Code saved');
               }}>Save</button></div>
                 <textarea aria-label={`Source for ${codeFile}`} spellCheck={false} readOnly={readOnly || runState !== 'idle'} value={codeValue} onChange={event => setCodeDrafts({ ...codeDrafts, [codeFile]: event.target.value })} />
@@ -845,9 +964,9 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
           </div>
         </section>
 
-        {!collapsed && <aside className={panel === 'Visual Edit' ? styles.visualInspector : styles.panel} aria-label={panel === 'Visual Edit' ? 'Inspector and chat' : panel} data-picking={pickingForChat}>
-        {panel === 'Visual Edit' ? <div className={styles.visualProperties}>
-          <VisualEditPanel source={files[screenFile(screen)] ?? ''} fileName={screenFile(screen)}
+        {!collapsed && <aside className={panel === 'Visual Edit' ? styles.visualInspector : styles.panel} aria-label={panel === 'Visual Edit' ? 'Properties' : panel} data-picking={pickingForChat}>
+        {panel === 'Visual Edit' ?
+          <VisualEditPanel onEditableTarget={setEditableTarget} source={files[screenFile(screen)] ?? ''} fileName={screenFile(screen)}
             target={selection} ancestry={ancestry} candidates={candidates} busy={false} readOnly={readOnly || runState !== 'idle'}
             error={visualError} previewError="" preview={previewVisual} persist={saveVisual}
             register={registerVisual} onClose={() => openPanel('Agent')} onClearSelection={clearSelection}
@@ -860,7 +979,7 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
               if (hover) highlightWorkbenchTarget(frame, el, 'hover');
               else if (el) selectElement(frame, el, []);
             }} />
-        </div> : <div className={styles.panelHeader}>
+        : <div className={styles.panelHeader}>
             {panel !== 'Agent' && <IconButton label="Back to Agent" onClick={() => openPanel('Agent')}><ArrowLeft /></IconButton>}
             <strong>{panel}</strong>
 
@@ -887,7 +1006,7 @@ export function WorkbenchDemo({ initialTab = 'Preview', source }: { initialTab?:
             </div>
           )}
 
-          {panel !== 'Comments' && <AgentComposer
+          {panel === 'Agent' && <AgentComposer
             inputRef={promptRef} value={prompt} onChange={setPrompt} onSubmit={submitPrompt}
             mentions={mentions} onRemoveMention={removeMention}
             ready={agentConnection === 'ready'} runState={runState} onStop={() => pendingRun.current?.cancel.abort()}

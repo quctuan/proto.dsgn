@@ -876,6 +876,7 @@ import {
   setLiveArtifactPreviewHeaders,
 } from './live-artifacts/http-helpers.js';
 import { registerConnectorRoutes } from './connectors/routes.js';
+import { registerWorkbenchLocalRoutes } from './routes/workbench-local.js';
 import { registerActiveContextRoutes } from './routes/active-context.js';
 import { registerAutomationRoutes } from './routes/automation.js';
 import { registerAttributionRoutes } from './routes/attribution.js';
@@ -8776,6 +8777,8 @@ export async function startServer({
     BUNDLED_PETS_DIR,
     OD_BIN,
   };
+
+  registerWorkbenchLocalRoutes(app, RUNTIME_DATA_DIR);
 
   app.get('/api/health', async (_req, res) => {
     const versionInfo = await readCurrentAppVersionInfo();

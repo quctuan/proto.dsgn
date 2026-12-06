@@ -21,7 +21,6 @@
 .codeHeading { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; min-height:30px; }
 .codeHeading h3 { margin:0; }
 .content pre { margin:0; padding:12px; overflow:auto; border-radius:8px; background:#f4f4f4; font-size:10px; line-height:1.7; user-select:text; }
-:global(body):has(:global(.proto-workspace)[data-sidebar-collapsed=true]) .panel { top:10px; }
 .group { padding:0; margin:0 0 12px; }
 .group summary { list-style:none; display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:34px; color:#333; font-size:12px; font-weight:600; cursor:pointer; border-radius:5px; }
 .group summary::-webkit-details-marker { display:none; }

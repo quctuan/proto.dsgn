@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { fetchProjectFiles, fetchProjectFileText, fetchProjectPreviewBaseHref } from '../../src/providers/registry';
 import { getProject, listConversations } from '../../src/state/projects';
-import { WorkbenchDemo, type Tab, type WorkbenchSource } from './workbench';
+import { Workbench, type Tab, type WorkbenchSource } from './workbench';
 import styles from './workbench.module.css';
 
 export function ProjectWorkbenchEntry({ id, initialTab }: { id: string; initialTab: Tab }) {
@@ -46,6 +46,6 @@ export function ProjectWorkbenchEntry({ id, initialTab }: { id: string; initialT
     return () => { document.title = previous; };
   }, [source]);
 
-  return source ? <WorkbenchDemo key={source.id} source={source} initialTab={initialTab} /> :
+  return source ? <Workbench key={source.id} source={source} initialTab={initialTab} /> :
     <main className={styles.shell}><p className={styles.projectLoad} role={error ? 'alert' : 'status'}>{error || 'Opening project…'}</p></main>;
 }

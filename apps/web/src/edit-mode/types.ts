@@ -56,6 +56,8 @@ export interface ManualEditStyles {
   height: string;
   minHeight: string;
   gap: string;
+  rowGap?: string;
+  columnGap?: string;
   flexDirection: string;
   justifyContent: string;
   alignItems: string;
@@ -79,6 +81,28 @@ export interface ManualEditStyles {
   borderStyle: string;
   borderColor: string;
   borderRadius: string;
+  minWidth?: string;
+  maxWidth?: string;
+  maxHeight?: string;
+  flexWrap?: string;
+  alignContent?: string;
+  alignSelf?: string;
+  justifyItems?: string;
+  justifySelf?: string;
+  gridTemplateColumns?: string;
+  gridTemplateRows?: string;
+  gridAutoFlow?: string;
+  borderTopLeftRadius?: string;
+  borderTopRightRadius?: string;
+  borderBottomRightRadius?: string;
+  borderBottomLeftRadius?: string;
+  overflow?: string;
+  rotate?: string;
+  scale?: string;
+  position?: string;
+  right?: string;
+  bottom?: string;
+  boxShadow?: string;
   /* Free drag-to-reposition writes a translate() here (on top of the element's
      own layout position), persisted like any other inline style. `display` is
      bumped to inline-block for inline elements so the translate takes effect. */
@@ -100,6 +124,8 @@ export interface ManualEditTarget {
   styles: ManualEditStyles;
   computedSummary?: ManualEditComputedSummary;
   parentRect?: ManualEditRect;
+  layoutPosition?: { x: number; y: number };
+  alignmentFrame?: { width: number; height: number; outerWidth: number; outerHeight: number };
   parentDisplay?: string;
   siblingRects?: ManualEditRect[];
   measurements?: ManualEditMeasurement[];
@@ -206,13 +232,16 @@ export type ManualEditBridgeMessage =
 export const MANUAL_EDIT_STYLE_PROPS: readonly (keyof ManualEditStyles)[] = [
   'fontFamily', 'fontSize', 'fontWeight', 'color', 'textAlign', 'lineHeight', 'letterSpacing',
   'width', 'height', 'minHeight',
-  'gap', 'flexDirection', 'justifyContent', 'alignItems',
+  'gap', 'rowGap', 'columnGap', 'flexDirection', 'justifyContent', 'alignItems',
   'backgroundColor', 'opacity',
   'padding', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
   'margin', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft',
   'border', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth',
   'borderStyle', 'borderColor', 'borderRadius',
-  'transform', 'display',
+  'minWidth', 'maxWidth', 'maxHeight', 'flexWrap', 'alignContent', 'alignSelf',
+  'justifyItems', 'justifySelf', 'gridTemplateColumns', 'gridTemplateRows', 'gridAutoFlow',
+  'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius',
+  'overflow', 'boxShadow', 'rotate', 'scale', 'position', 'right', 'bottom', 'transform', 'display',
 ];
 
 export function emptyManualEditStyles(): ManualEditStyles {

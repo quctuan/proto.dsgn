@@ -366,8 +366,7 @@ import {
 } from './html-source-snapshot-cache';
 
 function resolveChromeActionsHost(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('.proto-workspace [data-app-chrome-file-actions="true"]')
-    ?? document.querySelector<HTMLElement>(APP_CHROME_FILE_ACTIONS_SELECTOR)
+  return document.querySelector<HTMLElement>(APP_CHROME_FILE_ACTIONS_SELECTOR)
     ?? document.getElementById(APP_CHROME_FILE_ACTIONS_ID);
 }
 
@@ -9089,9 +9088,8 @@ function HtmlViewer({
     return true;
   }, [manualEditMode, workspaceActive]);
   const setCommentComposerHostRef = useCallback((node: HTMLDivElement | null) => {
-    const host = workspaceView && node ? node.closest<HTMLDivElement>('.proto-workspace__stage') ?? node : node;
-    setCommentComposerHost((current) => (current === host ? current : host));
-  }, [Boolean(workspaceView)]);
+    setCommentComposerHost((current) => (current === node ? current : node));
+  }, []);
   const setCommentPreviewCanvasRef = useCallback((node: HTMLDivElement | null) => {
     setCommentPreviewCanvasNode((current) => (current === node ? current : node));
   }, []);
@@ -13416,8 +13414,8 @@ function HtmlViewer({
           setVisualPreviewError(message.ok ? '' : 'The target changed in this preview. Discard the draft and select the element again.');
           return;
         }
-        if (message.type === 'od-visual-resize') {
-          visualControls.current?.resize(message.id, message.width, message.height);
+        if (message.type === 'od-visual-gesture') {
+          visualControls.current?.gesture(message.id, message.phase, message.values);
           return;
         }
         if (message.type === 'od-visual-shortcut') {
@@ -13864,6 +13862,9 @@ function HtmlViewer({
   exitManualEditModeAfterFlushRef.current = exitManualEditModeAfterFlush;
   const manualEditSafeExitInFlightRef = useRef<Promise<boolean> | null>(null);
   const requestManualEditSafeExitRef = useRef<() => Promise<boolean>>(async () => true);
+  const setEditableTarget = useCallback((id: string | null) => {
+    iframeRef.current?.contentWindow?.postMessage({ type: 'od-visual-handles-enabled', id }, '*');
+  }, []);
   const registerVisualControls = useCallback((controls: VisualEditControls | null) => {
     visualControls.current = controls;
     visualEditRef.current?.register(controls ? {
@@ -16987,7 +16988,7 @@ function HtmlViewer({
     manualEditMode && (!!selectedManualEditTarget || manualEditPageCardActive);
   const manualEditResetAvailable = selectedManualEditTarget ? manualEditDraftDirty : false;
   const workspaceVisualPanel = visualEdit?.enabled && visualEdit.host && workspaceActive
-    ? createPortal(<VisualEditPanel
+    ? createPortal(<VisualEditPanel onEditableTarget={setEditableTarget}
       source={source} fileName={file.name} target={manualEditMode ? selectedManualEditTarget : null}
       ancestry={visualAncestry} candidates={visualCandidates}
       busy={manualEditSaving} readOnly={Boolean(viewerOnly)} error={manualEditError} previewError={visualPreviewError}

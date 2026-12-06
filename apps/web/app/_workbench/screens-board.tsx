@@ -12,6 +12,7 @@ import { FigmaMark } from './figma-mark';
 import { prepareFigmaFrame } from './figma-export';
 import { SharedLayoutBg } from './shared-layout-bg';
 import styles from './screens-board.module.css';
+import { loadLocalState, saveLocalState } from './local-state';
 
 const presets = [
   { label: 'Responsive', w: 900, h: 600, icon: Monitor },
@@ -88,6 +89,7 @@ type Props = {
   activePin: number | null;
   onOpenPin: (id: number) => void;
   visualEdit: boolean;
+  onStorageError: (collection: string, error?: unknown) => void;
   onVisualTool: (enabled: boolean) => void;
   onVisualToolExit: (panel: 'Agent' | 'Comments', action: () => void) => void;
   onVisualPick: (frame: HTMLIFrameElement, screen: Screen, x: number, y: number, parent: boolean) => void;
@@ -98,7 +100,7 @@ function ToolButton({ label, children, pressed, disabled, onClick }: { label: st
   return <Button type="button" size="sm" variant="ghost" className={styles.tool} aria-label={label} title={shortcuts[label] ? `${label} (${shortcuts[label]})` : label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>{children}</Button>;
 }
 
-export function ScreensBoard({ files, screens, active: boardVisible, projectKey, groupName, baseHref, revision, screen, onSelect, onPreview, onComment, pins, activePin, onOpenPin, commentRequest, commentActions, previewPinMove, onPinAnchorsChange, onCommentTool, onClosePin, visualEdit, onVisualTool, onVisualToolExit, onVisualPick, onVisualHover }: Props) {
+export function ScreensBoard({ files, screens, active: boardVisible, projectKey, groupName, baseHref, revision, screen, onSelect, onPreview, onComment, pins, activePin, onOpenPin, commentRequest, commentActions, previewPinMove, onPinAnchorsChange, onStorageError, onCommentTool, onClosePin, visualEdit, onVisualTool, onVisualToolExit, onVisualPick, onVisualHover }: Props) {
   const [history, setHistory] = useState(() => ({ past: [] as Board[], board: createBoard(screens, groupName), future: [] as Board[] }));
   const { board } = history;
   const frameDocuments = useMemo(() => boardVisible ? Object.fromEntries(screens.map(key => [key, renderScreen(files, key, baseHref)])) : {}, [boardVisible, files, screens, baseHref]);
@@ -162,30 +164,28 @@ export function ScreensBoard({ files, screens, active: boardVisible, projectKey,
   const activeThread = effectiveTool === 'pan' || moving ? undefined : pins.find(pin => pin.id === activePin);
 
   useEffect(() => {
-    try {
-      const json = localStorage.getItem(boardStorageKey);
-      if (json) {
-        const saved: Board = JSON.parse(json);
-        if (saved.frameOffsets && saved.names && saved.pinAnchors && Array.isArray(saved.sections) && Array.isArray(saved.notes)) {
-          nextSectionId.current = Math.max(0, ...saved.sections.map(section => section.id)) + 1;
-          nextNoteId.current = Math.max(0, ...saved.notes.map(note => note.id)) + 1;
-          setHistory({ past: [], board: saved, future: [] });
-        }
+    let active = true;
+    void loadLocalState<Board>('board', boardStorageKey, saved => Boolean(
+      saved.frameOffsets && saved.names && saved.pinAnchors && Array.isArray(saved.sections) && Array.isArray(saved.notes)
+    ), projectKey === 'atlas' ? undefined : projectKey).then(saved => {
+      if (!active) return;
+      if (saved) {
+        nextSectionId.current = Math.max(0, ...saved.sections.map(section => section.id)) + 1;
+        nextNoteId.current = Math.max(0, ...saved.notes.map(note => note.id)) + 1;
+        setHistory({ past: [], board: saved, future: [] });
       }
-    } catch {
-      // The canvas remains usable without browser storage.
-    }
-    setBoardLoaded(true);
-  }, [boardStorageKey]);
+      setBoardLoaded(true);
+    }).catch(error => { if (active) onStorageError('Screens', error); });
+    return () => { active = false; };
+  }, [boardStorageKey, onStorageError, projectKey]);
 
   useEffect(() => {
     if (!boardLoaded) return;
-    try {
-      localStorage.setItem(boardStorageKey, JSON.stringify(board));
-    } catch {
-      // Layout changes remain available in the current session.
-    }
-  }, [board, boardLoaded]);
+    void saveLocalState('board', board, projectKey === 'atlas' ? undefined : projectKey).then(
+      () => onStorageError('Screens'),
+      error => onStorageError('Screens', error),
+    );
+  }, [board, boardLoaded, onStorageError, projectKey]);
 
   const appliedPreviewMove = useRef(previewPinMove);
   useEffect(() => {
@@ -791,7 +791,7 @@ export function ScreensBoard({ files, screens, active: boardVisible, projectKey,
     onClosePin();
   }
 
-  return <div ref={root} className={styles.root} onKeyDown={event => {
+  return <div ref={root} className={styles.root} inert={!boardLoaded} aria-busy={!boardLoaded} onKeyDown={event => {
     if (event.key === 'Escape' && activeThread) {
       event.stopPropagation();
       closeThread();

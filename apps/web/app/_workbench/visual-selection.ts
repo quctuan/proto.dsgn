@@ -15,6 +15,20 @@ export function workbenchTarget(element: Element): ManualEditTarget {
   const tagName = element.tagName.toLowerCase();
   const text = (element.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
   const rect = element.getBoundingClientRect();
+  const html = element instanceof browser.HTMLElement ? element : null;
+  const positioningParent = html?.offsetParent;
+  // The root body can be the reported offset parent even when the viewport
+  // is the containing block. Enable align-to-parent for a definite box.
+  const alignmentFrame = computed.position === 'absolute' && html && positioningParent
+    && (positioningParent !== element.ownerDocument.body || browser.getComputedStyle(positioningParent).position !== 'static')
+    && ![computed.marginLeft, computed.marginRight, computed.marginTop, computed.marginBottom].includes('auto')
+    ? {
+        width: positioningParent.clientWidth,
+        height: positioningParent.clientHeight,
+        outerWidth: html.offsetWidth + parseFloat(computed.marginLeft) + parseFloat(computed.marginRight),
+        outerHeight: html.offsetHeight + parseFloat(computed.marginTop) + parseFloat(computed.marginBottom),
+      }
+    : undefined;
   const styles = emptyManualEditStyles();
   for (const key of MANUAL_EDIT_STYLE_PROPS) styles[key] = computed.getPropertyValue(visualEditCssName(key));
   const computedSummary = {
@@ -34,7 +48,8 @@ export function workbenchTarget(element: Element): ManualEditTarget {
     rect: { x: rect.x, y: rect.y, width: Math.round(rect.width), height: Math.round(rect.height) },
     fields: {},
     attributes: Object.fromEntries(Array.from(element.attributes).map(attr => [attr.name, attr.value])),
-    styles, computedSummary, colorTokens,
+    styles, computedSummary, colorTokens, alignmentFrame,
+    layoutPosition: html ? { x: html.offsetLeft, y: html.offsetTop } : undefined,
     isLayoutContainer: /flex|grid/.test(computed.display),
     parentDisplay: element.parentElement ? browser.getComputedStyle(element.parentElement).display : undefined,
     outerHtml: '',
