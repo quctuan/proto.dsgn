@@ -233,3 +233,149 @@ export function toneToArcPoint(cx: number, cy: number, radius: number, tone: num
     y: cy + Math.sin(rad) * radius,
   };
 }
+
+export interface PetalHoverOffset {
+  dx: number;
+  dy: number;
+  scale: number;
+  isHovered: boolean;
+}
+
+const MAGNETIC_INFLUENCE_RADIUS = 84;
+const MAGNETIC_PEAK_DIST = 28;
+const MAGNETIC_FORCE_SCALE = 13.5;
+const MAX_DISC_RADIAL_OFFSET = 62;
+
+/** Returns a petal's static rest coordinates relative to the inner white disc center. */
+export function getPetalRestCoord(petal: PetalSwatch): { x: number; y: number } {
+  const rad = (petal.angleDeg * Math.PI) / 180;
+  return {
+    x: Math.cos(rad) * petal.radius,
+    y: Math.sin(rad) * petal.radius,
+  };
+}
+
+/**
+ * Resolves which petal is under pointer `(x, y)` (relative to disc center) purely
+ * from static rest geometry in visual stacking order (center -> inner -> outer),
+ * completely eliminating hit-target feedback loops while petals animate.
+ */
+export function findHoveredPetal(
+  petals: readonly PetalSwatch[],
+  x: number,
+  y: number,
+): PetalSwatch | null {
+  const center = petals.find((p) => p.ring === 'center');
+  if (center && Math.hypot(x, y) <= center.size / 2) {
+    return center;
+  }
+
+  let bestInner: PetalSwatch | null = null;
+  let bestInnerDist = Infinity;
+  for (const p of petals) {
+    if (p.ring !== 'inner') continue;
+    const c = getPetalRestCoord(p);
+    const d = Math.hypot(x - c.x, y - c.y);
+    if (d <= p.size / 2 && d < bestInnerDist) {
+      bestInner = p;
+      bestInnerDist = d;
+    }
+  }
+  if (bestInner) return bestInner;
+
+  let bestOuter: PetalSwatch | null = null;
+  let bestOuterDist = Infinity;
+  for (const p of petals) {
+    if (p.ring !== 'outer') continue;
+    const c = getPetalRestCoord(p);
+    const d = Math.hypot(x - c.x, y - c.y);
+    if (d <= p.size / 2 + 1.5 && d < bestOuterDist) {
+      bestOuter = p;
+      bestOuterDist = d;
+    }
+  }
+  return bestOuter;
+}
+
+/**
+ * Computes continuous C-infinity magnetic repulsion offsets from pointer `(x, y)`
+ * relative to the inner disc center. Repulsion is smoothly ~0 directly under the
+ * pointer, peaks smoothly (~6.7px) at adjacent neighbor distance (~24-28px), and
+ * decays to 0 across the disc — zero discontinuity when crossing petal edges.
+ */
+export function computeMagneticFieldOffsets(
+  petals: readonly PetalSwatch[],
+  pointer: { x: number; y: number } | null,
+  activePetalId: string | null,
+): Record<string, PetalHoverOffset> {
+  const result: Record<string, PetalHoverOffset> = {};
+
+  for (const p of petals) {
+    if (!pointer) {
+      result[p.id] = { dx: 0, dy: 0, scale: 1, isHovered: false };
+      continue;
+    }
+
+    const pos = getPetalRestCoord(p);
+    const vx = pos.x - pointer.x;
+    const vy = pos.y - pointer.y;
+    const dist = Math.hypot(vx, vy);
+    const isHovered = p.id === activePetalId;
+    const damping = p.ring === 'center' ? 0.45 : 1;
+
+    let dx = 0;
+    let dy = 0;
+    let normPush = 0;
+
+    if (dist > 0.001 && dist < MAGNETIC_INFLUENCE_RADIUS) {
+      const ratio = dist / MAGNETIC_PEAK_DIST;
+      // Smooth Rayleigh-like kernel: 0 at d=0, peaks at d=MAGNETIC_PEAK_DIST
+      const kernel = Math.pow(ratio, 3) * Math.exp(3 * (1 - ratio));
+      const windowFactor = Math.pow(1 - dist / MAGNETIC_INFLUENCE_RADIUS, 2);
+      const push = MAGNETIC_FORCE_SCALE * kernel * windowFactor * damping;
+      normPush = clamp(push / 7, 0, 1);
+
+      dx = (vx / dist) * push;
+      dy = (vy / dist) * push;
+
+      // Keep displaced petal comfortably inside the 162px inner disc
+      const nextX = pos.x + dx;
+      const nextY = pos.y + dy;
+      const nextR = Math.hypot(nextX, nextY);
+      const maxR = MAX_DISC_RADIAL_OFFSET - (p.size - 34) / 2;
+      if (nextR > maxR && nextR > 0.001) {
+        const clampRatio = maxR / nextR;
+        dx = nextX * clampRatio - pos.x;
+        dy = nextY * clampRatio - pos.y;
+      }
+    }
+
+    // Continuous Gaussian lift near pointer + subtle yield on pushed neighbors
+    const liftMax = p.ring === 'center' ? 0.1 : 0.15;
+    const lift = liftMax * Math.exp(-Math.pow(dist / 17, 2));
+    const yieldScale = 0.03 * normPush;
+    const scale = Number((1 + lift - yieldScale).toFixed(3));
+
+    result[p.id] = {
+      dx: Number(dx.toFixed(2)),
+      dy: Number(dy.toFixed(2)),
+      scale,
+      isHovered,
+    };
+  }
+
+  return result;
+}
+
+/**
+ * Convenience wrapper computing magnetic repulsion offsets centered on a given
+ * petal's rest position (used for keyboard focus & deterministic unit tests).
+ */
+export function computePetalHoverOffsets(
+  petals: readonly PetalSwatch[],
+  hoveredPetalId: string | null,
+): Record<string, PetalHoverOffset> {
+  const hovered = hoveredPetalId ? petals.find((p) => p.id === hoveredPetalId) ?? null : null;
+  if (!hovered) return computeMagneticFieldOffsets(petals, null, null);
+  return computeMagneticFieldOffsets(petals, getPetalRestCoord(hovered), hovered.id);
+}

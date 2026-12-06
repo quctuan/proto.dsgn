@@ -1,16 +1,29 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   ARC_END_DEG,
   ARC_START_DEG,
+  computeMagneticFieldOffsets,
   computeSelectedHex,
+  findHoveredPetal,
   getFixedPetalHex,
+  getPetalRestCoord,
   hexToHsl,
   hslToHex,
   parseCssColorToHex,
   pointerToArcTone,
   RADIAL_PICKER_PETALS,
   toneToArcPoint,
+  type PetalHoverOffset,
   type PetalSwatch,
 } from './radial-color-math';
 import styles from './RadialColorPicker.module.css';
@@ -33,6 +46,24 @@ const DISC_CX = 42 + 98; // 140
 const DISC_CY = 12 + 98; // 110
 const INNER_CENTER = 81; // 162px inner white disc / 2
 const ARC_RADIUS = 116;
+
+// Silky under-critically-damped spring (zeta ~ 0.84) for velocity-preserving petal repulsion
+const SPRING_STIFFNESS = 220;
+const SPRING_DAMPING = 25;
+
+interface PetalSpringState {
+  x: number;
+  y: number;
+  scale: number;
+  vx: number;
+  vy: number;
+  vScale: number;
+}
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 function describeArcPath(cx: number, cy: number, r: number, startDeg: number, endDeg: number): string {
   const start = toneToArcPoint(cx, cy, r, 0);
@@ -66,8 +97,173 @@ export function RadialColorPicker({
     return { h: parsedHsl.h, s: parsedHsl.s };
   });
 
-  const [hoveredHex, setHoveredHex] = useState<string | null>(null);
+  const [hoveredPetalId, setHoveredPetalId] = useState<string | null>(null);
   const draggingArcRef = useRef(false);
+  const discRef = useRef<HTMLDivElement>(null);
+  const petalElsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const hoveredIdRef = useRef<string | null>(null);
+  const pressedIdRef = useRef<string | null>(null);
+  const pointerPosRef = useRef<{ x: number; y: number } | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const lastFrameRef = useRef<number>(0);
+
+  const springStatesRef = useRef<Map<string, PetalSpringState>>(
+    new Map(
+      RADIAL_PICKER_PETALS.map((p) => [
+        p.id,
+        { x: 0, y: 0, scale: 1, vx: 0, vy: 0, vScale: 0 },
+      ]),
+    ),
+  );
+  const springTargetsRef = useRef<Record<string, PetalHoverOffset>>(
+    computeMagneticFieldOffsets(RADIAL_PICKER_PETALS, null, null),
+  );
+
+  const applyTransformToDom = useCallback((id: string, x: number, y: number, scale: number) => {
+    const el = petalElsRef.current.get(id);
+    if (!el) return;
+    if (Math.abs(x) < 0.01 && Math.abs(y) < 0.01 && Math.abs(scale - 1) < 0.0005) {
+      el.style.transform = 'translate3d(-50%, -50%, 0) scale(1)';
+    } else {
+      el.style.transform = `translate3d(calc(-50% + ${x.toFixed(2)}px), calc(-50% + ${y.toFixed(2)}px), 0) scale(${scale.toFixed(4)})`;
+    }
+  }, []);
+
+  const stepSprings = useCallback(
+    (now: number) => {
+      const dt = lastFrameRef.current ? Math.min(0.032, Math.max(0.001, (now - lastFrameRef.current) / 1000)) : 1 / 60;
+      lastFrameRef.current = now;
+      const targets = springTargetsRef.current;
+      const pressedId = pressedIdRef.current;
+      const substeps = 2;
+      const h = dt / substeps;
+      let anyActive = false;
+
+      for (const petal of RADIAL_PICKER_PETALS) {
+        const state = springStatesRef.current.get(petal.id);
+        if (!state) continue;
+        const target = targets[petal.id] ?? { dx: 0, dy: 0, scale: 1, isHovered: false };
+        const tScale = pressedId === petal.id ? target.scale * 0.92 : target.scale;
+
+        for (let step = 0; step < substeps; step += 1) {
+          const ax = SPRING_STIFFNESS * (target.dx - state.x) - SPRING_DAMPING * state.vx;
+          const ay = SPRING_STIFFNESS * (target.dy - state.y) - SPRING_DAMPING * state.vy;
+          const aScale = SPRING_STIFFNESS * (tScale - state.scale) - SPRING_DAMPING * state.vScale;
+
+          state.vx += ax * h;
+          state.vy += ay * h;
+          state.vScale += aScale * h;
+
+          state.x += state.vx * h;
+          state.y += state.vy * h;
+          state.scale += state.vScale * h;
+        }
+
+        const settled =
+          Math.abs(target.dx - state.x) < 0.02 &&
+          Math.abs(target.dy - state.y) < 0.02 &&
+          Math.abs(tScale - state.scale) < 0.0008 &&
+          Math.abs(state.vx) < 0.02 &&
+          Math.abs(state.vy) < 0.02 &&
+          Math.abs(state.vScale) < 0.002;
+
+        if (settled) {
+          state.x = target.dx;
+          state.y = target.dy;
+          state.scale = tScale;
+          state.vx = 0;
+          state.vy = 0;
+          state.vScale = 0;
+        } else {
+          anyActive = true;
+        }
+
+        applyTransformToDom(petal.id, state.x, state.y, state.scale);
+      }
+
+      if (anyActive) {
+        rafRef.current = window.requestAnimationFrame(stepSprings);
+      } else {
+        rafRef.current = null;
+        lastFrameRef.current = 0;
+      }
+    },
+    [applyTransformToDom],
+  );
+
+  const wakeSprings = useCallback(() => {
+    if (prefersReducedMotion()) {
+      const targets = springTargetsRef.current;
+      for (const petal of RADIAL_PICKER_PETALS) {
+        const state = springStatesRef.current.get(petal.id);
+        if (state) {
+          state.x = 0;
+          state.y = 0;
+          state.scale = 1;
+          state.vx = 0;
+          state.vy = 0;
+          state.vScale = 0;
+        }
+        const t = targets[petal.id];
+        applyTransformToDom(petal.id, 0, 0, t?.isHovered ? 1 : 1);
+      }
+      return;
+    }
+    if (rafRef.current === null && typeof window !== 'undefined') {
+      lastFrameRef.current = 0;
+      rafRef.current = window.requestAnimationFrame(stepSprings);
+    }
+  }, [applyTransformToDom, stepSprings]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, []);
+
+  const updateMagneticField = useCallback(
+    (pointer: { x: number; y: number } | null, nextHoveredId: string | null) => {
+      pointerPosRef.current = pointer;
+      springTargetsRef.current = computeMagneticFieldOffsets(
+        RADIAL_PICKER_PETALS,
+        pointer,
+        nextHoveredId,
+      );
+      if (hoveredIdRef.current !== nextHoveredId) {
+        hoveredIdRef.current = nextHoveredId;
+        setHoveredPetalId(nextHoveredId);
+      }
+      wakeSprings();
+    },
+    [wakeSprings],
+  );
+
+  const handleDiscPointerMove = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      const disc = discRef.current;
+      if (!disc) return;
+      const rect = disc.getBoundingClientRect();
+      const mx = e.clientX - (rect.left + rect.width / 2);
+      const my = e.clientY - (rect.top + rect.height / 2);
+      if (Math.hypot(mx, my) > INNER_CENTER + 4) {
+        if (pointerPosRef.current !== null || hoveredIdRef.current !== null) {
+          updateMagneticField(null, null);
+        }
+        return;
+      }
+      const hit = findHoveredPetal(RADIAL_PICKER_PETALS, mx, my);
+      updateMagneticField({ x: mx, y: my }, hit?.id ?? null);
+    },
+    [updateMagneticField],
+  );
+
+  const handleDiscPointerLeave = useCallback(() => {
+    pressedIdRef.current = null;
+    updateMagneticField(null, null);
+  }, [updateMagneticField]);
 
   // Selected hex drives the thick outer ring, center circle, and arc thumb fill (Rune Icons exact behavior)
   const selectedHex = useMemo(
@@ -162,6 +358,13 @@ export function RadialColorPicker({
 
   const arcMidColor =
     activeHueSat.s >= 6 ? hslToHex(activeHueSat.h, activeHueSat.s, 52) : '#9ca3af';
+
+  const hoveredHex = useMemo(() => {
+    if (!hoveredPetalId) return null;
+    const petal = RADIAL_PICKER_PETALS.find((p) => p.id === hoveredPetalId);
+    if (!petal) return null;
+    return petal.ring === 'center' ? selectedHex : getFixedPetalHex(petal);
+  }, [hoveredPetalId, selectedHex]);
 
   const readoutHex = hoveredHex ?? selectedHex;
 
@@ -286,19 +489,23 @@ export function RadialColorPicker({
           data-testid="radial-outer-ring"
         >
           {/* Crisp inner white disc holding fixed palette petals + live selected center circle */}
-          <div className={styles.flowerDisc}>
+          <div
+            ref={discRef}
+            className={styles.flowerDisc}
+            data-testid="radial-flower-disc"
+            onPointerMove={handleDiscPointerMove}
+            onPointerLeave={handleDiscPointerLeave}
+            onMouseLeave={handleDiscPointerLeave}
+          >
             {RADIAL_PICKER_PETALS.map((petal, idx) => {
-              const rad = (petal.angleDeg * Math.PI) / 180;
-              const left = INNER_CENTER + Math.cos(rad) * petal.radius;
-              const top = INNER_CENTER + Math.sin(rad) * petal.radius;
+              const restCoord = getPetalRestCoord(petal);
+              const left = INNER_CENTER + restCoord.x;
+              const top = INNER_CENTER + restCoord.y;
               const isCenter = petal.ring === 'center';
               // Fixed palette color for outer/inner petals; live selected color for center circle
               const displayHex = isCenter ? selectedHex : getFixedPetalHex(petal);
               const isSelected = !isCenter && activeHueSat.petalId === petal.id;
-
-              const hoverPush = petal.ring === 'outer' ? 4.5 : petal.ring === 'inner' ? 2.5 : 0;
-              const hoverX = (Math.cos(rad) * hoverPush).toFixed(2);
-              const hoverY = (Math.sin(rad) * hoverPush).toFixed(2);
+              const isHovered = hoveredPetalId === petal.id;
 
               const ringClass =
                 petal.ring === 'outer'
@@ -313,22 +520,51 @@ export function RadialColorPicker({
                 width: petal.size,
                 height: petal.size,
                 backgroundColor: displayHex,
-                '--hover-x': `${hoverX}px`,
-                '--hover-y': `${hoverY}px`,
                 '--bloom-delay': `${Math.min(idx, 12) * 12}ms`,
               } as CSSProperties;
 
               return (
                 <button
                   key={petal.id}
+                  ref={(node) => {
+                    if (node) petalElsRef.current.set(petal.id, node);
+                    else petalElsRef.current.delete(petal.id);
+                  }}
                   type="button"
                   className={`${styles.petal} ${ringClass}`}
                   aria-label={isCenter ? `Selected color ${displayHex}` : `${petal.label} ${displayHex}`}
                   aria-pressed={isSelected}
+                  data-hovered={isHovered ? 'true' : undefined}
                   data-testid={isCenter ? 'radial-center-swatch' : `radial-petal-${petal.id}`}
                   style={petalStyle}
-                  onMouseEnter={() => setHoveredHex(displayHex)}
-                  onMouseLeave={() => setHoveredHex(null)}
+                  onMouseEnter={() => {
+                    // Fallback for synthetic hover / non-pointer devices; continuous pointerMove overrides
+                    if (!pointerPosRef.current) {
+                      updateMagneticField(restCoord, petal.id);
+                    }
+                  }}
+                  onFocus={() => updateMagneticField(restCoord, petal.id)}
+                  onBlur={() => {
+                    if (!pointerPosRef.current && hoveredIdRef.current === petal.id) {
+                      updateMagneticField(null, null);
+                    }
+                  }}
+                  onPointerDown={() => {
+                    pressedIdRef.current = petal.id;
+                    wakeSprings();
+                  }}
+                  onPointerUp={() => {
+                    if (pressedIdRef.current === petal.id) {
+                      pressedIdRef.current = null;
+                      wakeSprings();
+                    }
+                  }}
+                  onPointerCancel={() => {
+                    if (pressedIdRef.current === petal.id) {
+                      pressedIdRef.current = null;
+                      wakeSprings();
+                    }
+                  }}
                   onClick={() => selectPetal(petal)}
                 />
               );

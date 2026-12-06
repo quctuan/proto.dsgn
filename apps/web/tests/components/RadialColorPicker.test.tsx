@@ -3,8 +3,11 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  computeMagneticFieldOffsets,
   computePetalHex,
+  computePetalHoverOffsets,
   computeSelectedHex,
+  findHoveredPetal,
   getFixedPetalHex,
   hexToHsl,
   hslToHex,
@@ -103,6 +106,62 @@ describe('RadialColorPicker & color math (Rune Icons style)', () => {
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
+
+    anchor.remove();
+  });
+
+  it('computes continuous magnetic repulsion without boundary jumps and settles cleanly to rest after click', () => {
+    const rest = computePetalHoverOffsets(RADIAL_PICKER_PETALS, null);
+    expect(rest['outer-3']).toEqual({ dx: 0, dy: 0, scale: 1, isHovered: false });
+
+    // Static hit-testing resolves center, inner, and outer petals in visual stacking order
+    expect(findHoveredPetal(RADIAL_PICKER_PETALS, 0, 0)?.id).toBe('center-neutral');
+    expect(findHoveredPetal(RADIAL_PICKER_PETALS, 46, 0)?.id).toBe('outer-3');
+    expect(findHoveredPetal(RADIAL_PICKER_PETALS, 80, 80)).toBeNull();
+
+    // Hovering Orange (outer-3, angle 0 deg, right side) enlarges it in place and pushes neighbors away smoothly
+    const hovered = computePetalHoverOffsets(RADIAL_PICKER_PETALS, 'outer-3');
+    expect(hovered['outer-3']?.isHovered).toBe(true);
+    expect(hovered['outer-3']!.dx).toBe(0);
+    expect(hovered['outer-3']!.dy).toBe(0);
+    expect(hovered['outer-3']!.scale).toBeGreaterThan(1.1);
+    // Adjacent outer-2 (Coral, above-right) pushed upward (dy < 0)
+    expect(hovered['outer-2']!.dy).toBeLessThan(-2);
+    // Adjacent outer-4 (Amber, below-right) pushed downward (dy > 0)
+    expect(hovered['outer-4']!.dy).toBeGreaterThan(2);
+    // Opposite outer-9 (Blue, left side) unaffected
+    expect(hovered['outer-9']).toEqual({ dx: 0, dy: 0, scale: 1, isHovered: false });
+
+    // Continuity check across boundary between outer-3 (46, 0) and outer-4 (39.8, 23): tiny pointer step = tiny delta
+    const beforeMid = computeMagneticFieldOffsets(RADIAL_PICKER_PETALS, { x: 43, y: 11 }, 'outer-3');
+    const afterMid = computeMagneticFieldOffsets(RADIAL_PICKER_PETALS, { x: 42.8, y: 12 }, 'outer-4');
+    expect(Math.abs(beforeMid['outer-3']!.dy - afterMid['outer-3']!.dy)).toBeLessThan(0.8);
+    expect(Math.abs(beforeMid['outer-4']!.dy - afterMid['outer-4']!.dy)).toBeLessThan(0.8);
+
+    const anchor = document.createElement('button');
+    document.body.appendChild(anchor);
+    render(
+      <RadialColorPicker
+        value="#2563eb"
+        anchorEl={anchor}
+        label="Fill"
+        onChange={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const disc = screen.getByTestId('radial-flower-disc');
+    const orangeBtn = screen.getByTestId('radial-petal-outer-3');
+
+    fireEvent.mouseEnter(orangeBtn);
+    expect(orangeBtn).toHaveAttribute('data-hovered', 'true');
+
+    fireEvent.click(orangeBtn);
+    fireEvent.pointerLeave(disc);
+
+    // After clicking and leaving disc, selected petal is no longer hovered and rests at normal size
+    expect(orangeBtn).not.toHaveAttribute('data-hovered');
+    expect(orangeBtn).toHaveAttribute('aria-pressed', 'true');
 
     anchor.remove();
   });
