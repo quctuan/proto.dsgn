@@ -28,6 +28,14 @@ import {
 } from './radial-color-math';
 import styles from './RadialColorPicker.module.css';
 
+export interface RadialColorSwatchToken {
+  name: string;
+  /** Preview hex/CSS color rendered in the swatch chip */
+  previewColor: string;
+  /** Value emitted via onChange when clicked (e.g. hex or var(--token)) */
+  value: string;
+}
+
 export interface RadialColorPickerProps {
   /** Current CSS color value (hex, rgb, rgba, etc.) */
   value: string;
@@ -35,9 +43,26 @@ export interface RadialColorPickerProps {
   anchorEl: HTMLElement | null;
   /** Accessible label for the color picker dialog */
   label: string;
-  onChange: (hex: string) => void;
+  /** Optional Design System / @theme color tokens surfaced as quick swatches */
+  tokens?: readonly RadialColorSwatchToken[];
+  onChange: (color: string) => void;
   onClose: () => void;
 }
+
+const TAILWIND_QUICK_SWATCHES: ReadonlyArray<{ name: string; hex: string }> = [
+  { name: 'white', hex: '#ffffff' },
+  { name: 'slate-100', hex: '#f1f5f9' },
+  { name: 'slate-400', hex: '#94a3b8' },
+  { name: 'slate-700', hex: '#334155' },
+  { name: 'zinc-950', hex: '#09090b' },
+  { name: 'blue-600', hex: '#2563eb' },
+  { name: 'indigo-600', hex: '#4f46e5' },
+  { name: 'violet-600', hex: '#7c3aed' },
+  { name: 'emerald-600', hex: '#059669' },
+  { name: 'amber-500', hex: '#f59e0b' },
+  { name: 'rose-600', hex: '#e11d48' },
+  { name: 'sky-500', hex: '#0ea5e9' },
+];
 
 // Stage geometry: 248x224 stage with 196px outer colored ring at (42, 12)
 const STAGE_W = 248;
@@ -76,13 +101,18 @@ export function RadialColorPicker({
   value,
   anchorEl,
   label,
+  tokens,
   onChange,
   onClose,
 }: RadialColorPickerProps) {
   const gradId = useId();
+  const popoverRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const parsedHex = useMemo(() => parseCssColorToHex(value), [value]);
   const parsedHsl = useMemo(() => (parsedHex ? hexToHsl(parsedHex) : null), [parsedHex]);
+  const [paletteTab, setPaletteTab] = useState<'tokens' | 'tailwind'>(() =>
+    tokens && tokens.length > 0 ? 'tokens' : 'tailwind',
+  );
 
   // Tone in [0..1] along the curved left lightness arc (1 = top bright white, 0 = bottom dark black)
   const [tone, setTone] = useState<number>(() => {
@@ -277,8 +307,8 @@ export function RadialColorPicker({
     if (!anchorEl) return;
     const updatePosition = () => {
       const r = anchorEl.getBoundingClientRect();
-      const popW = STAGE_W + 8;
-      const popH = STAGE_H + 18;
+      const popW = STAGE_W + 16;
+      const popH = STAGE_H + 116;
       const preferredLeft = r.left - popW - 14;
       const left =
         preferredLeft >= 12
@@ -300,7 +330,7 @@ export function RadialColorPicker({
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
-      if (stageRef.current?.contains(target)) return;
+      if (popoverRef.current?.contains(target)) return;
       if (anchorEl?.contains(target)) return;
       onClose();
     };
@@ -348,6 +378,18 @@ export function RadialColorPicker({
     onChange(hex);
   }
 
+  function selectHexOrToken(nextValue: string, previewColor: string) {
+    const hex = parseCssColorToHex(previewColor);
+    if (hex) {
+      const hsl = hexToHsl(hex);
+      if (hsl) {
+        setActiveHueSat(hsl.s < 6 ? { h: 0, s: 0, petalId: 'center-neutral' } : { h: hsl.h, s: hsl.s });
+        setTone(Math.min(1, Math.max(0, hsl.l / 100)));
+      }
+    }
+    onChange(nextValue);
+  }
+
   const arcPath = useMemo(
     () => describeArcPath(DISC_CX, DISC_CY, ARC_RADIUS, ARC_START_DEG, ARC_END_DEG),
     [],
@@ -367,11 +409,13 @@ export function RadialColorPicker({
   }, [hoveredPetalId, selectedHex]);
 
   const readoutHex = hoveredHex ?? selectedHex;
+  const hasTokens = Boolean(tokens && tokens.length > 0);
 
   if (typeof document === 'undefined') return null;
 
   return createPortal(
     <div
+      ref={popoverRef}
       className={styles.popover}
       style={{ left: pos.left, top: pos.top }}
       role="dialog"
@@ -502,7 +546,6 @@ export function RadialColorPicker({
               const left = INNER_CENTER + restCoord.x;
               const top = INNER_CENTER + restCoord.y;
               const isCenter = petal.ring === 'center';
-              // Fixed palette color for outer/inner petals; live selected color for center circle
               const displayHex = isCenter ? selectedHex : getFixedPetalHex(petal);
               const isSelected = !isCenter && activeHueSat.petalId === petal.id;
               const isHovered = hoveredPetalId === petal.id;
@@ -538,7 +581,6 @@ export function RadialColorPicker({
                   data-testid={isCenter ? 'radial-center-swatch' : `radial-petal-${petal.id}`}
                   style={petalStyle}
                   onMouseEnter={() => {
-                    // Fallback for synthetic hover / non-pointer devices; continuous pointerMove overrides
                     if (!pointerPosRef.current) {
                       updateMagneticField(restCoord, petal.id);
                     }
@@ -576,6 +618,66 @@ export function RadialColorPicker({
         <div className={styles.hexReadout} aria-live="polite">
           {readoutHex}
         </div>
+      </div>
+
+      {/* Design System Tokens + Tailwind Quick Palette Tray */}
+      <div className={styles.swatchTray} aria-label="Palette swatches">
+        <div className={styles.swatchTabs} role="tablist" aria-label="Color palette source">
+          {hasTokens && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={paletteTab === 'tokens'}
+              className={styles.swatchTab}
+              onClick={() => setPaletteTab('tokens')}
+            >
+              Tokens ({tokens!.length})
+            </button>
+          )}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={paletteTab === 'tailwind' || !hasTokens}
+            className={styles.swatchTab}
+            onClick={() => setPaletteTab('tailwind')}
+          >
+            Tailwind
+          </button>
+        </div>
+
+        {hasTokens && paletteTab === 'tokens' ? (
+          <div className={styles.tokenList} data-testid="radial-token-swatches">
+            {tokens!.slice(0, 12).map((tok) => (
+              <button
+                key={tok.name}
+                type="button"
+                className={styles.tokenChip}
+                title={`${tok.name} · ${tok.previewColor}`}
+                aria-label={`Token ${tok.name}`}
+                aria-pressed={value === tok.value || value.toLowerCase() === tok.previewColor.toLowerCase()}
+                onClick={() => selectHexOrToken(tok.value, tok.previewColor)}
+              >
+                <span className={styles.tokenDot} style={{ backgroundColor: tok.previewColor }} />
+                <span className={styles.tokenLabel}>{tok.name}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className={styles.twGrid} data-testid="radial-tailwind-swatches">
+            {TAILWIND_QUICK_SWATCHES.map((swatch) => (
+              <button
+                key={swatch.name}
+                type="button"
+                className={styles.twSwatch}
+                title={`Tailwind ${swatch.name} (${swatch.hex})`}
+                aria-label={`Tailwind ${swatch.name}`}
+                aria-pressed={selectedHex.toLowerCase() === swatch.hex}
+                style={{ backgroundColor: swatch.hex }}
+                onClick={() => selectHexOrToken(swatch.hex, swatch.hex)}
+              />
+            ))}
+          </div>
+        )}
       </div>
     </div>,
     document.body,

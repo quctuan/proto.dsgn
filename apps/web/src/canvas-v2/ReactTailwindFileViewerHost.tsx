@@ -29,6 +29,7 @@ import {
   ReactTailwindPreviewFrame,
   type ReactTailwindPreviewHandle,
 } from './ReactTailwindPreviewFrame';
+import { useAtomicFileHistory } from './useAtomicFileHistory';
 import { useCanvasSelection } from './useCanvasSelection';
 
 const SUPPORTED_PROJECT_EXT_RE = /\.(tsx|ts|jsx|js|css)$/i;
@@ -191,6 +192,7 @@ export function ReactTailwindFileViewerHost({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [computedSummary, setComputedSummary] = useState<Record<string, string> | null>(null);
+  const atomicHistory = useAtomicFileHistory(file.name);
   const {
     selectedOid,
     setSelectedOid,
@@ -279,10 +281,11 @@ export function ReactTailwindFileViewerHost({
       }
       setError('');
       setProjectFiles((prev) => ({ ...prev, [file.name]: next }));
+      atomicHistory.record(file.name, base, next);
       onFileSaved?.();
       return true;
     },
-    [viewerOnly, projectId, file.name, workspaceContext, onFileSaved],
+    [viewerOnly, projectId, file.name, workspaceContext, onFileSaved, atomicHistory],
   );
 
   const handlePatchCommands = useCallback(
@@ -396,7 +399,13 @@ export function ReactTailwindFileViewerHost({
               openAI={visualEdit.openAI}
               onOidRemap={applyOidRemap}
               themeTokens={themeTokens}
-              history={{ undo: false, redo: false, run: () => {} }}
+              history={{
+                undo: atomicHistory.canUndo,
+                redo: atomicHistory.canRedo,
+                run: (redo) => {
+                  void atomicHistory.run(file.name, source, persistSource, redo);
+                },
+              }}
               pick={(id, hover) => {
                 if (hover) setHoverOid(id);
                 else setSelectedOid(id);

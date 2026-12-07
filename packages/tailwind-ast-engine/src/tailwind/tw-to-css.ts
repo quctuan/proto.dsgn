@@ -53,6 +53,11 @@ export function tailwindClassesToStyleMap(classes: readonly string[]): Record<st
     // Skip responsive/state variants for base property display
     if (cls.includes(':')) continue;
 
+    if (cls === 'static' || cls === 'relative' || cls === 'absolute' || cls === 'fixed' || cls === 'sticky') {
+      out.position = cls;
+      continue;
+    }
+
     if (cls === 'flex' || cls === 'inline-flex' || cls === 'grid' || cls === 'block' || cls === 'inline-block' || cls === 'inline') {
       out.display = cls;
       continue;
@@ -93,6 +98,19 @@ export function tailwindClassesToStyleMap(classes: readonly string[]): Record<st
       if (map[v]) out.alignItems = map[v];
       continue;
     }
+    if (cls.startsWith('self-')) {
+      const v = cls.slice('self-'.length);
+      const map: Record<string, string> = {
+        auto: 'auto',
+        start: 'flex-start',
+        center: 'center',
+        end: 'flex-end',
+        stretch: 'stretch',
+        baseline: 'baseline',
+      };
+      if (map[v]) out.alignSelf = map[v];
+      continue;
+    }
 
     if (cls.startsWith('gap-x-')) { out.columnGap = resolveSpacing(cls.slice(6)); continue; }
     if (cls.startsWith('gap-y-')) { out.rowGap = resolveSpacing(cls.slice(6)); continue; }
@@ -117,6 +135,18 @@ export function tailwindClassesToStyleMap(classes: readonly string[]): Record<st
     if (cls.startsWith('pl-')) { out.paddingLeft = resolveSpacing(cls.slice(3)); continue; }
 
     if (cls.startsWith('m-')) { out.margin = resolveSpacing(cls.slice(2)); continue; }
+    if (cls.startsWith('mx-')) {
+      const v = resolveSpacing(cls.slice(3));
+      out.marginLeft = v;
+      out.marginRight = v;
+      continue;
+    }
+    if (cls.startsWith('my-')) {
+      const v = resolveSpacing(cls.slice(3));
+      out.marginTop = v;
+      out.marginBottom = v;
+      continue;
+    }
     if (cls.startsWith('mt-')) { out.marginTop = resolveSpacing(cls.slice(3)); continue; }
     if (cls.startsWith('mr-')) { out.marginRight = resolveSpacing(cls.slice(3)); continue; }
     if (cls.startsWith('mb-')) { out.marginBottom = resolveSpacing(cls.slice(3)); continue; }
@@ -147,7 +177,14 @@ export function tailwindClassesToStyleMap(classes: readonly string[]): Record<st
     }
     if (cls.startsWith('font-')) {
       const rest = cls.slice(5);
-      if (TOKEN_TO_FONT_WEIGHT[rest]) out.fontWeight = TOKEN_TO_FONT_WEIGHT[rest];
+      if (TOKEN_TO_FONT_WEIGHT[rest]) {
+        out.fontWeight = TOKEN_TO_FONT_WEIGHT[rest];
+      } else if (rest === 'sans' || rest === 'serif' || rest === 'mono') {
+        out.fontFamily = rest === 'mono' ? 'monospace' : rest === 'serif' ? 'serif' : 'sans-serif';
+      } else {
+        const arb = decodeArbitrary(rest);
+        if (arb && !/^\d+$/.test(arb)) out.fontFamily = arb;
+      }
       continue;
     }
     if (cls.startsWith('bg-')) {

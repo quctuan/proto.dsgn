@@ -9,3 +9,4 @@ export * from './CanvasBreadcrumb';
 export * from './ReactTailwindPreviewFrame';
 export * from './ReactTailwindFileViewerHost';
 export * from './starter-template';
+export { useAtomicFileHistory, type AtomicFileHistoryControls } from './useAtomicFileHistory';

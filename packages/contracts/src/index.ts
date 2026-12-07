@@ -125,3 +125,4 @@ export * from './runtime/comment-identity-selector.js';
 export * from './api/commentPreparation.js';
 
 export * from './product.js';
+export * from './agent-execution.js';

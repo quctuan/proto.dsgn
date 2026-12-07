@@ -1096,7 +1096,19 @@ export function ScreensBoard({ files, screens, active: boardVisible, projectKey,
       position={popupPosition} onClose={closeThread} />}
     <div className={styles.layersDock}>
       <ToolButton label="Toggle layers" pressed={layers} onClick={() => setLayers(!layers)}><Layers /></ToolButton>
-      {layers && <aside className={styles.layers} aria-label="Layers"><strong>Layers</strong><CanvasLayerTree items={layerItems()} selected={selectedLayer} /></aside>}
+      {layers && (() => {
+        const items = layerItems();
+        const count = items.reduce((sum, item) => sum + 1 + (item.children?.length ?? 0), 0);
+        return (
+          <aside className={styles.layers} aria-label="Layers">
+            <div className={styles.layersHeader}>
+              <strong>Layers</strong>
+              <span className={styles.layersCount}>{count}</span>
+            </div>
+            <CanvasLayerTree items={items} selected={selectedLayer} />
+          </aside>
+        );
+      })()}
     </div>
     <div className={styles.bottom}>
       {selectedSection !== null && effectiveTool === 'select' && <div className={styles.selectedTools} aria-label="Selected section actions">

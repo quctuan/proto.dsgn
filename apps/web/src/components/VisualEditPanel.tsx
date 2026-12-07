@@ -1,3 +1,4 @@
+import { formatElementScopedPrompt, type ElementContextPayload } from '@open-design/contracts';
 import type { CustomThemeTokens, DynamicNodeInfo, ElementOid } from '@open-design/tailwind-ast-engine';
 import type { HandleValues, GesturePhase } from '../edit-mode/canvas-handles';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -25,10 +26,10 @@ import {
   AlignStartHorizontal, AlignStartVertical, ArrowDown, ArrowRight,
   ChevronDown, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Grid2X2, Italic,
   Layers2, LayoutGrid, Maximize2, Minus, Plus, RotateCw, Scan,
-  Sparkles, Square, Strikethrough, Underline,
+  Sparkles, SplitSquareHorizontal, Square, Strikethrough, Underline, WrapText,
 } from 'lucide-react';
 import { Icon } from './Icon';
-import { RadialColorPicker } from './RadialColorPicker';
+import { RadialColorPicker, type RadialColorSwatchToken } from './RadialColorPicker';
 import styles from './VisualEditPanel.module.css';
 
 export interface VisualEditControls {
@@ -142,6 +143,9 @@ export function VisualEditPanel({
   const [showCorners, setShowCorners] = useState(false);
   const [showIndividualPadding, setShowIndividualPadding] = useState(false);
   const [showMargin, setShowMargin] = useState(false);
+  const [showIndividualMargin, setShowIndividualMargin] = useState(false);
+  const [showIndividualBorder, setShowIndividualBorder] = useState(false);
+  const promptInputRef = useRef<HTMLInputElement>(null);
   const [showConstraints, setShowConstraints] = useState(false);
   const [showPosMode, setShowPosMode] = useState(false);
   const [fontPickerOpen, setFontPickerOpen] = useState(false);
@@ -235,6 +239,26 @@ export function VisualEditPanel({
     setOpenColorKey(null);
     actions.current.group = undefined;
   }, [target?.id]);
+
+  // Cmd+K / Ctrl+K opens & focuses the Element-Scoped AI Prompt bar when an element is selected
+  useEffect(() => {
+    if (!target || !openAI || readOnly) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== 'k') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPromptOpen((open) => {
+        const next = !open;
+        if (next) {
+          window.requestAnimationFrame(() => promptInputRef.current?.focus());
+        }
+        return next;
+      });
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [target, openAI, readOnly]);
 
   useEffect(() => {
     register({
@@ -435,11 +459,32 @@ export function VisualEditPanel({
 
   function askAI(field?: string, customPrompt?: string) {
     if (!target || !openAI) return;
-    const path = [...ancestry, target].map((item) => item.tagName + (
+    const cssSelector = [...ancestry, target].map((item) => item.tagName + (
       item.attributes.id ? '#' + item.attributes.id : ''
     )).join(' > ');
-    openAI(`Edit ${field ?? 'the selected element'} in ${fileName}.\nTarget: ${target.label} (${path}; id ${target.id}).\n`
-      + `Keep unrelated elements and flow interactions intact. Explain affected files and instances before broad changes.\n\nRequested change: ${customPrompt?.trim() ?? ''}`);
+    const classStr = original?.attributes?.class ?? target.attributes?.class ?? target.className ?? '';
+    const dynamicFlags: string[] = [];
+    if (dynamicInfo?.inMapLoop) dynamicFlags.push('in-map-loop');
+    if (dynamicInfo && !dynamicInfo.canDirectEditStyle) dynamicFlags.push('dynamic-class-expr');
+    const ctx: ElementContextPayload = {
+      filePath: fileName,
+      ...(parseOid(target.id) ? { oid: target.id } : {}),
+      tagName: target.tagName,
+      cssSelector,
+      tailwindClasses: classStr.split(/\s+/).filter(Boolean),
+      ...(original?.text != null ? { textPreview: original.text } : target.text ? { textPreview: target.text } : {}),
+      boundingBox: {
+        x: Math.round(target.rect.x),
+        y: Math.round(target.rect.y),
+        width: Math.round(target.rect.width),
+        height: Math.round(target.rect.height),
+      },
+      ...(dynamicFlags.length > 0 ? { dynamicFlags } : {}),
+    };
+    const instruction = customPrompt?.trim()
+      ? customPrompt.trim()
+      : `Edit ${field ?? 'the selected element'} while keeping unrelated elements and flow interactions intact.`;
+    openAI(formatElementScopedPrompt(instruction, ctx));
   }
 
   function startScrub(fields: Field[], event: React.PointerEvent<HTMLSpanElement>) {
@@ -624,6 +669,24 @@ export function VisualEditPanel({
             value={effective}
             anchorEl={colorSwatchRefs.current[field.key] ?? null}
             label={field.label}
+            tokens={(() => {
+              const list: RadialColorSwatchToken[] = [];
+              const seen = new Set<string>();
+              if (themeTokens?.colors) {
+                for (const [tokName, tokHex] of Object.entries(themeTokens.colors)) {
+                  if (seen.has(tokName)) continue;
+                  seen.add(tokName);
+                  list.push({ name: tokName, previewColor: tokHex, value: tokHex });
+                }
+              }
+              for (const [varName, varColor] of colors) {
+                const cleanName = varName.replace(/^--/, '');
+                if (seen.has(cleanName)) continue;
+                seen.add(cleanName);
+                list.push({ name: cleanName, previewColor: varColor, value: `var(${varName})` });
+              }
+              return list;
+            })()}
             onChange={(hex) => update([field], hex)}
             onClose={() => setOpenColorKey(null)}
           />
@@ -801,7 +864,7 @@ export function VisualEditPanel({
               className={styles.iconBtn}
               aria-pressed={promptOpen}
               aria-label="Prompt AI to edit element"
-              data-tip="Prompt AI"
+              data-tip="Prompt AI (Cmd+K)"
               data-tip-pos="bottom"
               data-tip-align="end"
               onClick={() => setPromptOpen((v) => !v)}
@@ -895,6 +958,7 @@ export function VisualEditPanel({
           }}
         >
           <input
+            ref={promptInputRef}
             type="text"
             autoFocus
             className={styles.promptInput}
@@ -1265,17 +1329,31 @@ export function VisualEditPanel({
                         { placeholder: '0' },
                       )}
                       {flex ? (
-                        <div className={styles.pill}>
-                          <select
-                            className={styles.pillSelect}
-                            aria-label="Distribution"
+                        <div className={styles.flexControlRow}>
+                          <div className={styles.pill}>
+                            <select
+                              className={styles.pillSelect}
+                              aria-label="Distribution"
+                              disabled={inactive}
+                              value={values({ key: 'justifyContent', label: 'Distribution' }).value}
+                              onChange={(e) => update([{ key: 'justifyContent', label: 'Distribution' }], e.target.value, e.target.value === '')}
+                            >
+                              <option value="">Packed</option>
+                              {distribution.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                            </select>
+                          </div>
+                          <button
+                            type="button"
+                            className={styles.iconBtn}
+                            aria-label="Flex wrap"
+                            aria-pressed={current('flexWrap') === 'wrap'}
+                            data-tip={current('flexWrap') === 'wrap' ? 'Wrap: On' : 'Wrap: Off'}
+                            data-tip-align="end"
                             disabled={inactive}
-                            value={values({ key: 'justifyContent', label: 'Distribution' }).value}
-                            onChange={(e) => update([{ key: 'justifyContent', label: 'Distribution' }], e.target.value, e.target.value === '')}
+                            onClick={() => update([{ key: 'flexWrap', label: 'Flex wrap' }], current('flexWrap') === 'wrap' ? 'nowrap' : 'wrap')}
                           >
-                            <option value="">Packed</option>
-                            {distribution.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                          </select>
+                            <WrapText size={13} aria-hidden="true" />
+                          </button>
                         </div>
                       ) : (
                         figmaPill({ key: 'gridTemplateColumns', label: 'Grid columns' }, 'Cols', { placeholder: '2' })
@@ -1320,10 +1398,33 @@ export function VisualEditPanel({
               {showMargin && (
                 <div className={styles.subBlock}>
                   <span className={styles.subLabel}>Margin</span>
-                  <div className={styles.row2}>
+                  <div className={styles.row2Rail}>
                     {pairedPill([marginSides[3]!, marginSides[1]!], 'Horizontal margin', '↔')}
                     {pairedPill([marginSides[0]!, marginSides[2]!], 'Vertical margin', '↕')}
+                    <button
+                      type="button"
+                      className={styles.iconBtn}
+                      aria-pressed={showIndividualMargin}
+                      aria-label="Individual margin sides"
+                      data-tip="Individual margin"
+                      data-tip-align="end"
+                      onClick={() => setShowIndividualMargin((v) => !v)}
+                    >
+                      <Scan size={13} aria-hidden="true" />
+                    </button>
                   </div>
+                  {showIndividualMargin && (
+                    <div className={styles.expandedBox}>
+                      <div className={styles.row2}>
+                        {figmaPill(marginSides[0]!, 'T')}
+                        {figmaPill(marginSides[1]!, 'R')}
+                      </div>
+                      <div className={styles.row2}>
+                        {figmaPill(marginSides[2]!, 'B')}
+                        {figmaPill(marginSides[3]!, 'L')}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1673,7 +1774,7 @@ export function VisualEditPanel({
               {hasBorder && (
                 <>
                   {colorRow({ key: 'borderColor', label: 'Stroke color' })}
-                  <div className={styles.row2}>
+                  <div className={styles.row2Rail}>
                     {pairedPill(
                       [
                         { key: 'borderTopWidth', label: 'Border top', unit: 'px' },
@@ -1698,7 +1799,30 @@ export function VisualEditPanel({
                         <option value="none">None</option>
                       </select>
                     </div>
+                    <button
+                      type="button"
+                      className={styles.iconBtn}
+                      aria-pressed={showIndividualBorder}
+                      aria-label="Individual stroke widths"
+                      data-tip="Individual sides"
+                      data-tip-align="end"
+                      onClick={() => setShowIndividualBorder((v) => !v)}
+                    >
+                      <Scan size={13} aria-hidden="true" />
+                    </button>
                   </div>
+                  {showIndividualBorder && (
+                    <div className={styles.expandedBox}>
+                      <div className={styles.row2}>
+                        {figmaPill({ key: 'borderTopWidth', label: 'Border top', unit: 'px' }, 'T')}
+                        {figmaPill({ key: 'borderRightWidth', label: 'Border right', unit: 'px' }, 'R')}
+                      </div>
+                      <div className={styles.row2}>
+                        {figmaPill({ key: 'borderBottomWidth', label: 'Border bottom', unit: 'px' }, 'B')}
+                        {figmaPill({ key: 'borderLeftWidth', label: 'Border left', unit: 'px' }, 'L')}
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
             </section>
@@ -1839,15 +1963,28 @@ export function VisualEditPanel({
 
         <div className={styles.status}>
           {dirty ? (
-            <button type="button" onClick={() => setShowChanges(!showChanges)} aria-expanded={showChanges}>
-              {changes.length} change{changes.length === 1 ? '' : 's'} · Review
+            <button
+              type="button"
+              className={styles.reviewBtn}
+              onClick={() => setShowChanges(!showChanges)}
+              aria-expanded={showChanges}
+            >
+              <span className={styles.reviewDot} aria-hidden="true" />
+              <span>{changes.length} change{changes.length === 1 ? '' : 's'} · Review</span>
+              <ChevronDown size={12} aria-hidden="true" style={{ transform: showChanges ? 'rotate(180deg)' : undefined }} />
             </button>
           ) : (
-            <span role="status">{status || 'Synced'}</span>
+            <span role="status" className={styles.statusSynced}>{status || 'Synced'}</span>
           )}
           {dirty && (
-            <button type="button" onClick={() => setCompare(!compare)}>
-              {compare ? 'Show draft' : 'Compare'}
+            <button
+              type="button"
+              className={styles.compareBtn}
+              aria-pressed={compare}
+              onClick={() => setCompare(!compare)}
+            >
+              <SplitSquareHorizontal size={12} aria-hidden="true" />
+              <span>{compare ? 'Show draft' : 'Compare'}</span>
             </button>
           )}
         </div>
@@ -1855,7 +1992,7 @@ export function VisualEditPanel({
         <div className={styles.actions}>
           <button
             type="button"
-            className={styles.iconBtn}
+            className={styles.footerIconBtn}
             aria-label="Undo visual edit"
             title="Undo (Cmd+Z)"
             disabled={disabled || (!actions.current.undo.length && !history.undo && !Object.keys(invalid).length)}
@@ -1865,7 +2002,7 @@ export function VisualEditPanel({
           </button>
           <button
             type="button"
-            className={styles.iconBtn}
+            className={styles.footerIconBtn}
             aria-label="Redo visual edit"
             title="Redo (Cmd+Shift+Z)"
             disabled={disabled || (!actions.current.redo.length && !history.redo)}

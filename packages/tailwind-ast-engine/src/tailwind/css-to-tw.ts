@@ -21,6 +21,28 @@ export interface TailwindStyleDelta {
   removePatterns: RegExp[];
 }
 
+const POSITION_TO_TW: Record<string, string> = {
+  static: 'static',
+  relative: 'relative',
+  absolute: 'absolute',
+  fixed: 'fixed',
+  sticky: 'sticky',
+};
+
+const ALIGN_SELF_TO_TW: Record<string, string> = {
+  auto: 'self-auto',
+  'flex-start': 'self-start',
+  start: 'self-start',
+  'flex-end': 'self-end',
+  end: 'self-end',
+  center: 'self-center',
+  stretch: 'self-stretch',
+  baseline: 'self-baseline',
+};
+
+const SEMANTIC_COLOR_TOKEN_RE =
+  /^(background|foreground|card|card-foreground|popover|popover-foreground|primary|primary-foreground|secondary|secondary-foreground|muted|muted-foreground|accent|accent-foreground|destructive|destructive-foreground|border|input|ring|chart-[1-5]|sidebar(?:-[a-z]+)?|surface|brand)(\/\d{1,3})?$/;
+
 function sanitizeArbitrary(val: string): string {
   return val.trim().replace(/\s+/g, '_');
 }
@@ -47,16 +69,44 @@ function sizeUtility(prefix: 'w' | 'h' | 'min-w' | 'max-w' | 'min-h' | 'max-h', 
 }
 
 function colorUtility(prefix: 'text' | 'bg' | 'border', raw: string, theme?: CustomThemeTokens): string {
-  const normalized = normalizeHexColor(raw);
+  const trimmed = raw.trim();
+  const varMatch = trimmed.match(/^var\(\s*--(?:color-)?([a-z0-9-]+)\s*\)$/i);
+  if (varMatch?.[1]) {
+    return `${prefix}-${varMatch[1].toLowerCase()}`;
+  }
+  const normalized = normalizeHexColor(trimmed);
   const customToken = theme?.colors?.[normalized];
   if (customToken) return `${prefix}-${customToken}`;
   const named = NAMED_COLOR_TO_TOKEN[normalized];
   if (named) return `${prefix}-${named}`;
-  // Allow already-formatted Tailwind color token like "slate-900" or "blue-600/90"
-  if (/^[a-z]+-\d{2,3}(\/\d{1,3})?$/.test(normalized)) {
+  // Allow Tailwind color tokens like "slate-900", "blue-600/90", or semantic theme tokens like "primary", "muted-foreground/80"
+  if (/^[a-z]+-\d{2,3}(\/\d{1,3})?$/.test(normalized) || SEMANTIC_COLOR_TOKEN_RE.test(normalized)) {
     return `${prefix}-${normalized}`;
   }
+  if (theme?.colors) {
+    const knownTokens = new Set(Object.values(theme.colors));
+    const baseToken = normalized.split('/')[0] ?? normalized;
+    if (knownTokens.has(baseToken)) {
+      return `${prefix}-${normalized}`;
+    }
+  }
   return `${prefix}-[${sanitizeArbitrary(normalized)}]`;
+}
+
+function fontFamilyUtility(raw: string): string {
+  const trimmed = raw.trim();
+  const low = trimmed.toLowerCase();
+  if (low === 'sans' || low === 'sans-serif' || low === 'system-ui' || low === 'var(--font-sans)') {
+    return 'font-sans';
+  }
+  if (low === 'serif' || low === 'var(--font-serif)') {
+    return 'font-serif';
+  }
+  if (low === 'mono' || low === 'monospace' || low === 'var(--font-mono)') {
+    return 'font-mono';
+  }
+  const cleaned = trimmed.replace(/\s*,\s*/g, ',');
+  return `font-[${sanitizeArbitrary(cleaned)}]`;
 }
 
 function radiusUtility(prefix: string, raw: string, theme?: CustomThemeTokens): string {
@@ -89,11 +139,13 @@ function opacityUtility(raw: string): string {
 }
 
 const REMOVAL_REGEX_BY_PROP: Record<string, RegExp> = {
+  position: /^(static|relative|absolute|fixed|sticky)$/,
   display: /^(block|inline-block|inline|flex|inline-flex|grid|inline-grid|hidden)$/,
   flexDirection: /^flex-(row|row-reverse|col|col-reverse)$/,
   flexWrap: /^flex-(wrap|wrap-reverse|nowrap)$/,
   justifyContent: /^justify-/,
   alignItems: /^items-/,
+  alignSelf: /^self-(auto|start|end|center|stretch|baseline)$/,
   gap: /^gap-(?!x-|y-)/,
   rowGap: /^gap-y-/,
   columnGap: /^gap-x-/,
@@ -119,6 +171,7 @@ const REMOVAL_REGEX_BY_PROP: Record<string, RegExp> = {
   minHeight: /^min-h-/,
   maxHeight: /^max-h-/,
   overflow: /^overflow-/,
+  fontFamily: /^font-(sans|serif|mono|\[[^\d].*\])$/,
   fontSize: /^text-(xs|sm|base|lg|xl|[2-9]xl|\[[\d.]+(?:px|rem|em)\])$/,
   fontWeight: /^font-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black|\[\d+\])$/,
   lineHeight: /^leading-/,
@@ -173,6 +226,9 @@ export function cssStylesToTailwindDelta(
     const low = val.toLowerCase();
 
     switch (key) {
+      case 'position':
+        if (POSITION_TO_TW[low]) add.push(POSITION_TO_TW[low]);
+        break;
       case 'display':
         if (DISPLAY_TO_TW[low]) add.push(DISPLAY_TO_TW[low]);
         break;
@@ -187,6 +243,9 @@ export function cssStylesToTailwindDelta(
         break;
       case 'alignItems':
         if (ALIGN_ITEMS_TO_TW[low]) add.push(ALIGN_ITEMS_TO_TW[low]);
+        break;
+      case 'alignSelf':
+        if (ALIGN_SELF_TO_TW[low]) add.push(ALIGN_SELF_TO_TW[low]);
         break;
       case 'gap':
         add.push(spacingUtility('gap', val, theme));
@@ -265,6 +324,9 @@ export function cssStylesToTailwindDelta(
         break;
       case 'overflow':
         if (OVERFLOW_TO_TW[low]) add.push(OVERFLOW_TO_TW[low]);
+        break;
+      case 'fontFamily':
+        add.push(fontFamilyUtility(val));
         break;
       case 'fontSize': {
         const tok = FONT_SIZE_PX_TO_TOKEN[low];

@@ -18,6 +18,7 @@ import { VisualEditPanel, type VisualEditControls } from '../../src/components/V
 import { WorkspaceLayerTree, type VisualLayerNode } from '../../src/components/WorkspaceLayerTree';
 import { applyManualEditPatch, isPlainTextWithBreaks, readTextWithBreaks } from '../../src/edit-mode/source-patches';
 import { computeSpacingGuides, type SpacingGuide } from '../../src/canvas-v2/geometry';
+import { useAtomicFileHistory } from '../../src/canvas-v2/useAtomicFileHistory';
 import {
   ReactTailwindPreviewFrame,
   type ReactTailwindPreviewHandle,
@@ -181,6 +182,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   }, [source, files]);
   const currentFile = screenFile(screen);
   const isReactScreen = isReactScreenFile(currentFile);
+  const atomicHistory = useAtomicFileHistory(currentFile);
   const reactJsxTree = useMemo(
     () => (isReactScreen ? listJsxTree(files[currentFile] ?? '', currentFile) : []),
     [isReactScreen, files, currentFile],
@@ -846,6 +848,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       setVisualError(error instanceof Error ? error.message : 'Could not save this version to the local file.');
       return false;
     }
+    atomicHistory.record(file, base, next);
     setVisualError(null);
     setRevisionId(saved.id);
     setMentions(current => current.map(item => ({ ...item, revision: saved.id })));
@@ -1381,7 +1384,13 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
               openPanel('Agent');
               requestAnimationFrame(() => promptRef.current?.focus());
             }}
-            history={{ undo: false, redo: false, run: () => {} }}
+            history={{
+              undo: atomicHistory.canUndo,
+              redo: atomicHistory.canRedo,
+              run: (redo) => {
+                void atomicHistory.run(currentFile, files[currentFile] ?? '', saveVisual, redo);
+              },
+            }}
             pick={(id, hover) => {
               if (isReactScreen) {
                 if (hover) setReactHoverOid(id);

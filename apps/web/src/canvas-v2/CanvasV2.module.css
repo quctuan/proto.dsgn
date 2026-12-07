@@ -111,11 +111,15 @@
   display: inline-flex;
   align-items: center;
   padding: 0 5px;
+  height: 16px;
   border-radius: 4px;
-  background: var(--cv2-warn-bg);
-  color: var(--cv2-warn-ink);
-  font-size: 10px;
+  background: rgba(245, 158, 11, 0.16);
+  color: #d97706;
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  font-size: 9.5px;
   font-weight: 600;
+  letter-spacing: 0.02em;
+  flex: 0 0 auto;
 }
 
 .toolbarBtn {
@@ -264,15 +268,17 @@
   z-index: 30;
 }
 
-/* Layer Tree Panel */
+/* Layer Tree Panel — Figma / Onlook precision style */
 .layerPanel {
   display: flex;
   flex-direction: column;
   height: 100%;
   min-height: 0;
-  background: #ffffff;
-  color: #0f172a;
-  border-inline-end: 1px solid #e2e8f0;
+  background: var(--surface, #161618);
+  color: var(--text, #f4f4f5);
+  border-inline-end: 1px solid var(--stroke, rgba(255, 255, 255, 0.08));
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+  user-select: none;
 }
 
 .layerHeader {
@@ -280,42 +286,101 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid #e2e8f0;
+  height: 38px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--stroke, rgba(255, 255, 255, 0.08));
+  flex: 0 0 auto;
 }
 
 .layerTitle {
   margin: 0;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  color: #0f172a;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted, #a1a1aa);
 }
 
 .layerCount {
-  font-size: 11px;
-  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.14);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted, #a1a1aa);
   font-variant-numeric: tabular-nums;
 }
 
 .layerSearchWrap {
   padding: 8px 10px;
-  border-bottom: 1px solid #f1f5f9;
+  border-bottom: 1px solid var(--stroke, rgba(255, 255, 255, 0.07));
+  flex: 0 0 auto;
+}
+
+.layerSearchField {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.layerSearchIcon {
+  position: absolute;
+  left: 8px;
+  color: var(--muted, #71717a);
+  pointer-events: none;
 }
 
 .layerSearch {
   width: 100%;
+  height: 28px !important;
+  min-height: 28px !important;
   box-sizing: border-box;
-  padding: 6px 8px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  font-size: 12px;
-  color: #0f172a;
-  background: #ffffff;
+  padding: 0 24px 0 26px !important;
+  border: 1px solid var(--stroke, rgba(255, 255, 255, 0.1)) !important;
+  border-radius: 6px !important;
+  font-size: 11.5px !important;
+  color: var(--text, #f4f4f5) !important;
+  background: var(--canvas, rgba(255, 255, 255, 0.04)) !important;
+  outline: none;
+  transition: border-color 120ms ease;
+}
+
+.layerSearch::placeholder {
+  color: var(--muted, #71717a);
 }
 
 .layerSearch:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 1px;
+  border-color: var(--accent, #3b82f6) !important;
+  box-shadow: 0 0 0 1px var(--accent, #3b82f6);
+}
+
+.layerSearchClear {
+  position: absolute;
+  right: 4px;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 20px !important;
+  height: 20px !important;
+  min-height: 20px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 4px;
+  background: transparent !important;
+  color: var(--muted, #a1a1aa) !important;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .layerSearchClear:hover {
+    background: var(--hover, rgba(255, 255, 255, 0.08)) !important;
+    color: var(--text, #f4f4f5) !important;
+  }
 }
 
 .layerList {
@@ -323,50 +388,87 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 6px 6px 12px;
+  padding: 6px 6px 14px;
   list-style: none;
   margin: 0;
 }
 
+.layerItem {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.layerNestedList {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.layerNestedList::before {
+  content: '';
+  position: absolute;
+  left: var(--guide-x, 12px);
+  top: 0;
+  bottom: 6px;
+  width: 1px;
+  background: var(--stroke, rgba(255, 255, 255, 0.09));
+  pointer-events: none;
+}
+
 .layerRow {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 4px;
-  border-radius: 6px;
-  min-height: 28px;
+  gap: 2px;
+  height: 26px;
+  min-height: 26px;
+  border-radius: 5px;
+  padding-inline-end: 6px;
+  transition: background-color 80ms ease;
 }
 
 .layerRow[data-selected='true'] {
-  background: #dbeafe;
-  color: #1e3a8a;
+  background: rgba(59, 130, 246, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.32);
+  color: var(--text, #ffffff);
 }
 
 .layerRow[data-hovered='true']:not([data-selected='true']) {
-  background: #f1f5f9;
+  background: var(--hover, rgba(255, 255, 255, 0.06));
 }
 
 .layerToggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 16px !important;
+  height: 20px !important;
+  min-height: 20px !important;
+  padding: 0 !important;
+  border: 0 !important;
   border-radius: 4px;
-  background: transparent;
-  color: #64748b;
+  background: transparent !important;
+  color: var(--muted, #71717a) !important;
   cursor: pointer;
   flex: 0 0 auto;
 }
 
+@media (hover: hover) {
+  .layerToggle:hover {
+    color: var(--text, #f4f4f5) !important;
+    background: var(--hover, rgba(255, 255, 255, 0.08)) !important;
+  }
+}
+
 .layerToggle:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 1px;
+  outline: 1.5px solid var(--accent, #3b82f6);
+  outline-offset: 0;
 }
 
 .layerSpacer {
-  width: 20px;
+  width: 16px;
   height: 20px;
   flex: 0 0 auto;
 }
@@ -374,45 +476,98 @@
 .layerBtn {
   flex: 1 1 auto;
   min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 6px 4px 2px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: inherit;
-  font-size: 12px;
-  text-align: start;
+  height: 24px !important;
+  min-height: 24px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 6px !important;
+  padding: 0 4px 0 2px !important;
+  border: 0 !important;
+  border-radius: 4px;
+  background: transparent !important;
+  color: inherit !important;
+  font-size: 11.5px !important;
+  font-weight: 450 !important;
+  text-align: start !important;
   cursor: pointer;
 }
 
 .layerBtn:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 1px;
+  outline: 1.5px solid var(--accent, #3b82f6);
+  outline-offset: -1px;
+}
+
+.layerGlyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  color: #71717a;
+}
+
+.layerGlyph[data-kind='component'] {
+  color: #a78bfa;
+}
+
+.layerGlyph[data-kind='frame'] {
+  color: #60a5fa;
+}
+
+.layerGlyph[data-kind='text'] {
+  color: #94a3b8;
+}
+
+.layerGlyph[data-kind='image'] {
+  color: #34d399;
+}
+
+.layerGlyph[data-kind='link'],
+.layerGlyph[data-kind='button'] {
+  color: #38bdf8;
+}
+
+.layerRow[data-selected='true'] .layerGlyph {
+  color: #93c5fd;
 }
 
 .layerTag {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
-  font-weight: 600;
-  color: #1d4ed8;
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text, #e4e4e7);
   flex: 0 0 auto;
+}
+
+.layerRow[data-kind='component'] .layerTag {
+  color: #c4b5fd;
+}
+
+.layerRow[data-selected='true'] .layerTag {
+  color: #ffffff;
+  font-weight: 600;
 }
 
 .layerText {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #334155;
+  font-size: 11px;
+  color: var(--muted, #71717a);
   flex: 1 1 auto;
 }
 
+.layerRow[data-selected='true'] .layerText {
+  color: rgba(219, 234, 254, 0.85);
+}
+
 .layerEmpty {
-  padding: 16px 12px;
-  font-size: 12px;
-  color: #475569;
-  text-align: start;
+  padding: 20px 12px;
+  font-size: 11.5px;
+  color: var(--muted, #71717a);
+  text-align: center;
 }
 
 /* Canvas Breadcrumb */
@@ -420,19 +575,19 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 32px;
-  padding: 4px 12px;
-  border-top: 1px solid #e2e8f0;
-  background: #f8fafc;
+  min-height: 30px;
+  padding: 3px 12px;
+  border-top: 1px solid var(--stroke, #e2e8f0);
+  background: var(--surface, #f8fafc);
   overflow-x: auto;
   overscroll-behavior: contain;
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
 .crumbList {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -441,44 +596,48 @@
 .crumbItem {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
 
 .crumbBtn {
-  padding: 2px 6px;
-  border: 1px solid transparent;
+  height: 22px !important;
+  min-height: 22px !important;
+  padding: 0 6px !important;
+  border: 1px solid transparent !important;
   border-radius: 5px;
-  background: transparent;
-  color: #334155;
+  background: transparent !important;
+  color: var(--muted, #475569) !important;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
+  font-size: 11px !important;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .crumbBtn[aria-current='location'] {
-  background: #dbeafe;
-  color: #1e40af;
-  font-weight: 600;
+  background: rgba(59, 130, 246, 0.16) !important;
+  color: #60a5fa !important;
+  font-weight: 600 !important;
 }
 
 .crumbBtn:focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 1.5px solid #3b82f6;
   outline-offset: 1px;
 }
 
 @media (hover: hover) {
   .crumbBtn:hover:not([aria-current='location']) {
-    background: #e2e8f0;
+    background: var(--hover, #e2e8f0) !important;
+    color: var(--text, #0f172a) !important;
   }
 }
 
 .crumbSep {
-  color: #94a3b8;
+  color: var(--muted, #94a3b8);
+  opacity: 0.6;
   user-select: none;
 }
 
 .crumbHint {
-  color: #475569;
+  color: var(--muted, #64748b);
   font-size: 11px;
 }

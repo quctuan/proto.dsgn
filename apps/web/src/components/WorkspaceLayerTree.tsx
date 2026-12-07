@@ -1,5 +1,24 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Eye, EyeOff, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Box,
+  ChevronDown,
+  ChevronRight,
+  Component,
+  Eye,
+  EyeOff,
+  Frame,
+  Image as ImageIcon,
+  Link2,
+  List,
+  MousePointerClick,
+  Search,
+  TextCursorInput,
+  Trash2,
+  Type,
+  X,
+} from 'lucide-react';
 import styles from './WorkspaceLayerTree.module.css';
 
 export interface VisualLayerNode {
@@ -20,6 +39,49 @@ export interface WorkspaceLayerTreeProps {
   onReorder?: (id: string, direction: 'up' | 'down') => void;
   onToggleVisibility?: (id: string, nextHidden: boolean) => void;
   onDelete?: (id: string) => void;
+}
+
+type LayerGlyphKind = 'component' | 'frame' | 'text' | 'image' | 'link' | 'button' | 'input' | 'list' | 'box';
+
+function classifyLayer(tagName: string, hasChildren: boolean): LayerGlyphKind {
+  if (/^[A-Z]/.test(tagName)) return 'component';
+  const low = tagName.toLowerCase();
+  if (low === 'a') return 'link';
+  if (low === 'button') return 'button';
+  if (['img', 'figure', 'svg', 'picture', 'video', 'canvas'].includes(low)) return 'image';
+  if (['input', 'textarea', 'select'].includes(low)) return 'input';
+  if (['ul', 'ol', 'li', 'menu'].includes(low)) return 'list';
+  if (['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'span', 'label', 'strong', 'em', 'small', 'figcaption', 'code', 'blockquote'].includes(low)) {
+    return 'text';
+  }
+  if (['main', 'section', 'header', 'footer', 'nav', 'article', 'aside', 'form'].includes(low) || hasChildren) {
+    return 'frame';
+  }
+  return 'box';
+}
+
+function LayerGlyph({ kind }: { kind: LayerGlyphKind }) {
+  const props = { size: 12, strokeWidth: 1.75, 'aria-hidden': true as const };
+  switch (kind) {
+    case 'component':
+      return <Component {...props} />;
+    case 'frame':
+      return <Frame {...props} />;
+    case 'text':
+      return <Type {...props} />;
+    case 'image':
+      return <ImageIcon {...props} />;
+    case 'link':
+      return <Link2 {...props} />;
+    case 'button':
+      return <MousePointerClick {...props} />;
+    case 'input':
+      return <TextCursorInput {...props} />;
+    case 'list':
+      return <List {...props} />;
+    default:
+      return <Box {...props} />;
+  }
 }
 
 function collectAncestorIds(nodes: readonly VisualLayerNode[], targetId: string | null): Set<string> {
@@ -82,22 +144,27 @@ export function WorkspaceLayerTree({
     return nodes.map((node, idx) => {
       const hasChildren = node.children.length > 0;
       const isSelected = node.id === selectedId;
-      const isCollapsed = !query.trim() && !ancestorIds.has(node.id) && Boolean(collapsed[node.id]);
-      const extraLabel = node.label.startsWith(`${node.tagName} `)
+      const isAncestor = ancestorIds.has(node.id);
+      const isCollapsed = !query.trim() && !isAncestor && Boolean(collapsed[node.id]);
+      const rawExtra = node.label.startsWith(`${node.tagName} `)
         ? node.label.slice(node.tagName.length + 1)
         : node.label !== node.tagName
           ? node.label
           : '';
+      const extraLabel = rawExtra.replace(/^"(.*)"$/, '$1');
+      const glyphKind = classifyLayer(node.tagName, hasChildren);
       const canMoveUp = !readOnly && Boolean(onReorder) && idx > 0;
       const canMoveDown = !readOnly && Boolean(onReorder) && idx < nodes.length - 1;
 
       return (
-        <li key={node.id}>
+        <li key={node.id} className={styles.treeItem}>
           <div
             className={styles.row}
             data-selected={isSelected ? 'true' : undefined}
+            data-ancestor={isAncestor ? 'true' : undefined}
             data-hidden={node.isHidden ? 'true' : undefined}
-            style={{ paddingInlineStart: `${depth * 12 + 4}px` }}
+            data-kind={glyphKind}
+            style={{ paddingInlineStart: `${depth * 14 + 4}px` }}
             onMouseEnter={() => onHover(node.id)}
             onMouseLeave={() => onHover(null)}
           >
@@ -110,9 +177,9 @@ export function WorkspaceLayerTree({
                 onClick={() => toggleCollapse(node.id)}
               >
                 {isCollapsed ? (
-                  <ChevronRight size={12} aria-hidden="true" />
+                  <ChevronRight size={11} aria-hidden="true" />
                 ) : (
-                  <ChevronDown size={12} aria-hidden="true" />
+                  <ChevronDown size={11} aria-hidden="true" />
                 )}
               </button>
             ) : (
@@ -126,6 +193,9 @@ export function WorkspaceLayerTree({
               title={node.label}
               onClick={() => onSelect(node.id)}
             >
+              <span className={styles.glyph} data-kind={glyphKind}>
+                <LayerGlyph kind={glyphKind} />
+              </span>
               <span className={styles.tag}>{node.tagName}</span>
               {extraLabel && <span className={styles.text}>{extraLabel}</span>}
             </button>
@@ -145,7 +215,7 @@ export function WorkspaceLayerTree({
                         onReorder(node.id, 'up');
                       }}
                     >
-                      <ArrowUp size={12} aria-hidden="true" />
+                      <ArrowUp size={11} aria-hidden="true" />
                     </button>
                     <button
                       type="button"
@@ -158,7 +228,7 @@ export function WorkspaceLayerTree({
                         onReorder(node.id, 'down');
                       }}
                     >
-                      <ArrowDown size={12} aria-hidden="true" />
+                      <ArrowDown size={11} aria-hidden="true" />
                     </button>
                   </>
                 )}
@@ -174,9 +244,9 @@ export function WorkspaceLayerTree({
                     }}
                   >
                     {node.isHidden ? (
-                      <EyeOff size={12} aria-hidden="true" />
+                      <EyeOff size={11} aria-hidden="true" />
                     ) : (
-                      <Eye size={12} aria-hidden="true" />
+                      <Eye size={11} aria-hidden="true" />
                     )}
                   </button>
                 )}
@@ -191,7 +261,7 @@ export function WorkspaceLayerTree({
                       onDelete(node.id);
                     }}
                   >
-                    <Trash2 size={12} aria-hidden="true" />
+                    <Trash2 size={11} aria-hidden="true" />
                   </button>
                 )}
               </span>
@@ -199,7 +269,12 @@ export function WorkspaceLayerTree({
           </div>
 
           {hasChildren && !isCollapsed && (
-            <ul className={styles.nestedList}>{renderNodes(node.children, depth + 1)}</ul>
+            <ul
+              className={styles.nestedList}
+              style={{ ['--guide-x' as string]: `${depth * 14 + 12}px` }}
+            >
+              {renderNodes(node.children, depth + 1)}
+            </ul>
           )}
         </li>
       );
@@ -209,21 +284,34 @@ export function WorkspaceLayerTree({
   return (
     <div className={styles.root} onMouseLeave={() => onHover(null)}>
       <div className={styles.searchWrap}>
-        <input
-          type="search"
-          className={styles.searchInput}
-          aria-label="Filter layers"
-          placeholder="Filter layers…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <div className={styles.searchField}>
+          <Search size={12} className={styles.searchIcon} aria-hidden="true" />
+          <input
+            type="search"
+            className={styles.searchInput}
+            aria-label="Filter layers"
+            placeholder="Search layers…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {query && (
+            <button
+              type="button"
+              className={styles.searchClear}
+              aria-label="Clear filter"
+              onClick={() => setQuery('')}
+            >
+              <X size={11} aria-hidden="true" />
+            </button>
+          )}
+        </div>
       </div>
 
       {filtered.length === 0 ? (
         <div className={styles.empty}>
           {query.trim()
             ? `No layers match "${query.trim()}".`
-            : 'Select a screen in Edit mode (E) to inspect and reorder layers.'}
+            : 'Select a screen in Visual Edit to inspect and reorder layers.'}
         </div>
       ) : (
         <ul className={styles.treeList} role="tree" aria-label="Screen layers">

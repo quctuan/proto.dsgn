@@ -68,6 +68,33 @@ describe('CSS <-> Tailwind v4 bi-directional mapper', () => {
     ]);
   });
 
+  it('maps position, align-self, font-family, and semantic design tokens cleanly', () => {
+    const delta = cssStylesToTailwindDelta({
+      position: 'sticky',
+      'align-self': 'center',
+      'font-family': "'Inter', sans-serif",
+      'background-color': 'primary',
+      color: 'var(--primary-foreground)',
+      'border-color': 'muted-foreground/30',
+    });
+
+    expect(delta.add).toEqual([
+      'sticky',
+      'self-center',
+      "font-['Inter',sans-serif]",
+      'bg-primary',
+      'text-primary-foreground',
+      'border-muted-foreground/30',
+    ]);
+
+    const cleared = cssStylesToTailwindDelta({
+      position: null,
+      'align-self': '',
+      'font-family': null,
+    });
+    expect(mergeStyleDelta("sticky self-center font-['Inter',sans-serif] text-sm", cleared)).toBe('text-sm');
+  });
+
   it('falls back to arbitrary bracket values for non-scale px and custom hex colors', () => {
     const delta = cssStylesToTailwindDelta({
       padding: '13px',
@@ -130,15 +157,19 @@ describe('CSS <-> Tailwind v4 bi-directional mapper', () => {
 
   it('reverse-parses Tailwind utility classes back into inspector CSS map', () => {
     const map = tailwindClassesToStyleMap([
+      'relative',
       'flex',
       'flex-col',
       'justify-between',
       'items-center',
+      'self-stretch',
       'gap-4',
       'p-6',
       'px-[13px]',
+      'mx-4',
       'w-full',
       'h-12',
+      'font-serif',
       'text-2xl',
       'font-bold',
       'text-center',
@@ -148,16 +179,21 @@ describe('CSS <-> Tailwind v4 bi-directional mapper', () => {
       'border',
     ]);
 
+    expect(map.position).toBe('relative');
     expect(map.display).toBe('flex');
     expect(map.flexDirection).toBe('column');
     expect(map.justifyContent).toBe('space-between');
     expect(map.alignItems).toBe('center');
+    expect(map.alignSelf).toBe('stretch');
     expect(map.gap).toBe('16px');
     expect(map.padding).toBe('24px');
     expect(map.paddingLeft).toBe('13px');
     expect(map.paddingRight).toBe('13px');
+    expect(map.marginLeft).toBe('16px');
+    expect(map.marginRight).toBe('16px');
     expect(map.width).toBe('100%');
     expect(map.height).toBe('48px');
+    expect(map.fontFamily).toBe('serif');
     expect(map.fontSize).toBe('24px');
     expect(map.fontWeight).toBe('700');
     expect(map.textAlign).toBe('center');
