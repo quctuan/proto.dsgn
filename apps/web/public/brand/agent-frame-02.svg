@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="Proto.dsgn Agent State 02 — Shift">
+  <g fill="currentColor">
+    <rect x="6.42" y="6.42" width="7.82" height="7.82" rx="0.40"/>
+    <rect x="15.09" y="6.42" width="7.82" height="7.82" rx="0.40"/>
+    <rect x="23.76" y="6.42" width="7.82" height="7.82" rx="0.40"/>
+    <rect x="32.42" y="6.42" width="7.82" height="7.82" rx="0.40"/>
+    <rect x="6.42" y="15.09" width="7.82" height="7.82" rx="0.40"/>
+    <rect x="32.42" y="15.09" width="7.82" height="7.82" rx="0.40"/>
+    <rect x="6.42" y="23.76" width="7.82" height="7.82" rx="0.40"/>
+    <rect x="23.76" y="23.76" width="7.82" height="7.82" rx="0.40"/>
+    <rect x="32.42" y="23.76" width="7.82" height="7.82" rx="0.40"/>
+    <rect x="41.09" y="23.76" width="7.82" height="7.82" rx="0.40"/>
+    <rect x="6.42" y="32.42" width="7.82" height="7.82" rx="0.40"/>
+    <rect x="15.09" y="32.42" width="7.82" height="7.82" rx="0.40"/>
+    <rect x="23.76" y="32.42" width="7.82" height="7.82" rx="0.40"/>
+    <rect x="41.09" y="32.42" width="7.82" height="7.82" rx="0.40"/>
+    <rect x="23.76" y="41.09" width="7.82" height="7.82" rx="0.40"/>
+    <rect x="32.42" y="41.09" width="7.82" height="7.82" rx="0.40"/>
+    <rect x="41.09" y="41.09" width="7.82" height="7.82" rx="0.40"/>
+  </g>
+</svg>

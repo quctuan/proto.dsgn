@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 228 64" width="228" height="64" fill="none" role="img" aria-label="Proto.dsgn Horizontal Lockup (Light)">
+  <g fill="#0A0A0A">
+    <rect x="8.39" y="8.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="16.39" y="8.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="24.39" y="8.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="32.39" y="8.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="8.39" y="16.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="32.39" y="16.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="8.39" y="24.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="24.39" y="24.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="40.39" y="24.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="48.39" y="24.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="8.39" y="32.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="16.39" y="32.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="32.39" y="32.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="48.39" y="32.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="24.39" y="40.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="48.39" y="40.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="24.39" y="48.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="32.39" y="48.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="40.39" y="48.39" width="7.22" height="7.22" rx="0.35"/>
+    <rect x="48.39" y="48.39" width="7.22" height="7.22" rx="0.35"/>
+    <text x="68" y="42.5" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif" font-size="30" font-weight="600" letter-spacing="-0.035em">proto<tspan font-weight="600" dx="-0.5">.</tspan><tspan font-weight="400" letter-spacing="-0.03em" dx="-0.5" fill="#525252">dsgn</tspan></text>
+  </g>
+</svg>

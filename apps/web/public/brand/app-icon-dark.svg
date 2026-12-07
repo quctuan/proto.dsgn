@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none" role="img" aria-label="Proto.dsgn App Icon (Dark)">
+  <rect x="4" y="4" width="504" height="504" rx="116" fill="#0A0A0A" stroke="#262626" stroke-width="8"/>
+  <g fill="#FFFFFF">
+    <rect x="110.40" y="110.40" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="159.73" y="110.40" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="209.07" y="110.40" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="258.40" y="110.40" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="110.40" y="159.73" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="258.40" y="159.73" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="110.40" y="209.07" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="209.07" y="209.07" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="307.73" y="209.07" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="357.07" y="209.07" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="110.40" y="258.40" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="159.73" y="258.40" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="258.40" y="258.40" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="357.07" y="258.40" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="209.07" y="307.73" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="357.07" y="307.73" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="209.07" y="357.07" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="258.40" y="357.07" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="307.73" y="357.07" width="44.53" height="44.53" rx="2.20"/>
+    <rect x="357.07" y="357.07" width="44.53" height="44.53" rx="2.20"/>
+  </g>
+</svg>

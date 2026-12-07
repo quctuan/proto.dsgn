@@ -1,1 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><rect width="256" height="256" rx="48" fill="#f7f7f7"/><text x="128" y="139" text-anchor="middle" font-family="Arial,sans-serif" font-size="38" font-weight="700" fill="#252525">proto.dsgn</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="Proto.dsgn Favicon">
+  <style>
+    .bg { fill: #0A0A0A; }
+    .fg { fill: #FFFFFF; }
+    @media (prefers-color-scheme: light) {
+      .bg { fill: #0A0A0A; }
+      .fg { fill: #FFFFFF; }
+    }
+  </style>
+  <rect class="bg" width="64" height="64" rx="16"/>
+  <g class="fg">
+    <rect x="13.32" y="13.32" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="19.66" y="13.32" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="25.99" y="13.32" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="32.33" y="13.32" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="13.32" y="19.66" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="32.33" y="19.66" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="13.32" y="25.99" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="25.99" y="25.99" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="38.66" y="25.99" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="44.99" y="25.99" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="13.32" y="32.33" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="19.66" y="32.33" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="32.33" y="32.33" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="44.99" y="32.33" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="25.99" y="38.66" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="44.99" y="38.66" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="25.99" y="44.99" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="32.33" y="44.99" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="38.66" y="44.99" width="5.68" height="5.68" rx="0.30"/>
+    <rect x="44.99" y="44.99" width="5.68" height="5.68" rx="0.30"/>
+  </g>
+</svg>

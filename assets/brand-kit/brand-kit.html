@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Proto.dsgn — Brand Kit v1.0 &amp; Loading Loop</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html {
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+    body {
+      margin: 0;
+      font-family: var(--font-sans, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+      color: var(--foreground, #0a0a0a);
+      line-height: 1.5;
+    }
+    :root {
+      --b-black: #0A0A0A;
+      --b-surf-d: #141414;
+      --b-line-d: #262626;
+      --b-ctrl-d: #666666;
+      --b-mute-d: #A3A3A3;
+      --b-white: #FFFFFF;
+      --b-surf-l: #F5F5F5;
+      --b-line-l: #E5E5E5;
+      --b-mute-l: #525252;
+      --mono: var(--font-mono, ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace);
+      --r-out: var(--radius, 12px);
+      --r-in: 8px;
+    }
+
+    .kit {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      width: 100%;
+    }
+    .sec {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .kicker {
+      font-family: var(--mono);
+      font-size: 0.6875rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted-foreground, #737373);
+      font-variant-numeric: tabular-nums;
+    }
+    .title {
+      margin: 0;
+      font-size: 0.9375rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      text-wrap: balance;
+    }
+
+    /* Live Loader Stage */
+    .stage {
+      background: var(--b-black);
+      color: var(--b-white);
+      border: 1px solid var(--b-line-d);
+      border-radius: var(--r-out);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      position: relative;
+      overflow: hidden;
+    }
+    .stage.light-mode {
+      background: var(--b-white);
+      color: var(--b-black);
+      border-color: var(--b-line-l);
+    }
+    .stage-dots {
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(rgba(255,255,255,0.10) 1px, transparent 1px);
+      background-size: 16px 16px;
+      pointer-events: none;
+    }
+    .stage.light-mode .stage-dots {
+      background-image: radial-gradient(rgba(10,10,10,0.08) 1px, transparent 1px);
+    }
+    .stage-top {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--b-line-d);
+    }
+    .stage.light-mode .stage-top { border-bottom-color: var(--b-line-l); }
+    .stage-meta {
+      font-family: var(--mono);
+      font-size: 0.6875rem;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--b-mute-d);
+      font-variant-numeric: tabular-nums;
+    }
+    .stage.light-mode .stage-meta { color: var(--b-mute-l); }
+
+    .controls {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .ctrl-btn {
+      appearance: none;
+      font-family: var(--mono);
+      font-size: 0.6875rem;
+      letter-spacing: 0.03em;
+      padding: 5px 9px;
+      border-radius: 5px;
+      border: 1px solid var(--b-line-d);
+      background: var(--b-surf-d);
+      color: var(--b-mute-d);
+      cursor: pointer;
+      font-variant-numeric: tabular-nums;
+      transition: border-color 120ms ease-out, color 120ms ease-out, background-color 120ms ease-out, transform 120ms ease-out;
+    }
+    .stage.light-mode .ctrl-btn {
+      border-color: var(--b-line-l);
+      background: var(--b-surf-l);
+      color: var(--b-mute-l);
+    }
+    .ctrl-btn[aria-pressed="true"] {
+      background: var(--b-white);
+      color: var(--b-black);
+      border-color: var(--b-white);
+      font-weight: 600;
+    }
+    .stage.light-mode .ctrl-btn[aria-pressed="true"] {
+      background: var(--b-black);
+      color: var(--b-white);
+      border-color: var(--b-black);
+    }
+    .ctrl-btn:active { transform: scale(0.96); }
+    .ctrl-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+    /* Center Live Loop Preview */
+    .loop-grid {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+      gap: 14px;
+      align-items: stretch;
+    }
+    .hero-anim-box {
+      background: var(--b-surf-d);
+      border: 1px solid var(--b-line-d);
+      border-radius: var(--r-in);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+    }
+    .stage.light-mode .hero-anim-box {
+      background: var(--b-surf-l);
+      border-color: var(--b-line-l);
+    }
+    .hero-anim-box svg { width: 72px; height: 72px; display: block; }
+    .step-readout {
+      font-family: var(--mono);
+      font-size: 0.6875rem;
+      letter-spacing: 0.06em;
+      color: var(--b-mute-d);
+      font-variant-numeric: tabular-nums;
+    }
+    .stage.light-mode .step-readout { color: var(--b-mute-l); }
+
+    .contexts {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      justify-content: space-between;
+    }
+    .ctx-card {
+      background: var(--b-surf-d);
+      border: 1px solid var(--b-line-d);
+      border-radius: var(--r-in);
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .stage.light-mode .ctx-card {
+      background: var(--b-surf-l);
+      border-color: var(--b-line-l);
+    }
+    .ctx-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .ctx-label { font-size: 0.8125rem; font-weight: 500; }
+    .ctx-sub {
+      font-family: var(--mono);
+      font-size: 0.6875rem;
+      color: var(--b-mute-d);
+      font-variant-numeric: tabular-nums;
+    }
+    .stage.light-mode .ctx-sub { color: var(--b-mute-l); }
+
+    .sizes-strip {
+      display: flex;
+      align-items: flex-end;
+      gap: 16px;
+    }
+    .sz-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+    }
+    .sz-item .lbl {
+      font-family: var(--mono);
+      font-size: 0.625rem;
+      color: var(--b-mute-d);
+      font-variant-numeric: tabular-nums;
+    }
+    .stage.light-mode .sz-item .lbl { color: var(--b-mute-l); }
+
+    .mock-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border-radius: 6px;
+      background: var(--b-white);
+      color: var(--b-black);
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .stage.light-mode .mock-btn {
+      background: var(--b-black);
+      color: var(--b-white);
+    }
+
+    /* 4 Frames Timeline Bar */
+    .frames-row {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .frame-pill {
+      background: var(--b-surf-d);
+      border: 1px solid var(--b-line-d);
+      border-radius: var(--r-in);
+      padding: 10px 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      transition: border-color 100ms ease-out;
+    }
+    .stage.light-mode .frame-pill {
+      background: var(--b-surf-l);
+      border-color: var(--b-line-l);
+    }
+    .frame-pill.active {
+      border-color: var(--b-white);
+    }
+    .stage.light-mode .frame-pill.active {
+      border-color: var(--b-black);
+    }
+    .frame-pill svg { width: 30px; height: 30px; display: block; }
+    .frame-pill span {
+      font-family: var(--mono);
+      font-size: 0.625rem;
+      letter-spacing: 0.05em;
+      color: var(--b-mute-d);
+      font-variant-numeric: tabular-nums;
+    }
+    .stage.light-mode .frame-pill span { color: var(--b-mute-l); }
+    .frame-pill.active span { color: inherit; font-weight: 600; }
+
+    /* Packaged Deliverables Summary */
+    .pkg-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .pkg-card {
+      background: var(--card, #ffffff);
+      border: 1px solid var(--border, #e5e5e5);
+      border-radius: var(--r-out);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .pkg-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 0.6875rem;
+      color: var(--muted-foreground, #737373);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .pkg-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      color: var(--foreground, #0a0a0a);
+    }
+    .pkg-list li {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .pkg-list .dim {
+      color: var(--muted-foreground, #737373);
+      font-variant-numeric: tabular-nums;
+    }
+
+    @media (max-width: 600px) {
+      .loop-grid, .pkg-grid { grid-template-columns: minmax(0, 1fr); }
+      .frames-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <main class="kit" aria-label="Proto.dsgn Final Brand Kit & Loading Animation">
+
+    <section class="sec" aria-labelledby="h-loader">
+      <div class="head">
+        <div>
+          <div class="kicker">Finalized · Symbol 03 (XOR Frames 6×6)</div>
+          <h1 id="h-loader" class="title">Proto.dsgn — Loading State Loop &amp; Packaged Brand Kit</h1>
+        </div>
+        <span class="kicker">v1.0 · PURE MONOCHROME</span>
+      </div>
+
+      <div class="stage" id="stage">
+        <div class="stage-dots" aria-hidden="true"></div>
+
+        <div class="stage-top">
+          <span class="stage-meta" id="meta-line">LOOP · FORWARD · 4 FRAMES · 360MS/STEP</span>
+          <div class="controls" role="toolbar" aria-label="Tuỳ chỉnh vòng lặp animation">
+            <button type="button" class="ctrl-btn" data-speed="240" aria-pressed="false">240ms</button>
+            <button type="button" class="ctrl-btn" data-speed="360" aria-pressed="true">360ms</button>
+            <button type="button" class="ctrl-btn" data-speed="480" aria-pressed="false">480ms</button>
+            <button type="button" class="ctrl-btn" data-speed="600" aria-pressed="false">600ms</button>
+            <button type="button" class="ctrl-btn" id="btn-mode" aria-pressed="false">Ping-Pong</button>
+            <button type="button" class="ctrl-btn" id="btn-theme" aria-pressed="false">Light</button>
+            <button type="button" class="ctrl-btn" id="btn-pause" aria-pressed="false">Pause</button>
+          </div>
+        </div>
+
+        <div class="loop-grid">
+          <div class="hero-anim-box">
+            <div data-live-loader="72" aria-label="Live looping loader preview"></div>
+            <div class="step-readout" id="step-readout">FRAME 01 / 04 · FRAME A</div>
+          </div>
+
+          <div class="contexts">
+            <div class="ctx-card">
+              <div class="sizes-strip">
+                <div class="sz-item"><div data-live-loader="32"></div><span class="lbl">32px</span></div>
+                <div class="sz-item"><div data-live-loader="24"></div><span class="lbl">24px</span></div>
+                <div class="sz-item"><div data-live-loader="18"></div><span class="lbl">18px</span></div>
+                <div class="sz-item"><div data-live-loader="14"></div><span class="lbl">14px</span></div>
+              </div>
+              <span class="ctx-sub">UI Scale</span>
+            </div>
+
+            <div class="ctx-card">
+              <div class="ctx-left">
+                <div data-live-loader="20"></div>
+                <div>
+                  <div class="ctx-label">Generating checkout flow…</div>
+                  <div class="ctx-sub">Agent Thinking · Inline Status</div>
+                </div>
+              </div>
+              <span class="ctx-sub">20px</span>
+            </div>
+
+            <div class="ctx-card">
+              <span class="mock-btn">
+                <span data-live-loader="15"></span>
+                <span>Building screens…</span>
+              </span>
+              <span class="ctx-sub">Button Loading · 15px</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="frames-row" id="frames-row"></div>
+      </div>
+    </section>
+
+    <section class="sec" aria-labelledby="h-pkg">
+      <div class="head">
+        <div>
+          <div class="kicker">Packaged Deliverables</div>
+          <h2 id="h-pkg" class="title">proto-dsgn-brand-kit/ &amp; proto-dsgn-brand-kit.zip</h2>
+        </div>
+      </div>
+
+      <div class="pkg-grid">
+        <div class="pkg-card">
+          <div class="pkg-head"><span>motion/ · Loading Loop</span><span>13 files</span></div>
+          <ul class="pkg-list">
+            <li><span>proto-loader.svg / -dark / -light</span><span class="dim">CSS steps()</span></li>
+            <li><span>proto-loader-dark.gif / -light.gif</span><span class="dim">256px · loop</span></li>
+            <li><span>proto-loader-transparent.webp</span><span class="dim">Lossless</span></li>
+            <li><span>proto-loader.lottie.json</span><span class="dim">Lottie v5.7</span></li>
+            <li><span>ProtoLoader.tsx + .css + spritesheet</span><span class="dim">React / Web</span></li>
+          </ul>
+        </div>
+        <div class="pkg-card">
+          <div class="pkg-head"><span>svg/ · png/ · tokens/</span><span>28 files</span></div>
+          <ul class="pkg-list">
+            <li><span>logo-mark + horizontal/stacked</span><span class="dim">Dark &amp; Light</span></li>
+            <li><span>app-icon-dark / -light</span><span class="dim">SVG · 512/1024</span></li>
+            <li><span>favicon.svg / -32.png / -16.png</span><span class="dim">Touch 180px</span></li>
+            <li><span>og-card-dark / -light</span><span class="dim">1200×630 PNG</span></li>
+            <li><span>tokens.css + tokens.json</span><span class="dim">OKLCH C=0</span></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    const FRAMES = [
+      { name: "01 · FRAME A", grid: ["111100","100100","100100","111100","000000","000000"] },
+      { name: "02 · SHIFT",   grid: ["111100","100100","101110","111010","001110","000000"] },
+      { name: "03 · XOR",     grid: ["111100","100100","101011","110101","001001","001111"] },
+      { name: "04 · LINKED",  grid: ["111100","100100","100111","111001","001001","001111"] }
+    ];
+
+    function buildSvg(grid, size) {
+      const pad = 6, step = 52 / 6, gap = 0.85, cell = step - gap;
+      let bg = "", fg = "";
+      for (let r = 0; r < 6; r++) {
+        for (let c = 0; c < 6; c++) {
+          const x = (pad + c * step + gap / 2).toFixed(2);
+          const y = (pad + r * step + gap / 2).toFixed(2);
+          const rect = `<rect x="${x}" y="${y}" width="${cell.toFixed(2)}" height="${cell.toFixed(2)}" rx="0.4"/>`;
+          bg += rect;
+          if (grid[r][c] === "1") fg += rect;
+        }
+      }
+      return `<svg viewBox="0 0 64 64" width="${size}" height="${size}" fill="none" aria-hidden="true"><g fill="currentColor" opacity="0.12">${bg}</g><g fill="currentColor">${fg}</g></svg>`;
+    }
+
+    const framesRow = document.getElementById("frames-row");
+    framesRow.innerHTML = FRAMES.map((f, i) => `
+      <div class="frame-pill" data-frame-card="${i}">
+        ${buildSvg(f.grid, 30)}
+        <span>${f.name}</span>
+      </div>
+    `).join("");
+
+    let stepMs = 360;
+    let pingPong = false;
+    let paused = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let seqIdx = paused ? 2 : 0;
+    let timer = null;
+
+    function getSeq() {
+      return pingPong ? [0, 1, 2, 3, 2, 1] : [0, 1, 2, 3];
+    }
+
+    function renderFrame() {
+      const seq = getSeq();
+      const fIdx = seq[seqIdx % seq.length];
+      const f = FRAMES[fIdx];
+      document.querySelectorAll("[data-live-loader]").forEach(el => {
+        el.innerHTML = buildSvg(f.grid, el.getAttribute("data-live-loader"));
+      });
+      document.querySelectorAll("[data-frame-card]").forEach(el => {
+        el.classList.toggle("active", Number(el.getAttribute("data-frame-card")) === fIdx);
+      });
+      document.getElementById("step-readout").textContent = `FRAME 0${fIdx + 1} / 04 · ${f.name.split(" · ")[1]}`;
+      document.getElementById("meta-line").textContent = `LOOP · ${pingPong ? "PING-PONG" : "FORWARD"} · 4 FRAMES · ${stepMs}MS/STEP${paused ? " · PAUSED" : ""}`;
+    }
+
+    function restartLoop() {
+      if (timer) clearInterval(timer);
+      renderFrame();
+      if (!paused) {
+        timer = setInterval(() => {
+          seqIdx = (seqIdx + 1) % getSeq().length;
+          renderFrame();
+        }, stepMs);
+      }
+    }
+
+    document.querySelectorAll("[data-speed]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        stepMs = Number(btn.getAttribute("data-speed"));
+        document.querySelectorAll("[data-speed]").forEach(b => b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
+        restartLoop();
+      });
+    });
+
+    const btnMode = document.getElementById("btn-mode");
+    btnMode.addEventListener("click", () => {
+      pingPong = !pingPong;
+      btnMode.setAttribute("aria-pressed", pingPong ? "true" : "false");
+      seqIdx = 0;
+      restartLoop();
+    });
+
+    const btnTheme = document.getElementById("btn-theme");
+    btnTheme.addEventListener("click", () => {
+      const stage = document.getElementById("stage");
+      const isLight = stage.classList.toggle("light-mode");
+      btnTheme.setAttribute("aria-pressed", isLight ? "true" : "false");
+    });
+
+    const btnPause = document.getElementById("btn-pause");
+    btnPause.setAttribute("aria-pressed", paused ? "true" : "false");
+    btnPause.textContent = paused ? "Play" : "Pause";
+    btnPause.addEventListener("click", () => {
+      paused = !paused;
+      btnPause.setAttribute("aria-pressed", paused ? "true" : "false");
+      btnPause.textContent = paused ? "Play" : "Pause";
+      restartLoop();
+    });
+
+    restartLoop();
+  </script>
+</body>
+</html>
