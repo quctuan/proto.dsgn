@@ -53,9 +53,7 @@ export function OdCardView({
  */
 function MemoBookmarkIcon() {
   return (
-    <svg viewBox="0 0 24 24" fill="currentColor" stroke="none" width={15} height={15} aria-hidden>
-      <path d="M6.5 3h11a1.5 1.5 0 011.5 1.5v16.2a.8.8 0 01-1.26.65L12 17.4l-5.74 3.95A.8.8 0 015 20.7V4.5A1.5 1.5 0 016.5 3z" />
-    </svg>
+    <Icon name="bookmark" size={15} weight="fill" />
   );
 }
 

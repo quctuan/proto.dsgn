@@ -1,4 +1,4 @@
-import { Archive, ChevronLeft, ChevronRight, Ellipsis, Megaphone, MessageSquare, ShoppingCart, User } from 'lucide-react'
+import { ArchiveIcon as Archive, CaretLeftIcon as ChevronLeft, CaretRightIcon as ChevronRight, DotsThreeIcon as Ellipsis, MegaphoneIcon as Megaphone, ChatCircleIcon as MessageSquare, ShoppingCartIcon as ShoppingCart, UserIcon as User } from '@phosphor-icons/react'
 import { Avatar, Bar, Collapse, Phone, Row, Stage, type Act } from '../../kit'
 import './swipe.css'
 

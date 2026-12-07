@@ -1,24 +1,5 @@
-import {
-  Check as Tick,
-  ChevronDown,
-  ChevronsRight,
-  Ellipsis,
-  FileText,
-  GripVertical,
-  Heading1,
-  Heading2,
-  Heading3,
-  House,
-  Inbox,
-  List,
-  ListOrdered,
-  Plus,
-  Search,
-  SquareCheck,
-  Star,
-  Type,
-} from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { CheckIcon as Tick, CaretDownIcon as ChevronDown, CaretDoubleRightIcon as ChevronsRight, DotsThreeIcon as Ellipsis, FileTextIcon as FileText, DotsSixVerticalIcon as GripVertical, TextHOneIcon as Heading1, TextHTwoIcon as Heading2, TextHThreeIcon as Heading3, HouseIcon as House, TrayIcon as Inbox, ListIcon as List, ListNumbersIcon as ListOrdered, PlusIcon as Plus, MagnifyingGlassIcon as Search, CheckSquareIcon as SquareCheck, StarIcon as Star, TextTIcon as Type } from '@phosphor-icons/react';
+import type { Icon as PhosphorIcon } from '@phosphor-icons/react';
 import {
   Bar,
   Menu,
@@ -61,7 +42,7 @@ const initial: S = {
 const TITLE = "Launch plan";
 const TASK = "Send launch email";
 
-type Item = { label: string; hint: string; icon: LucideIcon };
+type Item = { label: string; hint: string; icon: PhosphorIcon };
 const ITEMS: Item[] = [
   { label: "Text", hint: "", icon: Type },
   { label: "Heading 1", hint: "#", icon: Heading1 },

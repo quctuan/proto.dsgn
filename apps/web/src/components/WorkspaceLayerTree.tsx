@@ -1,24 +1,22 @@
 import { useMemo, useState } from 'react';
-import {
-  ArrowDown,
-  ArrowUp,
-  Box,
-  ChevronDown,
-  ChevronRight,
-  Component,
-  Eye,
-  EyeOff,
-  Frame,
-  Image as ImageIcon,
-  Link2,
-  List,
-  MousePointerClick,
-  Search,
-  TextCursorInput,
-  Trash2,
-  Type,
-  X,
-} from 'lucide-react';
+import { ArrowDownIcon as ArrowDown } from '@phosphor-icons/react/dist/ssr/ArrowDown';
+import { ArrowUpIcon as ArrowUp } from '@phosphor-icons/react/dist/ssr/ArrowUp';
+import { CubeIcon as Box } from '@phosphor-icons/react/dist/ssr/Cube';
+import { CaretDownIcon as ChevronDown } from '@phosphor-icons/react/dist/ssr/CaretDown';
+import { CaretRightIcon as ChevronRight } from '@phosphor-icons/react/dist/ssr/CaretRight';
+import { DiamondIcon as Component } from '@phosphor-icons/react/dist/ssr/Diamond';
+import { EyeIcon as Eye } from '@phosphor-icons/react/dist/ssr/Eye';
+import { EyeSlashIcon as EyeOff } from '@phosphor-icons/react/dist/ssr/EyeSlash';
+import { FrameCornersIcon as Frame } from '@phosphor-icons/react/dist/ssr/FrameCorners';
+import { ImageIcon as ImageIcon } from '@phosphor-icons/react/dist/ssr/Image';
+import { LinkSimpleIcon as Link2 } from '@phosphor-icons/react/dist/ssr/LinkSimple';
+import { ListIcon as List } from '@phosphor-icons/react/dist/ssr/List';
+import { CursorClickIcon as MousePointerClick } from '@phosphor-icons/react/dist/ssr/CursorClick';
+import { MagnifyingGlassIcon as Search } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
+import { TextboxIcon as TextCursorInput } from '@phosphor-icons/react/dist/ssr/Textbox';
+import { TrashIcon as Trash2 } from '@phosphor-icons/react/dist/ssr/Trash';
+import { TextTIcon as Type } from '@phosphor-icons/react/dist/ssr/TextT';
+import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
 import styles from './WorkspaceLayerTree.module.css';
 
 export interface VisualLayerNode {

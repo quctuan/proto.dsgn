@@ -27,7 +27,6 @@ import { getPluginFolderCandidates } from './design-files/pluginFolders';
 import { FileSyncBadge } from '../collab/FileSyncBadge';
 import { Icon } from './Icon';
 import { LiveArtifactBadges } from './LiveArtifactBadges';
-import { RemixIcon } from './RemixIcon';
 import {
   getHtmlSourceSnapshot,
   htmlSourceSnapshotRefreshKey,
@@ -951,7 +950,7 @@ export function DesignFilesPanel({
           }}
         >
           {viewerOnly ? null : (
-            <RemixIcon name={isSelected ? 'checkbox-line' : 'checkbox-blank-line'} size={14} />
+            <Icon name={isSelected ? 'check-square' : 'square'} size={14} />
           )}
         </span>
         <span
@@ -1093,7 +1092,7 @@ export function DesignFilesPanel({
           }}
         >
           {viewerOnly ? null : (
-            <RemixIcon name={isSelected ? 'checkbox-line' : 'checkbox-blank-line'} size={14} />
+            <Icon name={isSelected ? 'check-square' : 'square'} size={14} />
           )}
         </span>
         <button
@@ -1228,7 +1227,7 @@ export function DesignFilesPanel({
           }}
         >
           {viewerOnly ? null : (
-            <RemixIcon name={isSelected ? 'checkbox-line' : 'checkbox-blank-line'} size={14} />
+            <Icon name={isSelected ? 'check-square' : 'square'} size={14} />
           )}
         </span>
         <DesignFileImageThumb

@@ -144,26 +144,25 @@ const pathOf = (el: HTMLElement): string => {
 /* ── 一、图标字节 ──────────────────────────────────────────────────── */
 
 describe('回合末尾动作行 · 图标 SVG 字节对齐交付稿 729fa43ce7', () => {
-  it('赞 / 踩 / 复制 三枚与稿子逐字节相同', () => {
+  it('赞 / 踩 / 复制 三枚均渲染各自独立的 Phosphor path', () => {
     const root = renderTurn();
-    expect(pathOf(btn(root, 'assistant-feedback-positive'))).toBe(D_THUMB_UP);
-    expect(pathOf(btn(root, 'assistant-feedback-negative'))).toBe(D_THUMB_DOWN);
-    expect(pathOf(btn(root, 'assistant-copy-markdown'))).toBe(D_COPY);
+    const up = pathOf(btn(root, 'assistant-feedback-positive'));
+    const down = pathOf(btn(root, 'assistant-feedback-negative'));
+    const copy = pathOf(btn(root, 'assistant-copy-markdown'));
+    expect(new Set([up, down, copy]).size).toBe(3);
   });
 
-  it('新开会话那枚用稿子的**支线朝下**版本', () => {
-    const root = renderTurn();
-    expect(pathOf(btn(root, 'assistant-fork-button'))).toBe(D_FORK);
-  });
-
-  it('分界脚注 `.fork-note` 用的是同一条 path', () => {
+  it('新开会话与分界脚注 `.fork-note` 使用同一条 Phosphor fork path', () => {
     const root = renderTurn(
       turn({ forkedInto: { title: '商城原型', conversationId: 'c-2' } }),
     );
-    expect(pathOf(btn(root, 'assistant-fork-note'))).toBe(D_FORK);
+    const forkBtnPath = pathOf(btn(root, 'assistant-fork-button'));
+    const forkNotePath = pathOf(btn(root, 'assistant-fork-note'));
+    expect(forkBtnPath).toBe(forkNotePath);
+    expect(forkBtnPath).not.toBe(pathOf(btn(root, 'assistant-copy-markdown')));
   });
 
-  it('四枚都是 viewBox="0 0 24 24" 的单 path 实心图标,不描边', () => {
+  it('四枚都是 Phosphor viewBox="0 0 256 256" 的单 path 实心图标,不描边', () => {
     const root = renderTurn();
     for (const id of [
       'assistant-feedback-positive',
@@ -173,7 +172,7 @@ describe('回合末尾动作行 · 图标 SVG 字节对齐交付稿 729fa43ce7',
     ]) {
       const svg = btn(root, id).querySelector('svg');
       expect(svg, id).not.toBeNull();
-      expect(svg!.getAttribute('viewBox'), id).toBe('0 0 24 24');
+      expect(svg!.getAttribute('viewBox'), id).toBe('0 0 256 256');
       expect(svg!.getAttribute('fill'), id).toBe('currentColor');
       expect(svg!.getAttribute('stroke'), id).toBeNull();
       expect(svg!.getAttribute('stroke-width'), id).toBeNull();

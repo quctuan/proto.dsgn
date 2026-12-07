@@ -1,4 +1,4 @@
-import { Box, ChevronDown, CircleDashed, Folder, Inbox, IterationCcw, Layers, ListFilter, Search, SignalHigh, SlidersHorizontal, SquarePen, Tag, UserRound, UserRoundCheck } from 'lucide-react'
+import { CubeIcon as Box, CaretDownIcon as ChevronDown, CircleDashedIcon as CircleDashed, FolderIcon as Folder, TrayIcon as Inbox, ArrowsCounterClockwiseIcon as IterationCcw, StackIcon as Layers, FunnelSimpleIcon as ListFilter, MagnifyingGlassIcon as Search, CellSignalHighIcon as SignalHigh, SlidersHorizontalIcon as SlidersHorizontal, NotePencilIcon as SquarePen, TagIcon as Tag, UserIcon as UserRound, UserCheckIcon as UserRoundCheck } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import { Avatar, Bar, Camera, Collapse, Field, Popover, Stage, Text, Window, type Act, type Layout, type Rect } from '../../kit'
 import './linear.css'
@@ -18,7 +18,7 @@ import './linear.css'
 // marks: priority bars, status circles, avatars.
 //
 // Icons: Linear ships no public icon pack, so the nav and command glyphs are
-// lucide-react (installed here), chosen for its thin, even line, which is
+// Phosphor (installed here), chosen for its thin, even line, which is
 // close to Linear's own. The status circles and priority bars are Linear's
 // own geometry, drawn from circles and rects, because they are its content.
 

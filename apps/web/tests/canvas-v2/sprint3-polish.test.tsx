@@ -114,38 +114,25 @@ describe('Sprint 3 — Unified Atomic Undo/Redo (useAtomicFileHistory)', () => {
   });
 });
 
-describe('Sprint 3 — RadialColorPicker Design System Tokens & Tailwind Swatches', () => {
-  it('renders @theme Design System tokens and Tailwind quick palette swatches', () => {
-    const anchor = document.createElement('button');
-    document.body.appendChild(anchor);
+describe('Radial color picker', () => {
+  it('keeps the dial and hex readout without the quick palette', () => {
     const onChange = vi.fn();
-
     render(
       <RadialColorPicker
         value="#2563eb"
-        anchorEl={anchor}
+        anchorEl={null}
         label="Background fill"
-        tokens={[
-          { name: 'primary', previewColor: '#2563eb', value: '#2563eb' },
-          { name: 'brand-accent', previewColor: '#0f766e', value: '#0f766e' },
-        ]}
         onChange={onChange}
         onClose={vi.fn()}
       />,
     );
 
-    // Defaults to Tokens tab when tokens are provided
-    expect(screen.getByTestId('radial-token-swatches')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Token brand-accent' }));
-    expect(onChange).toHaveBeenLastCalledWith('#0f766e');
-
-    // Switch to Tailwind palette tab
-    fireEvent.click(screen.getByRole('tab', { name: 'Tailwind' }));
-    expect(screen.getByTestId('radial-tailwind-swatches')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Tailwind emerald-600' }));
-    expect(onChange).toHaveBeenLastCalledWith('#059669');
-
-    anchor.remove();
+    expect(screen.getByRole('dialog', { name: 'Background fill color picker' })).toBeInTheDocument();
+    expect(screen.getByRole('slider', { name: 'Color brightness' })).toBeInTheDocument();
+    expect(screen.getByText(/^#[a-f0-9]{6}$/i)).toBeInTheDocument();
+    expect(screen.queryByRole('tablist', { name: 'Color palette source' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('radial-center-swatch'));
+    expect(onChange).toHaveBeenCalledWith('#f2f2f2');
   });
 });
 

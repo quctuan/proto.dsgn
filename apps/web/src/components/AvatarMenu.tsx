@@ -6,7 +6,7 @@ import { useAnalytics } from '../analytics/provider';
 import { useT } from '../i18n';
 import { AgentIcon } from './AgentIcon';
 import { modelProviderIconSrc } from './modelProviderIcon';
-import { RemixIcon } from './RemixIcon';
+import { Icon } from './Icon';
 import {
   agentModelIsSelectable,
   defaultAgentModelId,
@@ -562,7 +562,7 @@ export function AvatarMenu({
         {config.mode === 'daemon' && currentAgent ? (
           <AgentIcon id={currentAgent.id} size={20} />
         ) : (
-          <RemixIcon name="link" size={20} />
+          <Icon name="link" size={20} />
         )}
         {triggerModelLabel ? (
           <span className="avatar-agent-trigger__model">
@@ -579,7 +579,7 @@ export function AvatarMenu({
             )}
           </span>
         ) : null}
-        <RemixIcon name="arrow-down-s-line" size={14} />
+        <Icon name="chevron-down" size={14} />
       </button>
       {open && popoverStyle ? createPortal(
         <div
@@ -678,14 +678,14 @@ export function AvatarMenu({
                                 {modelVersionLabel(model.id, model.label)}
                               </span>
                               {locked ? (
-                                <RemixIcon
-                                  name="lock-line"
+                                <Icon
+                                  name="lock"
                                   size={14}
                                   className="avatar-model-option-check"
                                 />
                               ) : active ? (
-                                <RemixIcon
-                                  name="check-line"
+                                <Icon
+                                  name="check"
                                   size={14}
                                   className="avatar-model-option-check"
                                 />
@@ -830,7 +830,7 @@ export function AvatarMenu({
                               return src ? (
                                 <img src={src} alt="" width={16} height={16} />
                               ) : (
-                                <RemixIcon name="link" size={16} />
+                                <Icon name="link" size={16} />
                               );
                             })()}
                           </span>
@@ -838,8 +838,8 @@ export function AvatarMenu({
                             {model.label}
                           </span>
                           {active ? (
-                            <RemixIcon
-                              name="check-line"
+                            <Icon
+                              name="check"
                               size={14}
                               className="avatar-model-option-check"
                             />
@@ -881,7 +881,7 @@ export function AvatarMenu({
             }}
           >
             <span className="avatar-item-icon" aria-hidden>
-              <RemixIcon name="settings-3-line" size={15} />
+              <Icon name="settings" size={15} />
             </span>
             <span>{t('inlineSwitcher.openFullSettings')}</span>
           </button>
@@ -897,7 +897,7 @@ export function AvatarMenu({
                 }}
               >
                 <span className="avatar-item-icon" aria-hidden>
-                  <RemixIcon name="arrow-left-line" size={15} />
+                  <Icon name="arrow-left" size={15} />
                 </span>
                 <span>{t('avatar.backToProjects')}</span>
               </button>

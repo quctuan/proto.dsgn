@@ -1,3 +1,4 @@
+import { Icon } from '../Icon';
 /**
  * 组件 20 · 暂停任务(84 格状态矩阵第 81 格)。
  *
@@ -39,8 +40,6 @@ export function PauseLine(): ReactElement {
  */
 function PauseIcon(): ReactElement {
   return (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <path d="M12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12C22 17.5228 17.5228 22 12 22ZM9 9V15H11V9H9ZM13 9V15H15V9H13Z" />
-    </svg>
+    <Icon name="pause-circle" size={16} weight="fill" />
   );
 }

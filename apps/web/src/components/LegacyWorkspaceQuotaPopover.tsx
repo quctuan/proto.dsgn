@@ -8,7 +8,6 @@ import { formatVelaBalanceUsd } from '../providers/daemon';
 import { quotaPopoverConsoleUrl } from '../runtime/workspace-quota-links';
 import { PlanWordmark } from './PlanWordmark';
 import { Icon } from './Icon';
-import { RemixIcon } from './RemixIcon';
 import card from './PersonalPlanCard.module.css';
 import quota from './CodingPlanUsage.module.css';
 import styles from './LegacyWorkspaceQuotaPopover.module.css';
@@ -51,7 +50,7 @@ export function LegacyWorkspaceQuotaPopover({ view, context, profile, consoleOri
       : t('workspaceQuota.meteredHelp');
     return <span className={styles.help}>
       <button type="button" className={styles.helpTrigger} aria-label={label} aria-describedby={`workspace-quota-${kind}-tip`}>
-        <RemixIcon name="information-line" size={16} />
+        <Icon name="info" size={16} />
       </button>
       <span className={styles.tooltip} id={`workspace-quota-${kind}-tip`} role="tooltip">{label}</span>
     </span>;

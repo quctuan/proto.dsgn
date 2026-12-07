@@ -1,11 +1,24 @@
 'use client';
 
-import {
-  ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, Code2,
-  Eye, FileCode, GitBranch, History, Layers, MessageSquareCode, Monitor,
-  PanelRight, Pencil, Plus, RotateCw, Smartphone, Tablet, X,
-} from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { DownloadSimpleIcon as ArrowDownToLine } from '@phosphor-icons/react/dist/ssr/DownloadSimple';
+import { ArrowRightIcon as ArrowRight } from '@phosphor-icons/react/dist/ssr/ArrowRight';
+import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
+import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
+import { CaretDownIcon as ChevronDown } from '@phosphor-icons/react/dist/ssr/CaretDown';
+import { CodeIcon as Code2 } from '@phosphor-icons/react/dist/ssr/Code';
+import { EyeIcon as Eye } from '@phosphor-icons/react/dist/ssr/Eye';
+import { FileCodeIcon as FileCode } from '@phosphor-icons/react/dist/ssr/FileCode';
+import { GitBranchIcon as GitBranch } from '@phosphor-icons/react/dist/ssr/GitBranch';
+import { ClockCounterClockwiseIcon as History } from '@phosphor-icons/react/dist/ssr/ClockCounterClockwise';
+import { StackIcon as Layers } from '@phosphor-icons/react/dist/ssr/Stack';
+import { ChatCircleIcon as MessageSquare } from '@phosphor-icons/react/dist/ssr/ChatCircle';
+import { ChatTextIcon as MessageSquareCode } from '@phosphor-icons/react/dist/ssr/ChatText';
+import { SidebarSimpleIcon as PanelRight } from '@phosphor-icons/react/dist/ssr/SidebarSimple';
+import { PencilSimpleIcon as Pencil } from '@phosphor-icons/react/dist/ssr/PencilSimple';
+import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
+import { ArrowClockwiseIcon as RotateCw } from '@phosphor-icons/react/dist/ssr/ArrowClockwise';
+import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   applyAstPatches,
   extractThemeTokensFromCss,
@@ -47,6 +60,7 @@ import { loadLocalState, saveLocalState } from './local-state';
 import { Button as ArcButton } from './arc/button';
 import { AgentComposer, type ComposerOptions, type ElementMention } from './agent-composer';
 import { ScreensBoard, type PinAnchor } from './screens-board';
+import { ViewportPicker, viewportPreset, type ViewportId } from './viewport-picker';
 import { UserFlow } from './user-flow';
 import type { CommentThread, CommentActions } from './comment-thread';
 import {
@@ -80,7 +94,12 @@ export interface WorkbenchSource {
   previewBase?: string;
   conversationId?: string;
 }
-type Panel = 'Agent' | 'Visual Edit' | 'Annotations';
+const panelTabs = [
+  { id: 'agent', title: 'Agent', icon: MessageSquare },
+  { id: 'visual-edit', title: 'Visual Edit', icon: Pencil },
+  { id: 'annotations', title: 'Annotations', icon: MessageSquareCode },
+] as const;
+type Panel = typeof panelTabs[number]['title'];
 
 type Revision = { id: number; label: string; files: Files };
 type Turn = Omit<WorkbenchTurnRequest, 'options'> & {
@@ -95,15 +114,21 @@ function isRevisionHistory(saved: Revision[], starterFiles: Files) {
     && typeof item.label === 'string' && Object.keys(starterFiles).every(name => typeof item.files?.[name as FileName] === 'string'));
 }
 
-const devices = {
-  responsive: { label: 'Responsive', width: undefined, icon: Monitor },
-  tablet: { label: 'Tablet · 768 px', width: 768, icon: Tablet },
-  mobile: { label: 'Mobile · 390 px', width: 390, icon: Smartphone },
-};
-type Device = keyof typeof devices;
-
 function IconButton({ children, label, active, onClick }: { children: ReactNode; label: string; active?: boolean; onClick: () => void }) {
-  return <ArcButton variant="ghost" size="sm" type="button" className={styles.iconButton} title={label} aria-label={label} aria-pressed={active} onClick={onClick}>{children}</ArcButton>;
+  return (
+    <ArcButton
+      variant="ghost"
+      size="sm"
+      type="button"
+      className={styles.iconButton}
+      title={label}
+      aria-label={label}
+      aria-pressed={active}
+      onClick={onClick}
+    >
+      {children}
+    </ArcButton>
+  );
 }
 
 export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab; source?: WorkbenchSource }) {
@@ -117,9 +142,10 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   const [tab, setTab] = useState<Tab>(initialTab);
   const [flowOpened, setFlowOpened] = useState(initialTab === 'User Flow');
   const [panel, setPanel] = useState<Panel>('Agent');
+  const panelId = useId();
   const [collapsed, setCollapsed] = useState(false);
   const [screen, setScreen] = useState<Screen>(startScreen);
-  const [device, setDevice] = useState<Device>('responsive');
+  const [device, setDevice] = useState<ViewportId>('responsive');
   const [revisions, setRevisions] = useState<Revision[]>([{ id: 1, label: projectTitle, files: starterFiles }]);
   const [revisionId, setRevisionId] = useState(1);
   const [revisionMenu, setRevisionMenu] = useState(false);
@@ -155,7 +181,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   const [threads, setThreads] = useState<CommentThread[]>([]);
   const [annotations, setAnnotations] = useState<UIAnnotation[]>([]);
   const [activeAnnotationId, setActiveAnnotationId] = useState<string | null>(null);
-  const [annotationMode, setAnnotationMode] = useState<AnnotationCaptureMode>('element');
+  const [previewAnnotating, setPreviewAnnotating] = useState(false);
   const [annotationFrozen, setAnnotationFrozen] = useState(false);
   const [annotationOutputDetail, setAnnotationOutputDetail] = useState<AnnotationOutputDetail>('standard');
   const [pendingAnnotationDraft, setPendingAnnotationDraft] = useState<{
@@ -230,7 +256,8 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   }, [files, screens, source?.previewBase]);
   const revisionThreads = threads.filter(item => item.revision === revisionId);
   const visibleThreads = revisionThreads.filter(item => item.resolved === showResolved);
-  const nextDevice = devices[device];
+  const nextDevice = viewportPreset(device);
+  const fixedViewport = device !== 'responsive';
   const previewPick = useRef(pickAt);
   previewPick.current = pickAt;
   const repaintMentions = useRef(paintMentions);
@@ -372,7 +399,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     );
   }, [annotations, localLoaded, reportStorageError]);
 
-  const shouldFreezePreview = !collapsed && panel === 'Annotations' && tab === 'Preview' && annotationFrozen;
+  const shouldFreezePreview = previewAnnotating && tab === 'Preview' && annotationFrozen;
   useEffect(() => {
     if (isReactScreen) {
       reactPreviewRef.current?.setAnimationFreeze(shouldFreezePreview);
@@ -427,12 +454,15 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     };
   }, [revisionMenu]);
 
-  function afterVisualEdit(action: () => void) {
+  function afterVisualEdit(action: () => void, onStay?: () => void) {
     const controls = visualControls.current;
     if (!controls) { action(); return; }
     if (visualTransition.current) return;
     visualTransition.current = true;
-    void controls.leave().then(allowed => { if (allowed) action(); }).finally(() => { visualTransition.current = false; });
+    void controls.leave().then(allowed => {
+      if (allowed) action();
+      else onStay?.();
+    }).finally(() => { visualTransition.current = false; });
   }
 
   function clearSelection() {
@@ -463,7 +493,9 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     afterVisualEdit(() => {
       clearSelection();
       setPickingForChat(false);
+      setPreviewAnnotating(false);
       setAnnotationFrozen(false);
+      if (tab === 'Screens') setCommentRequest({ tool: 'select' });
       updateTab(next);
       if (next === 'User Flow') setPanel('Agent');
       if (next === 'Code') { setCodeFile(screenFile(screen)); setPanel('Agent'); }
@@ -478,14 +510,38 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     if (next !== 'Annotations') {
       setCurrentThread(null);
       setActiveAnnotationId(null);
+    }
+    if (next === 'Visual Edit') {
+      setPreviewAnnotating(false);
       setAnnotationFrozen(false);
     }
     if (next !== 'Visual Edit') clearSelection();
   }
 
-  function openPanel(next: Panel) {
+  function openPanel(next: Panel, trigger?: HTMLButtonElement) {
     if (next === panel) { setCollapsed(false); return; }
-    afterVisualEdit(() => showPanel(next));
+    afterVisualEdit(() => {
+      showPanel(next);
+      trigger?.focus();
+    }, () => trigger?.focus());
+  }
+
+  function setPreviewAnnotationMode(enabled: boolean) {
+    setPreviewAnnotating(enabled);
+    setActiveAnnotationId(null);
+    if (!enabled) setAnnotationFrozen(false);
+  }
+
+  function startAnnotating() {
+    afterVisualEdit(() => {
+      if (panel === 'Visual Edit' && !collapsed) showPanel('Agent');
+      setPickingForChat(false);
+      if (tab === 'Screens') setCommentRequest({ tool: 'comment' });
+      else {
+        if (tab !== 'Preview') updateTab('Preview');
+        setPreviewAnnotationMode(true);
+      }
+    });
   }
 
   function setCurrentScreen(next: Screen) {
@@ -1021,16 +1077,6 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     return true;
   }
 
-  function addThread(key: Screen, point: { x: number; y: number }, body: string, viewport?: { x: number; y: number }, canvasPoint?: { x: number; y: number }) {
-    const id = Math.max(Date.now(), nextCommentId.current + 1);
-    nextCommentId.current = id;
-    setThreads(previous => [...previous, { ...point, id, screen: key, revision: revisionId, viewport, canvasPoint, body, replies: [], resolved: false }]);
-    setCurrentThread(id);
-    setShowResolved(false);
-    setPanel('Annotations');
-    setCollapsed(false);
-  }
-
   function updateComment(id: number, replyId: number | undefined, edit: (message: { body: string; liked?: boolean; resolved?: boolean }) => { body?: string; liked?: boolean; resolved?: boolean }) {
     setThreads(previous => previous.map(item => {
       if (item.id !== id) return item;
@@ -1096,6 +1142,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
 
   const createAnnotation = useCallback(
     (draft: {
+      screen?: Screen;
       mode: AnnotationCaptureMode;
       note: string;
       target: UIAnnotationTarget;
@@ -1106,7 +1153,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       const id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `ann-${now}-${Math.random().toString(36).slice(2, 7)}`;
       const created: UIAnnotation = {
         id,
-        screen,
+        screen: draft.screen ?? screen,
         revision: revisionId,
         mode: draft.mode,
         status: 'open',
@@ -1117,10 +1164,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
         createdAt: now,
       };
       setAnnotations((previous) => [...previous, created]);
-      setActiveAnnotationId(id);
-      setPanel('Annotations');
-      setCollapsed(false);
-      setNotice('Annotation pinned');
+      setNotice('Annotation added');
     },
     [screen, revisionId],
   );
@@ -1223,7 +1267,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
         viewport: { width: Math.round(vw), height: Math.round(vh), route: `/${screen}` },
       };
       afterVisualEdit(() => {
-        setAnnotationMode('element');
+        setPreviewAnnotationMode(true);
         setPendingAnnotationDraft({
           target: annotationTarget,
           pinPx: { x: pinX, y: pinY },
@@ -1235,10 +1279,6 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     [currentFile, files, getActivePreviewIframe, isReactScreen, screen],
   );
 
-  const screenAnnotations = useMemo(
-    () => annotations.filter((item) => item.target.filePath === currentFile),
-    [annotations, currentFile],
-  );
   const openAnnotationsCount = useMemo(
     () => annotations.filter((item) => item.status !== 'resolved').length,
     [annotations],
@@ -1274,7 +1314,8 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
         const key = event.key.toLowerCase();
         if (event.shiftKey && key === 'f') {
           event.preventDefault();
-          openPanel(panel === 'Annotations' && !collapsed ? 'Agent' : 'Annotations');
+          if (tab === 'Preview' && previewAnnotating) setPreviewAnnotationMode(false);
+          else startAnnotating();
           return;
         }
         if (panel === 'Visual Edit' && (key === 'z' || key === 'enter')) {
@@ -1287,9 +1328,9 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
         event.preventDefault();
         openPanel(panel === 'Visual Edit' && !collapsed ? 'Agent' : 'Visual Edit');
       }
-      if (tab === 'Preview' && event.key.toLowerCase() === 'c') {
+      if (tab === 'Preview' && !previewAnnotating && event.key.toLowerCase() === 'c') {
         event.preventDefault();
-        openPanel(panel === 'Annotations' && !collapsed ? 'Agent' : 'Annotations');
+        startAnnotating();
       }
     }}>
       <header className={styles.header}>
@@ -1337,18 +1378,11 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                     <Plus size={13} /> <span>React + UI</span>
                   </ArcButton>
                 )}
-                <label className={styles.device}><nextDevice.icon size={15} /><select aria-label="Preview device" value={device} onChange={event => { setDevice(event.target.value as Device); }} title={nextDevice.label}>{Object.entries(devices).map(([key, entry]) => <option key={key} value={key}>{entry.label}</option>)}</select></label>
-                <span className={styles.rule} />
+                <ViewportPicker current={nextDevice} label="Preview device" placement="below" onChange={setDevice} />
               </>}
-              <IconButton label="Visual Edit" active={!collapsed && panel === 'Visual Edit'} onClick={() => openPanel(panel === 'Visual Edit' && !collapsed ? 'Agent' : 'Visual Edit')}><Pencil /></IconButton>
               {tab === 'Preview' && !collapsed && panel === 'Visual Edit' && (
                 <IconButton label={previewLayersOpen ? 'Hide layers' : 'Show layers'} active={previewLayersOpen} onClick={() => setPreviewLayersOpen(v => !v)}><Layers /></IconButton>
               )}
-              <IconButton label="Annotations" active={!collapsed && panel === 'Annotations'} onClick={() => {
-                const opening = panel !== 'Annotations' || collapsed;
-                openPanel(opening ? 'Annotations' : 'Agent');
-                if (tab === 'Screens') setCommentRequest({ tool: opening ? 'comment' : 'select' });
-              }}><MessageSquareCode />{openAnnotationsCount > 0 && <span className={styles.iconBadge}>{openAnnotationsCount}</span>}</IconButton>
             </div>
           </div>
 
@@ -1415,8 +1449,8 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                   />
                 </aside>
               )}
-              <div className={styles.previewArea} data-device={device}>
-              <div className={styles.previewFrame} style={{ width: nextDevice.width ?? '100%' }}>
+              <div className={styles.previewArea} data-fixed={fixedViewport || undefined} tabIndex={fixedViewport ? 0 : undefined} role={fixedViewport ? 'region' : undefined} aria-label={fixedViewport ? 'Preview viewport' : undefined}>
+              <div className={styles.previewFrame} style={fixedViewport ? { width: nextDevice.w, height: nextDevice.h } : undefined}>
                 {isReactScreen ? (
                   <ReactTailwindPreviewFrame
                     key={`${currentFile}-${frameEpoch}`}
@@ -1535,21 +1569,19 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                 {!pickingForChat && (collapsed || panel !== 'Visual Edit') && (
                   <AnnotationCanvasOverlay
                     key={`${currentFile}-${device}-${frameEpoch}`}
-                    active={!collapsed && panel === 'Annotations'}
-                    onActivate={() => openPanel('Annotations')}
+                    active={previewAnnotating}
+                    onActivate={startAnnotating}
                     getIframe={getActivePreviewIframe}
                     filePath={currentFile}
                     source={files[currentFile] ?? ''}
                     scrollTop={scrollTop}
-                    annotations={screenAnnotations}
+                    annotations={annotations}
                     activeId={activeAnnotationId}
-                    captureMode={annotationMode}
                     frozen={annotationFrozen}
                     outputDetail={annotationOutputDetail}
                     onOutputDetailChange={setAnnotationOutputDetail}
                     pendingDraft={pendingAnnotationDraft}
                     onConsumePendingDraft={() => setPendingAnnotationDraft(null)}
-                    onCaptureModeChange={setAnnotationMode}
                     onToggleFreeze={setAnnotationFrozen}
                     onSelectAnnotation={setActiveAnnotationId}
                     onCreateAnnotation={createAnnotation}
@@ -1558,8 +1590,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                     onDeleteAnnotation={deleteAnnotation}
                     onClearAll={clearScreenAnnotations}
                     onSendToAI={(item) => void dispatchAnnotationsToAI([item])}
-                    onSendBatchToAI={(items) => void dispatchAnnotationsToAI(items)}
-                    onClose={() => openPanel('Agent')}
+                    onClose={() => setPreviewAnnotationMode(false)}
                   />
                 )}
               </div>
@@ -1583,7 +1614,8 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                   highlightWorkbenchTarget(frame, el && doc?.body.contains(el) && el !== doc.body ? el : null, 'hover');
                 }}
                 commentActions={commentActions} previewPinMove={previewPinMove} onPinAnchorsChange={setPinAnchors} onClosePin={() => setCurrentThread(null)}
-                onCommentTool={() => openPanel('Annotations')}
+                onOpenAnnotations={() => openPanel('Annotations')}
+                annotationOutputDetail={annotationOutputDetail}
                 onOpenPin={id => {
                   setCurrentThread(id);
                   openPanel('Annotations');
@@ -1591,8 +1623,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                 annotations={annotations}
                 activeAnnotationId={activeAnnotationId}
                 onSelectAnnotation={setActiveAnnotationId}
-                onCreateAnnotation={createAnnotation}
-                onComment={(key, point, viewport, body) => addThread(key, point, body, viewport, viewport ? undefined : point)} />
+                onCreateAnnotation={createAnnotation} />
             </div>
 
             {!source && tab === 'User Flow' && <UserFlow files={files} onOpen={key => {
@@ -1619,103 +1650,139 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
           </div>
         </section>
 
-        {!collapsed && <aside className={panel === 'Visual Edit' ? styles.visualInspector : styles.panel} aria-label={panel === 'Visual Edit' ? 'Properties' : panel} data-picking={pickingForChat}>
-        {panel === 'Visual Edit' ?
-          <VisualEditPanel onEditableTarget={setEditableTarget} onAnnotateTarget={annotateVisualTarget} source={files[screenFile(screen)] ?? ''} fileName={screenFile(screen)}
-            themeTokens={reactThemeTokens}
-            onOidRemap={(remap) => {
-              if (!isReactScreen || !selection?.id) return;
-              const nextOid = remap[selection.id];
-              if (nextOid && nextOid !== selection.id) {
-                setSelection((prev) => (prev ? { ...prev, id: nextOid } : prev));
-              }
-            }}
-            target={selection} ancestry={ancestry} candidates={candidates} busy={false} readOnly={readOnly || runState !== 'idle'}
-            error={visualError} previewError="" preview={previewVisual} persist={saveVisual}
-            register={registerVisual} onClose={() => openPanel('Agent')} onClearSelection={clearSelection}
-            openAI={(nextPrompt) => {
-              setPrompt(nextPrompt);
-              openPanel('Agent');
-              requestAnimationFrame(() => promptRef.current?.focus());
-            }}
-            history={{
-              undo: atomicHistory.canUndo,
-              redo: atomicHistory.canRedo,
-              run: (redo) => {
-                void atomicHistory.run(currentFile, files[currentFile] ?? '', saveVisual, redo);
-              },
-            }}
-            pick={(id, hover) => {
-              if (isReactScreen) {
-                if (hover) setReactHoverOid(id);
-                else handleReactSelectOid(id);
-                return;
-              }
-              const frame = tab === 'Preview' ? (iframeRef.current ?? visualFrame.current) : visualFrame.current;
-              const doc = frame?.contentDocument;
-              if (!frame || !doc) return;
-              const el = targetInDocument(doc, id);
-              if (hover) highlightWorkbenchTarget(frame, el, 'hover');
-              else if (el) selectElement(frame, el, []);
-            }} />
-        : <div className={styles.panelHeader}>
-            {panel !== 'Agent' && <IconButton label="Back to Agent" onClick={() => openPanel('Agent')}><ArrowLeft /></IconButton>}
-            <strong>{panel}</strong>
-
-          </div>}
-
-          {panel === 'Agent' && (
-            <div className={styles.conversation} ref={conversationRef}>
-              {!source && <>
-                <div className={styles.userMessage}>Design a field guide for alpine trails. Give it a quiet editorial style and a page for the first trail.</div>
-                <div className={styles.agentMessage}><span className={styles.agentGlyph}>✦</span><div><b>Studio Agent</b><p>Atlas is ready. Open the guide to try the flow, or select an element to make a change.</p></div></div>
-              </>}
-              <button className={styles.artifact} onClick={() => { viewRevision(1); navigate(startScreen); changeTab('Preview'); }}><span className={styles.artifactThumbnail}>{source ? <Layers size={18} /> : <img src="/workbench-demo/atlas-mountains.jpg" alt="" />}</span><span><strong>{projectTitle}</strong><small>v1 · {screens.length} screens</small></span><ArrowUpRight /></button>
-              {turns.map(turn => <div key={turn.id} className={styles.turn}><div className={styles.userMessage}>{turn.message}
-                {(turn.mentions.length > 0 || turn.context.length > 0 || turn.options.files.length > 0 || turn.options.skill || turn.options.model.id || turn.options.mode !== 'Build') &&
-                  <div className={styles.turnContext}>
-                    {turn.mentions.map(mention => <span key={mention.file + ':' + mention.id}>@{mention.file} · {mention.tag}</span>)}
-                    {turn.context.map(item => <span key={item}>{item}</span>)}
-                    {turn.options.files.map((file, index) => <span key={index}>{file.name}</span>)}
-                    {turn.options.skill && <span>/{turn.options.skill.displayName?.en || turn.options.skill.name}</span>}
-                    {turn.options.model.id && <span>{turn.options.model.label}</span>}
-                    {turn.options.mode !== 'Build' && <span>{turn.options.mode}</span>}
-                  </div>}
-              </div><div className={styles.agentMessage}><span className={styles.agentGlyph}>✦</span><div><b>Codex</b><p aria-live="polite">{turn.response || "Working…"}</p>{turn.revision && <button className={styles.button} onClick={() => { viewRevision(turn.revision!); changeTab('Preview'); }}>Open v{turn.revision} <ArrowRight size={14} /></button>}</div></div></div>)}
-            </div>
-          )}
-
-          {panel === 'Agent' && <AgentComposer
-            inputRef={promptRef} value={prompt} onChange={setPrompt} onSubmit={submitPrompt}
-            mentions={mentions} onRemoveMention={removeMention}
-            ready={agentConnection === 'ready'} runState={runState} onStop={() => pendingRun.current?.cancel.abort()}
-            picking={pickingForChat} onPick={toggleChatPicker} readOnly={readOnly}
-            context={context} onRemoveContext={item => setContext(current => current.filter(entry => entry !== item))}
-            onComment={() => afterVisualEdit(() => {
-              showPanel('Annotations');
-              if (tab === 'Screens') setCommentRequest({ tool: 'comment' });
+        {!collapsed && <aside className={styles.panel} aria-label="Right panel" data-picking={pickingForChat}>
+          <div className={styles.panelTabs} role="tablist" aria-label="Right panel views">
+            {panelTabs.map(({ id, title, icon: Icon }, index) => {
+              const count = title === 'Annotations' ? openAnnotationsCount : 0;
+              return (
+                <button
+                  key={id}
+                  id={`${panelId}-${id}-tab`}
+                  type="button"
+                  role="tab"
+                  aria-selected={panel === title}
+                  aria-controls={`${panelId}-${id}`}
+                  aria-description={count > 0 ? `${count} unresolved ${count === 1 ? 'annotation' : 'annotations'}` : undefined}
+                  tabIndex={panel === title ? 0 : -1}
+                  onClick={event => openPanel(title, event.currentTarget)}
+                  onKeyDown={event => {
+                    // Keep focus movement separate from the switch that can prompt for unsaved edits.
+                    const last = panelTabs.length - 1;
+                    let next: number;
+                    switch (event.key) {
+                      case 'ArrowLeft': next = index === 0 ? last : index - 1; break;
+                      case 'ArrowRight': next = index === last ? 0 : index + 1; break;
+                      case 'Home': next = 0; break;
+                      case 'End': next = last; break;
+                      default: return;
+                    }
+                    event.preventDefault();
+                    document.getElementById(`${panelId}-${panelTabs[next]!.id}-tab`)?.focus();
+                  }}
+                >
+                  <Icon aria-hidden="true" />
+                  <span>{title}</span>
+                  {count > 0 && <span className={styles.annotationBadge} aria-hidden="true">{count > 99 ? '99+' : count}</span>}
+                </button>
+              );
             })}
-          />}
+          </div>
 
-          {panel === 'Annotations' && (
-            <AnnotationsPanel
-              annotations={annotations}
-              activeId={activeAnnotationId}
-              outputDetail={annotationOutputDetail}
-              recentlyUpdatedFiles={recentlyUpdatedFiles}
-              onSelect={(item) => {
-                const targetScreen = screens.find((candidate) => screenFile(candidate) === item.target.filePath);
-                if (targetScreen && targetScreen !== screen) navigate(targetScreen);
-                if (tab !== 'Preview') updateTab('Preview');
-                setActiveAnnotationId(item.id);
+          <div id={`${panelId}-agent`} role="tabpanel" aria-labelledby={`${panelId}-agent-tab`} hidden={panel !== 'Agent'} tabIndex={0} className={styles.panelBody}>
+            {panel === 'Agent' && (
+              <div className={styles.conversation} ref={conversationRef}>
+                {!source && <>
+                  <div className={styles.userMessage}>Design a field guide for alpine trails. Give it a quiet editorial style and a page for the first trail.</div>
+                  <div className={styles.agentMessage}><span className={styles.agentGlyph}>✦</span><div><b>Studio Agent</b><p>Atlas is ready. Open the guide to try the flow, or select an element to make a change.</p></div></div>
+                </>}
+                <button className={styles.artifact} onClick={() => { viewRevision(1); navigate(startScreen); changeTab('Preview'); }}><span className={styles.artifactThumbnail}>{source ? <Layers size={18} /> : <img src="/workbench-demo/atlas-mountains.jpg" alt="" />}</span><span><strong>{projectTitle}</strong><small>v1 · {screens.length} screens</small></span><ArrowUpRight /></button>
+                {turns.map(turn => <div key={turn.id} className={styles.turn}><div className={styles.userMessage}>{turn.message}
+                  {(turn.mentions.length > 0 || turn.context.length > 0 || turn.options.files.length > 0 || turn.options.skill || turn.options.model.id || turn.options.mode !== 'Build') &&
+                    <div className={styles.turnContext}>
+                      {turn.mentions.map(mention => <span key={mention.file + ':' + mention.id}>@{mention.file} · {mention.tag}</span>)}
+                      {turn.context.map(item => <span key={item}>{item}</span>)}
+                      {turn.options.files.map((file, index) => <span key={index}>{file.name}</span>)}
+                      {turn.options.skill && <span>/{turn.options.skill.displayName?.en || turn.options.skill.name}</span>}
+                      {turn.options.model.id && <span>{turn.options.model.label}</span>}
+                      {turn.options.mode !== 'Build' && <span>{turn.options.mode}</span>}
+                    </div>}
+                </div><div className={styles.agentMessage}><span className={styles.agentGlyph}>✦</span><div><b>Codex</b><p aria-live="polite">{turn.response || "Working…"}</p>{turn.revision && <button className={styles.button} onClick={() => { viewRevision(turn.revision!); changeTab('Preview'); }}>Open v{turn.revision} <ArrowRight size={14} /></button>}</div></div></div>)}
+              </div>
+            )}
+
+            {panel === 'Agent' && <AgentComposer
+              inputRef={promptRef} value={prompt} onChange={setPrompt} onSubmit={submitPrompt}
+              mentions={mentions} onRemoveMention={removeMention}
+              ready={agentConnection === 'ready'} runState={runState} onStop={() => pendingRun.current?.cancel.abort()}
+              picking={pickingForChat} onPick={toggleChatPicker} readOnly={readOnly}
+              context={context} onRemoveContext={item => setContext(current => current.filter(entry => entry !== item))}
+              onComment={startAnnotating}
+            />}
+          </div>
+
+          <div id={`${panelId}-visual-edit`} role="tabpanel" aria-labelledby={`${panelId}-visual-edit-tab`} hidden={panel !== 'Visual Edit'} tabIndex={0} className={styles.panelBody} data-visual-edit>
+            {panel === 'Visual Edit' && <VisualEditPanel onEditableTarget={setEditableTarget} onAnnotateTarget={annotateVisualTarget} source={files[screenFile(screen)] ?? ''} fileName={screenFile(screen)}
+              themeTokens={reactThemeTokens}
+              onOidRemap={(remap) => {
+                if (!isReactScreen || !selection?.id) return;
+                const nextOid = remap[selection.id];
+                if (nextOid && nextOid !== selection.id) {
+                  setSelection((prev) => (prev ? { ...prev, id: nextOid } : prev));
+                }
               }}
-              onUpdateStatus={updateAnnotationStatus}
-              onDelete={deleteAnnotation}
-              onSendSingleToAI={(item) => void dispatchAnnotationsToAI([item])}
-              onSendBatchToAI={(items) => void dispatchAnnotationsToAI(items)}
-              onResolveMatchingFiles={resolveMatchingAnnotationFiles}
-            />
-          )}
+              target={selection} ancestry={ancestry} candidates={candidates} busy={false} readOnly={readOnly || runState !== 'idle'}
+              error={visualError} previewError="" preview={previewVisual} persist={saveVisual}
+              register={registerVisual} onClose={() => openPanel('Agent')} onClearSelection={clearSelection} showCloseButton={false}
+              openAI={(nextPrompt) => {
+                setPrompt(nextPrompt);
+                openPanel('Agent');
+                requestAnimationFrame(() => promptRef.current?.focus());
+              }}
+              history={{
+                undo: atomicHistory.canUndo,
+                redo: atomicHistory.canRedo,
+                run: (redo) => {
+                  void atomicHistory.run(currentFile, files[currentFile] ?? '', saveVisual, redo);
+                },
+              }}
+              pick={(id, hover) => {
+                if (isReactScreen) {
+                  if (hover) setReactHoverOid(id);
+                  else handleReactSelectOid(id);
+                  return;
+                }
+                const frame = tab === 'Preview' ? (iframeRef.current ?? visualFrame.current) : visualFrame.current;
+                const doc = frame?.contentDocument;
+                if (!frame || !doc) return;
+                const el = targetInDocument(doc, id);
+                if (hover) highlightWorkbenchTarget(frame, el, 'hover');
+                else if (el) selectElement(frame, el, []);
+              }} />}
+          </div>
+
+          <div id={`${panelId}-annotations`} role="tabpanel" aria-labelledby={`${panelId}-annotations-tab`} hidden={panel !== 'Annotations'} tabIndex={0} className={styles.panelBody}>
+            {panel === 'Annotations' && (
+              <AnnotationsPanel
+                annotations={annotations}
+                activeId={activeAnnotationId}
+                outputDetail={annotationOutputDetail}
+                recentlyUpdatedFiles={recentlyUpdatedFiles}
+                onSelect={(item) => {
+                  const targetScreen = screens.find((candidate) => screenFile(candidate) === item.target.filePath);
+                  if (!targetScreen) return;
+                  if (targetScreen !== screen) navigate(targetScreen);
+                  if (tab !== 'Preview') changeTab('Preview');
+                  if (tab !== 'Preview' || !previewAnnotating) setPreviewAnnotationMode(true);
+                  setActiveAnnotationId(item.id);
+                }}
+                onUpdateStatus={updateAnnotationStatus}
+                onDelete={deleteAnnotation}
+                onSendSingleToAI={(item) => void dispatchAnnotationsToAI([item])}
+                onSendBatchToAI={(items) => void dispatchAnnotationsToAI(items)}
+                onResolveMatchingFiles={resolveMatchingAnnotationFiles}
+              />
+            )}
+          </div>
         </aside>}
       </div>
       <div className={styles.notice} role="status">{notice}</div>

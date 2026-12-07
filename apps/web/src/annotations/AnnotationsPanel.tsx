@@ -1,15 +1,13 @@
 'use client';
 
-import {
-  Check,
-  CheckCheck,
-  Copy,
-  Crosshair,
-  MessageSquareCode,
-  Search,
-  Send,
-  Trash2,
-} from 'lucide-react';
+import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
+import { ChecksIcon as CheckCheck } from '@phosphor-icons/react/dist/ssr/Checks';
+import { CopyIcon as Copy } from '@phosphor-icons/react/dist/ssr/Copy';
+import { CrosshairIcon as Crosshair } from '@phosphor-icons/react/dist/ssr/Crosshair';
+import { ChatTextIcon as MessageSquareCode } from '@phosphor-icons/react/dist/ssr/ChatText';
+import { MagnifyingGlassIcon as Search } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
+import { PaperPlaneTiltIcon as Send } from '@phosphor-icons/react/dist/ssr/PaperPlaneTilt';
+import { TrashIcon as Trash2 } from '@phosphor-icons/react/dist/ssr/Trash';
 import { useMemo, useState } from 'react';
 import { formatAnnotationBatchMarkdown, formatAnnotationMarkdown } from './format-handoff';
 import type { AnnotationOutputDetail, AnnotationStatus, UIAnnotation } from './types';
@@ -181,10 +179,7 @@ export function AnnotationsPanel({
                   ? 'No open UI annotations'
                   : 'No annotations in this view'}
             </strong>
-            <p>
-              Use the floating dock on the canvas to pin an Element, drag an Area, highlight Text,
-              or Freeze animations — then send structured context straight to AI.
-            </p>
+            <p>{search.trim() ? 'Try a different search.' : 'Choose Annotate on the canvas, then click an element to leave feedback.'}</p>
           </div>
         ) : (
           filtered.map(({ item, number }) => {
@@ -202,15 +197,13 @@ export function AnnotationsPanel({
                 aria-label={`UI Annotation #${number}`}
               >
                 <div className={styles.cardTop}>
-                  <span className={styles.indexBadge} data-status={item.status}>
+                  <span className={styles.indexBadge}>
                     #{number}
                   </span>
                   <span className={styles.modePill}>{item.mode}</span>
-                  <span className={styles.sourceLabel} title={`${loc} · ${item.target.cssSelector}`}>
-                    {loc}
-                  </span>
                   <select
                     className={styles.statusSelect}
+                    data-status={item.status}
                     aria-label={`Status for annotation #${number}`}
                     value={item.status}
                     onChange={(event) =>
@@ -222,6 +215,9 @@ export function AnnotationsPanel({
                     <option value="resolved">Resolved</option>
                   </select>
                 </div>
+                <span className={styles.sourceLabel} title={`${loc} · ${item.target.cssSelector}`}>
+                  {loc}
+                </span>
 
                 {item.target.selectedText && (
                   <div className={styles.quoteSnippet} style={{ margin: 0 }}>
@@ -312,9 +308,6 @@ export function AnnotationsPanel({
             <span>Send batch ({openList.length})</span>
           </button>
         </div>
-        <span className={styles.footerHint}>
-          Structured OID + classes + viewport handoff via AgentExecutionAdapter
-        </span>
       </footer>
     </div>
   );

@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 // Per-editor icon for the hand-off menu. Real product marks are bundled as
 // PNGs under `apps/web/public/editor-icons/` (downscaled from official 512px
 // app icons) and rendered as plain <img> so each brand's own tile shape,
@@ -33,13 +34,7 @@ const IMAGE_ICONS: Record<string, { mono?: boolean }> = {
 function folderLogo(size: number) {
   const s = size * 0.76;
   return (
-    <svg width={s} height={s} viewBox="0 0 24 24" aria-hidden="true">
-      <path
-        d="M2.75 5.75A2.75 2.75 0 0 1 5.5 3h4.32c.74 0 1.43.36 1.86.96l1.1 1.54h5.72a2.75 2.75 0 0 1 2.75 2.75v9.5a2.75 2.75 0 0 1-2.75 2.75h-13A2.75 2.75 0 0 1 2.75 17.75z"
-        fill="currentColor"
-      />
-      <path d="M3.7 8.1h16.6" stroke="#ffffff" strokeWidth="1.25" strokeLinecap="round" opacity=".7" />
-    </svg>
+    <Icon name="folder-filled" size={s} />
   );
 }
 
@@ -98,18 +93,7 @@ export function EditorIcon({ editorId, size = 16 }: Props) {
           color: '#ffffff',
         }}
       >
-        <svg
-          width={size * 0.6}
-          height={size * 0.6}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
-        </svg>
+        <Icon name="folder" size={size * 0.6} />
       </span>
     );
   }

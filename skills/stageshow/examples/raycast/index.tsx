@@ -1,4 +1,4 @@
-import { AppWindow, ArrowLeft, BookOpen, Globe, Search, Calculator, Calendar, ChevronDown, ClipboardList, Folder, Image, Link, Music, Settings, Text as TextIcon, type LucideIcon } from 'lucide-react'
+import { AppWindowIcon as AppWindow, ArrowLeftIcon as ArrowLeft, BookOpenIcon as BookOpen, GlobeIcon as Globe, MagnifyingGlassIcon as Search, CalculatorIcon as Calculator, CalendarIcon as Calendar, CaretDownIcon as ChevronDown, ClipboardTextIcon as ClipboardList, FolderIcon as Folder, ImageIcon as Image, LinkIcon as Link, MusicNoteIcon as Music, GearIcon as Settings, TextAlignLeftIcon as TextIcon, type Icon as PhosphorIcon } from '@phosphor-icons/react'
 import { Bar, Collapse, Stage, Text, type Act, type Layout } from '../../kit'
 import './raycast.css'
 
@@ -10,7 +10,7 @@ type S = { query: string; view: 'root' | 'clip'; sel: number }
 
 const initial: S = { query: '', view: 'root', sel: 0 }
 
-type Row = { id: string; icon: LucideIcon; tile: string; title: number; sub: number; acc: number }
+type Row = { id: string; icon: PhosphorIcon; tile: string; title: number; sub: number; acc: number }
 
 // Root rows. Clipboard History is its own row; the rest are placeholders.
 const ROWS: Row[] = [

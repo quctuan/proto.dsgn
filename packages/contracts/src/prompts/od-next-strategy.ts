@@ -1,4 +1,5 @@
 import { COMMENT_IDENTITY_EDIT_DIRECTIVE } from './comment-identity.js';
+import { PHOSPHOR_INTERFACE_ICON_DIRECTIVE } from './interface-icons.js';
 import { OD_NEXT_PLAN_OUTPUT_INSTRUCTIONS } from './od-next-production-marker.js';
 import {
   OD_NEXT_PROMPT_RECIPE_ID,
@@ -624,7 +625,7 @@ ${blocks.join('\n\n')}`;
 export function renderOdNextOutputContractV2(
   _input: OdNextStrategyRequestRecipeV2,
 ): string {
-  return OD_NEXT_PLAN_OUTPUT_INSTRUCTIONS;
+  return `${OD_NEXT_PLAN_OUTPUT_INSTRUCTIONS}\n\n${PHOSPHOR_INTERFACE_ICON_DIRECTIVE}`;
 }
 
 /** Legacy markdown wrapper around the Plan and delivery instructions. */

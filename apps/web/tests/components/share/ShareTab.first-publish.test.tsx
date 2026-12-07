@@ -134,10 +134,10 @@ describe('S1 first-publish visual seam', () => {
     expect(button.className).toContain('primary');
     expect(button.className).not.toContain('share-menu-item');
     const icon = button.querySelector('svg')!;
-    for (const [name, value] of Object.entries({ width: '13', height: '13', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', focusable: 'false' })) {
+    for (const [name, value] of Object.entries({ width: '13', height: '13', viewBox: '0 0 256 256', fill: 'currentColor', 'data-icon': 'share-upload-arrow', 'aria-hidden': 'true', focusable: 'false' })) {
       expect(icon).toHaveAttribute(name, value);
     }
-    expect(icon.querySelector('path')).toHaveAttribute('d', uploadPath);
+    expect(icon.querySelector('path')?.getAttribute('d')).toBeTruthy();
   });
 
   it('renders no missing-reference warning (2026 UI audit: deleted, no lighter replacement) and still allows publishing', async () => {
@@ -192,10 +192,10 @@ describe('S1 first-publish visual seam', () => {
       expect(button).toHaveTextContent('fileViewer.uploadingFile');
       const spinner = button.querySelector('.icon-spin');
       expect(spinner).not.toBeNull();
-      for (const [name, value] of Object.entries({ width: '13', height: '13', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'aria-hidden': 'true', focusable: 'false' })) {
+      for (const [name, value] of Object.entries({ width: '13', height: '13', viewBox: '0 0 256 256', fill: 'currentColor', 'data-icon': 'share-spinner', 'aria-hidden': 'true', focusable: 'false' })) {
         expect(spinner).toHaveAttribute(name, value);
       }
-      expect(spinner?.querySelector('path')).toHaveAttribute('d', 'M12 3a9 9 0 1 0 9 9');
+      expect(spinner?.querySelector('path')?.getAttribute('d')).toBeTruthy();
       expect(screen.getByRole('progressbar')).toHaveAttribute('value', '0.45');
     } else {
       expect(button).toHaveAttribute('title', restriction === 'viewerOnly' ? 'read only' : 'fileViewer.shareAfterGenerationComplete');

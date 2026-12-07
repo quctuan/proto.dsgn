@@ -51,6 +51,7 @@ import {
   executionProfileFromStreamFormat,
   INTEGRATIONS_MCP_PATH,
   normalizePromptLocale,
+  PHOSPHOR_INTERFACE_ICON_DIRECTIVE,
   PROMPT_LOCALE_EXEMPT_TERMS_SENTENCE,
   promptLanguageName,
   SETTINGS_MEDIA_PROVIDERS_PATH,
@@ -1526,6 +1527,7 @@ export function composeSystemPrompt({
   );
 
   parts.push(`\n\n---\n\n${COMMENT_IDENTITY_EDIT_DIRECTIVE}`);
+  if (!isAskMode) parts.push(`\n\n---\n\n${PHOSPHOR_INTERFACE_ICON_DIRECTIVE}`);
 
   // Pinned LAST so recency bias reinforces the role-marker prohibition.
   // Slim uses the SP v2.0 translation; classic retains its existing wording.

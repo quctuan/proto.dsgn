@@ -1304,3 +1304,31 @@
   margin: 0;
   color: var(--ve-sublabel);
 }
+
+.dialogActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dialogActions .actions {
+  margin-inline-start: auto;
+}
+
+.dialog .stayBtn {
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ve-radius);
+  background: transparent;
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .dialog .stayBtn:hover {
+    background: var(--bg-subtle);
+  }
+}

@@ -2210,36 +2210,18 @@ function ValueChip({ label, value }: { label: string; value: string }) {
 
 function ExternalGlyph() {
   return (
-    <svg viewBox="0 0 16 16" width="11" height="11" fill="none" aria-hidden>
-      <path
-        d="M6 3.5h6.5V10M12.5 3.5L6.5 9.5M9 3.5H4.5a1 1 0 0 0-1 1V12a1 1 0 0 0 1 1h7.5a1 1 0 0 0 1-1V8"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    <Icon name="external-link" size={11} />
   );
 }
 
 function CloseGlyph() {
   return (
-    <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden>
-      <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-    </svg>
+    <Icon name="close" size={16} />
   );
 }
 
 function ExpandGlyph() {
   return (
-    <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden>
-      <path
-        d="M9.5 2.5H13.5V6.5M6.5 13.5H2.5V9.5M13.5 2.5L9 7M2.5 13.5L7 9"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    <Icon name="maximize" size={13} />
   );
 }

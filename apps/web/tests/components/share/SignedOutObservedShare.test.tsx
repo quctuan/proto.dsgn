@@ -47,7 +47,8 @@ describe('S13 signed-out observed share', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '复制链接' })); });
     expect(writeText).toHaveBeenCalledWith(url);
     const copied = screen.getByRole('button', { name: '已复制' });
-    expect(copied.querySelector('svg path')).toHaveAttribute('d', 'm3 8 3 3 7-7');
+    expect(copied.querySelector('svg')).toHaveAttribute('data-icon', 'check');
+    expect(copied.querySelector('svg path')?.getAttribute('d')).toBeTruthy();
     expect(copied).toBeEnabled();
     await act(async () => { vi.advanceTimersByTime(1800); });
     expect(screen.getByRole('button', { name: '复制链接' })).toBeVisible();

@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, CirclePlus, Clock3, House, Library, ListMusic, MicVocal, MonitorSpeaker, Pause, Play, Plus, Repeat, Search, Shuffle, SkipBack, SkipForward, Volume2 } from 'lucide-react'
+import { CaretLeftIcon as ChevronLeft, CaretRightIcon as ChevronRight, PlusCircleIcon as CirclePlus, ClockIcon as Clock3, HouseIcon as House, BooksIcon as Library, PlaylistIcon as ListMusic, MicrophoneStageIcon as MicVocal, MonitorIcon as MonitorSpeaker, PauseIcon as Pause, PlayIcon as Play, PlusIcon as Plus, RepeatIcon as Repeat, MagnifyingGlassIcon as Search, ShuffleIcon as Shuffle, SkipBackIcon as SkipBack, SkipForwardIcon as SkipForward, SpeakerHighIcon as Volume2 } from '@phosphor-icons/react'
 import { Bar, Stage, Swap, Text, Window, type Act } from '../../kit'
 import './spotify.css'
 
@@ -14,7 +14,7 @@ import './spotify.css'
 //
 // Real strings: the playlist title, the two songs and their artists, the two
 // times. Everything else is a line or album art.
-// Icons: Spotify's own set isn't available, so lucide, chosen for its plain
+// Icons: Spotify's own set isn't available, so Phosphor, chosen for its plain
 // geometric strokes, which are close to Spotify's; play and pause are filled.
 
 type Id = 'a' | 'b'

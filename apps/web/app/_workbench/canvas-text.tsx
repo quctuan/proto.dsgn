@@ -1,4 +1,11 @@
-import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Minus, Pencil, Plus } from 'lucide-react';
+import { TextAlignCenterIcon as AlignCenter } from '@phosphor-icons/react/dist/ssr/TextAlignCenter';
+import { TextAlignLeftIcon as AlignLeft } from '@phosphor-icons/react/dist/ssr/TextAlignLeft';
+import { TextAlignRightIcon as AlignRight } from '@phosphor-icons/react/dist/ssr/TextAlignRight';
+import { TextBIcon as Bold } from '@phosphor-icons/react/dist/ssr/TextB';
+import { TextItalicIcon as Italic } from '@phosphor-icons/react/dist/ssr/TextItalic';
+import { MinusIcon as Minus } from '@phosphor-icons/react/dist/ssr/Minus';
+import { PencilSimpleIcon as Pencil } from '@phosphor-icons/react/dist/ssr/PencilSimple';
+import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
 import { useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import styles from './screens-board.module.css';
 

@@ -218,37 +218,3 @@ export function extractElementAnnotationTarget(
     viewport: opts.viewport,
   };
 }
-
-export function extractTextSelectionTarget(
-  doc: Document,
-  opts: {
-    filePath: string;
-    source?: string;
-    viewport: AnnotationViewport;
-  },
-): UIAnnotationTarget | null {
-  const sel = doc.getSelection();
-  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
-  const selectedText = sel.toString().trim();
-  if (!selectedText) return null;
-
-  const range = sel.getRangeAt(0);
-  const rect = range.getBoundingClientRect();
-  const container =
-    range.commonAncestorContainer.nodeType === 1
-      ? (range.commonAncestorContainer as Element)
-      : range.commonAncestorContainer.parentElement;
-  if (!container) return null;
-
-  const base = extractElementAnnotationTarget(doc, container, opts);
-  return {
-    ...base,
-    selectedText,
-    boundingBox: {
-      x: Math.round(rect.left),
-      y: Math.round(rect.top),
-      width: Math.max(1, Math.round(rect.width)),
-      height: Math.max(1, Math.round(rect.height)),
-    },
-  };
-}

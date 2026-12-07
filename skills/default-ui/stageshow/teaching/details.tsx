@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronLeft, Ellipsis } from 'lucide-react'
+import { CaretDownIcon as ChevronDown, CaretLeftIcon as ChevronLeft, DotsThreeIcon as Ellipsis } from '@phosphor-icons/react'
 import { Stage, type Act } from '../kit'
 import './details.css'
 

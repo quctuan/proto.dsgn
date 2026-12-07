@@ -95,6 +95,7 @@ to the **host**, not to either strategy — if a strategy is retired, these stay
 | `@media print` block | Share → PDF multi-page stitching | ✅ | ✅ |
 | `<question-form>` | `AssistantMessage.tsx` → `QuestionFormView`; `runAskedUserQuestion` analytics | ✅ `discovery.ts` | ✅ `od-next-strategy.ts:434` |
 | `data-od-comment-id` preservation during HTML editing | strict comment identity readers | ✅ shared `comment-identity.ts` (classic/slim/API-BYOK) | ✅ shared host directive |
+| Phosphor Icons for interface glyphs in new and edited designs | Shared `interface-icons.ts` directive | ✅ classic/slim/API-BYOK | ✅ recipe output contract |
 | Motion video export | Actual source/MP4 linkage, local audio and encoded-output checks run inside the exporter; no model-plan gate | ✅ selected motion skill | ✅ motion task profile |
 | Shared motion source player | Composition-only preview controls and persisted playback; suppressed during frame capture | ✅ motion source | ✅ motion source |
 | Motion `data-poster-time` | Agent-selected seconds; daemon validates the linked MP4 and freezes its frame with the composition dimensions | ✅ selected motion skill | ✅ motion task profile |

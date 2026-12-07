@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@open-design/components';
 import type { BrandSummary, WorkspaceCollabContext } from '@open-design/contracts';
@@ -327,22 +328,12 @@ function BrandListItem({
 
 function SearchGlyph() {
   return (
-    <svg className={styles.searchIcon} viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden>
-      <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M10.5 10.5L14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
+    <Icon name="search" size={15} className={styles.searchIcon} />
   );
 }
 
 function SparkGlyph() {
   return (
-    <svg viewBox="0 0 24 24" width="26" height="26" fill="none" aria-hidden>
-      <path
-        d="M12 3l1.8 4.9L18.7 9.7 13.8 11.5 12 16.4 10.2 11.5 5.3 9.7l4.9-1.8z"
-        stroke="currentColor"
-        strokeWidth="1.4"
-        strokeLinejoin="round"
-      />
-    </svg>
+    <Icon name="sparkles" size={26} />
   );
 }

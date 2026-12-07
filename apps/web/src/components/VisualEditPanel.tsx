@@ -20,16 +20,41 @@ import {
   type VisualEditChange, type VisualEditKey,
 } from '../edit-mode/visual-edit';
 import type { ManualEditTarget } from '../edit-mode/types';
-import {
-  AlignCenter, AlignCenterHorizontal, AlignCenterVertical,
-  AlignEndHorizontal, AlignEndVertical, AlignJustify, AlignLeft, AlignRight,
-  AlignStartHorizontal, AlignStartVertical, ArrowDown, ArrowRight,
-  ChevronDown, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Grid2X2, Italic,
-  Layers2, LayoutGrid, Maximize2, MessageSquarePlus, Minus, Plus, RotateCw, Scan,
-  Sparkles, SplitSquareHorizontal, Square, Strikethrough, Underline, WrapText,
-} from 'lucide-react';
+import { TextAlignCenterIcon as AlignCenter } from '@phosphor-icons/react/dist/ssr/TextAlignCenter';
+import { AlignCenterHorizontalSimpleIcon as AlignCenterHorizontal } from '@phosphor-icons/react/dist/ssr/AlignCenterHorizontalSimple';
+import { AlignCenterVerticalSimpleIcon as AlignCenterVertical } from '@phosphor-icons/react/dist/ssr/AlignCenterVerticalSimple';
+import { AlignBottomSimpleIcon as AlignEndHorizontal } from '@phosphor-icons/react/dist/ssr/AlignBottomSimple';
+import { AlignRightSimpleIcon as AlignEndVertical } from '@phosphor-icons/react/dist/ssr/AlignRightSimple';
+import { TextAlignJustifyIcon as AlignJustify } from '@phosphor-icons/react/dist/ssr/TextAlignJustify';
+import { TextAlignLeftIcon as AlignLeft } from '@phosphor-icons/react/dist/ssr/TextAlignLeft';
+import { TextAlignRightIcon as AlignRight } from '@phosphor-icons/react/dist/ssr/TextAlignRight';
+import { AlignTopSimpleIcon as AlignStartHorizontal } from '@phosphor-icons/react/dist/ssr/AlignTopSimple';
+import { AlignLeftSimpleIcon as AlignStartVertical } from '@phosphor-icons/react/dist/ssr/AlignLeftSimple';
+import { ArrowDownIcon as ArrowDown } from '@phosphor-icons/react/dist/ssr/ArrowDown';
+import { ArrowRightIcon as ArrowRight } from '@phosphor-icons/react/dist/ssr/ArrowRight';
+import { CaretDownIcon as ChevronDown } from '@phosphor-icons/react/dist/ssr/CaretDown';
+import { EyeIcon as Eye } from '@phosphor-icons/react/dist/ssr/Eye';
+import { EyeSlashIcon as EyeOff } from '@phosphor-icons/react/dist/ssr/EyeSlash';
+import { FlipHorizontalIcon as FlipHorizontal2 } from '@phosphor-icons/react/dist/ssr/FlipHorizontal';
+import { FlipVerticalIcon as FlipVertical2 } from '@phosphor-icons/react/dist/ssr/FlipVertical';
+import { GridFourIcon as Grid2X2 } from '@phosphor-icons/react/dist/ssr/GridFour';
+import { TextItalicIcon as Italic } from '@phosphor-icons/react/dist/ssr/TextItalic';
+import { StackSimpleIcon as Layers2 } from '@phosphor-icons/react/dist/ssr/StackSimple';
+import { SquaresFourIcon as LayoutGrid } from '@phosphor-icons/react/dist/ssr/SquaresFour';
+import { ArrowsOutSimpleIcon as Maximize2 } from '@phosphor-icons/react/dist/ssr/ArrowsOutSimple';
+import { ChatCircleDotsIcon as MessageSquarePlus } from '@phosphor-icons/react/dist/ssr/ChatCircleDots';
+import { MinusIcon as Minus } from '@phosphor-icons/react/dist/ssr/Minus';
+import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
+import { ArrowClockwiseIcon as RotateCw } from '@phosphor-icons/react/dist/ssr/ArrowClockwise';
+import { ScanIcon as Scan } from '@phosphor-icons/react/dist/ssr/Scan';
+import { SparkleIcon as Sparkles } from '@phosphor-icons/react/dist/ssr/Sparkle';
+import { SquareSplitHorizontalIcon as SplitSquareHorizontal } from '@phosphor-icons/react/dist/ssr/SquareSplitHorizontal';
+import { SquareIcon as Square } from '@phosphor-icons/react/dist/ssr/Square';
+import { TextStrikethroughIcon as Strikethrough } from '@phosphor-icons/react/dist/ssr/TextStrikethrough';
+import { TextUnderlineIcon as Underline } from '@phosphor-icons/react/dist/ssr/TextUnderline';
+import { TextAlignLeftIcon as WrapText } from '@phosphor-icons/react/dist/ssr/TextAlignLeft';
 import { Icon } from './Icon';
-import { RadialColorPicker, type RadialColorSwatchToken } from './RadialColorPicker';
+import { RadialColorPicker } from './RadialColorPicker';
 import styles from './VisualEditPanel.module.css';
 
 export interface VisualEditControls {
@@ -103,12 +128,13 @@ function stripUnit(raw: string): string {
 export function VisualEditPanel({
   source, fileName, target, ancestry, candidates, busy, readOnly, error, previewError,
   preview, persist, pick, onClose, register, openAI, history, onClearSelection, uploadImage, onEditableTarget,
-  onOidRemap, themeTokens, onAnnotateTarget,
+  onOidRemap, themeTokens, onAnnotateTarget, showCloseButton = true,
 }: {
   onEditableTarget?: (id: string | null) => void;
   onAnnotateTarget?: (target: ManualEditTarget) => void;
   onOidRemap?: (remap: Record<ElementOid, ElementOid>) => void;
   themeTokens?: CustomThemeTokens;
+  showCloseButton?: boolean;
   source: string | null;
   fileName: string;
   target: ManualEditTarget | null;
@@ -670,24 +696,6 @@ export function VisualEditPanel({
             value={effective}
             anchorEl={colorSwatchRefs.current[field.key] ?? null}
             label={field.label}
-            tokens={(() => {
-              const list: RadialColorSwatchToken[] = [];
-              const seen = new Set<string>();
-              if (themeTokens?.colors) {
-                for (const [tokName, tokHex] of Object.entries(themeTokens.colors)) {
-                  if (seen.has(tokName)) continue;
-                  seen.add(tokName);
-                  list.push({ name: tokName, previewColor: tokHex, value: tokHex });
-                }
-              }
-              for (const [varName, varColor] of colors) {
-                const cleanName = varName.replace(/^--/, '');
-                if (seen.has(cleanName)) continue;
-                seen.add(cleanName);
-                list.push({ name: cleanName, previewColor: varColor, value: `var(${varName})` });
-              }
-              return list;
-            })()}
             onChange={(hex) => update([field], hex)}
             onClose={() => setOpenColorKey(null)}
           />
@@ -843,8 +851,7 @@ export function VisualEditPanel({
         if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); void save(); }
       }}
     >
-      {/* Top Figma-style Header */}
-      <header
+      {(target || showCloseButton) && <header
         className={styles.header}
         onBlur={(event) => {
           if (pickerOpen && !event.currentTarget.contains(event.relatedTarget)) {
@@ -901,7 +908,7 @@ export function VisualEditPanel({
               <Layers2 size={14} aria-hidden="true" />
             </button>
           )}
-          <button
+          {showCloseButton && <button
             type="button"
             className={styles.iconBtn}
             aria-label="Close Visual Edit"
@@ -911,7 +918,7 @@ export function VisualEditPanel({
             onClick={onClose}
           >
             <Icon name="close" size={14} />
-          </button>
+          </button>}
         </div>
 
         {target && pickerOpen && (
@@ -932,7 +939,7 @@ export function VisualEditPanel({
             ))}
           </div>
         )}
-      </header>
+      </header>}
 
       {/* Compact Breadcrumb */}
       {target && (
@@ -2054,21 +2061,23 @@ export function VisualEditPanel({
           <div role="dialog" aria-modal="true" aria-label="Unsaved visual edits" className={styles.dialog}>
             <strong>Unsaved visual edits</strong>
             <p>Save this draft before leaving Visual Edit?</p>
-            <div className={styles.actions}>
-              <button type="button" className={styles.secondaryBtn} autoFocus onClick={() => { pending.resolve(false); setPending(null); }}>
+            <div className={styles.dialogActions}>
+              <button type="button" className={styles.stayBtn} autoFocus onClick={() => { pending.resolve(false); setPending(null); }}>
                 Stay
               </button>
-              <button type="button" className={styles.secondaryBtn} disabled={saving} onClick={() => { discard(); pending.resolve(true); setPending(null); }}>
-                Discard
-              </button>
-              <button
-                type="button"
-                className={styles.primaryBtn}
-                disabled={blocked || readOnly}
-                onClick={async () => { if (await save()) { pending.resolve(true); setPending(null); } }}
-              >
-                Save
-              </button>
+              <div className={styles.actions}>
+                <button type="button" className={styles.secondaryBtn} disabled={saving} onClick={() => { discard(); pending.resolve(true); setPending(null); }}>
+                  Discard
+                </button>
+                <button
+                  type="button"
+                  className={styles.primaryBtn}
+                  disabled={blocked || readOnly}
+                  onClick={async () => { if (await save()) { pending.resolve(true); setPending(null); } }}
+                >
+                  Save
+                </button>
+              </div>
             </div>
           </div>
         </div>

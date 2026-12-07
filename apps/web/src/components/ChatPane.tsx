@@ -1326,24 +1326,9 @@ function byMediaTaskCreationOrder(a: ProjectMediaTask, b: ProjectMediaTask): num
 }
 
 /** The new-session glyph keeps the design draft's stroke form at 16px. */
-const HEAD_GLYPH = {
-  width: 16,
-  height: 16,
-  viewBox: '0 0 24 24',
-  fill: 'none',
-  stroke: 'currentColor',
-  strokeWidth: 1.75,
-  strokeLinecap: 'round',
-  strokeLinejoin: 'round',
-  'aria-hidden': true,
-} as const;
-
-/** 描边十字(`src/body-scene.html:8`)—— 一条 path 走两笔,和稿子同形 */
 function NewSessionGlyph(): ReactElement {
   return (
-    <svg {...HEAD_GLYPH}>
-      <path d="M12 5v14M5 12h14" />
-    </svg>
+    <Icon name="plus" size={14} />
   );
 }
 
@@ -7028,10 +7013,7 @@ const UserMessage = memo(UserMessageImpl);
                   它是**这张卡的悬停提示**,不是第二颗按钮 —— 卡本身的点击语义
                   仍然是「在编辑器里打开」,换成「弹层看大图」要产品拍板(已记)。 */}
               <span className="msg-att-eye" aria-hidden>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
+                <Icon name="eye" size={16} />
               </span>
             </button>
           ) : (

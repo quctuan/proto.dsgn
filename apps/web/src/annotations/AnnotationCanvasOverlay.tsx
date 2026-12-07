@@ -1,38 +1,33 @@
 'use client';
 
-import {
-  BoxSelect,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Copy,
-  Eye,
-  EyeOff,
-  Highlighter,
-  MessageSquareCode,
-  MousePointerClick,
-  Pause,
-  Pencil,
-  Play,
-  Send,
-  Settings2,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
+import { CopyIcon as Copy } from '@phosphor-icons/react/dist/ssr/Copy';
+import { EyeIcon as Eye } from '@phosphor-icons/react/dist/ssr/Eye';
+import { EyeSlashIcon as EyeOff } from '@phosphor-icons/react/dist/ssr/EyeSlash';
+import { ChatTextIcon as MessageSquareCode } from '@phosphor-icons/react/dist/ssr/ChatText';
+import { PauseIcon as Pause } from '@phosphor-icons/react/dist/ssr/Pause';
+import { PencilSimpleIcon as Pencil } from '@phosphor-icons/react/dist/ssr/PencilSimple';
+import { PlayIcon as Play } from '@phosphor-icons/react/dist/ssr/Play';
+import { PaperPlaneTiltIcon as Send } from '@phosphor-icons/react/dist/ssr/PaperPlaneTilt';
+import { SlidersHorizontalIcon as Settings2 } from '@phosphor-icons/react/dist/ssr/SlidersHorizontal';
+import { TrashIcon as Trash2 } from '@phosphor-icons/react/dist/ssr/Trash';
+import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
 import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
 } from 'react';
-import { formatAnnotationBatchMarkdown, formatAnnotationMarkdown } from './format-handoff';
+import { AnnotationComposer } from './AnnotationComposer';
+import { AnnotationCopyButton } from './AnnotationCopyButton';
+import { formatAnnotationMarkdown } from './format-handoff';
 import {
   describeElementSmart,
   extractElementAnnotationTarget,
   extractElementsInArea,
-  extractTextSelectionTarget,
   setDocumentAnimationFreeze,
 } from './freeze';
 import type {
@@ -60,12 +55,13 @@ const MARKER_COLORS = [
   { id: 'amber', label: 'Amber', hex: '#f59e0b' },
 ] as const;
 
-const OUTPUT_FORMATS: readonly { id: AnnotationOutputDetail; label: string }[] = [
-  { id: 'compact', label: 'Compact' },
-  { id: 'standard', label: 'Standard' },
-  { id: 'detailed', label: 'Detailed' },
-  { id: 'forensic', label: 'Forensic' },
-];
+const OUTPUT_FORMATS = {
+  compact: { label: 'Compact', description: 'The note, the target element, and its file.' },
+  standard: { label: 'Standard', description: 'Adds selectors, classes, computed styles, and viewport size.' },
+  detailed: { label: 'Detailed', description: 'Also includes the target’s exact position and dimensions.' },
+} satisfies Record<Exclude<AnnotationOutputDetail, 'forensic'>, { label: string; description: string }>;
+
+const OUTPUT_LEVELS = ['compact', 'standard', 'detailed'] as const;
 
 export interface AnnotationCanvasOverlayProps {
   /** Whether Agentation capture & toolbar are expanded. Defaults to true. */
@@ -79,11 +75,9 @@ export interface AnnotationCanvasOverlayProps {
   scrollTop?: number;
   annotations: readonly UIAnnotation[];
   activeId: string | null;
-  captureMode: AnnotationCaptureMode;
   frozen: boolean;
   outputDetail?: AnnotationOutputDetail;
   onOutputDetailChange?: (detail: AnnotationOutputDetail) => void;
-  onCaptureModeChange: (mode: AnnotationCaptureMode) => void;
   onToggleFreeze: (frozen: boolean) => void;
   onSelectAnnotation: (id: string | null) => void;
   onCreateAnnotation: (draft: {
@@ -105,65 +99,11 @@ export interface AnnotationCanvasOverlayProps {
   } | null;
   onConsumePendingDraft?: () => void;
   onSendToAI: (annotation: UIAnnotation) => void;
-  onSendBatchToAI?: (annotations: readonly UIAnnotation[]) => void;
   onClose?: () => void;
 }
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 const DRAG_THRESHOLD_PX = 8;
-
-function ComputedStylesDrawer({
-  target,
-  open,
-  onToggle,
-}: {
-  target: UIAnnotationTarget;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  const cs = target.computedStyles;
-  const rows: Array<[string, string]> = [
-    ['display', cs.display],
-    ['font-size', cs.fontSize],
-    ['color', cs.color],
-    ['background', cs.backgroundColor],
-    ['padding', cs.padding],
-    ['margin', cs.margin],
-    ['size', `${Math.round(target.boundingBox.width)}×${Math.round(target.boundingBox.height)}px`],
-  ].filter(([, val]) => Boolean(val && val !== 'rgba(0, 0, 0, 0)')) as Array<[string, string]>;
-
-  return (
-    <div>
-      <button
-        type="button"
-        className={styles.computedToggle}
-        aria-expanded={open}
-        onClick={onToggle}
-      >
-        <span>Computed styles ({rows.length})</span>
-        {open ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />}
-      </button>
-      {open && (
-        <div className={styles.computedGrid}>
-          {rows.map(([key, val]) => (
-            <div key={key} style={{ display: 'contents' }}>
-              <span className={styles.computedKey}>{key}</span>
-              <span className={styles.computedVal} title={val}>{val}</span>
-            </div>
-          ))}
-          {target.tailwindClasses.length > 0 && (
-            <div style={{ display: 'contents' }}>
-              <span className={styles.computedKey}>classes</span>
-              <span className={styles.computedVal} title={target.tailwindClasses.join(' ')}>
-                {target.tailwindClasses.join(' ')}
-              </span>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
 
 export function AnnotationCanvasOverlay({
   active = true,
@@ -172,13 +112,11 @@ export function AnnotationCanvasOverlay({
   filePath,
   source,
   scrollTop = 0,
-  annotations,
+  annotations: projectAnnotations,
   activeId,
-  captureMode,
   frozen,
   outputDetail: controlledDetail,
   onOutputDetailChange,
-  onCaptureModeChange,
   onToggleFreeze,
   onSelectAnnotation,
   onCreateAnnotation,
@@ -189,11 +127,14 @@ export function AnnotationCanvasOverlay({
   pendingDraft,
   onConsumePendingDraft,
   onSendToAI,
-  onSendBatchToAI,
   onClose,
 }: AnnotationCanvasOverlayProps) {
   const rootRef = useRef<HTMLDivElement>(null);
-  const pointerOriginRef = useRef<{ x: number; y: number; clientX: number; clientY: number; dragged: boolean } | null>(null);
+  const captureRef = useRef<HTMLDivElement>(null);
+  const copyRef = useRef<HTMLButtonElement>(null);
+  const activateRef = useRef<HTMLButtonElement>(null);
+  const wasActive = useRef(active);
+  const pointerOriginRef = useRef<{ x: number; y: number; dragged: boolean } | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0, documentHeight: 0 });
   const [hoverBox, setHoverBox] = useState<{
     x: number;
@@ -204,21 +145,22 @@ export function AnnotationCanvasOverlay({
   } | null>(null);
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [dragCurrent, setDragCurrent] = useState<{ x: number; y: number } | null>(null);
-  const [dragHitCount, setDragHitCount] = useState(0);
   const [draft, setDraft] = useState<DraftAnnotation | null>(null);
-  const [note, setNote] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [copiedBatch, setCopiedBatch] = useState(false);
   const [markersHidden, setMarkersHidden] = useState(false);
   const [hoveredPinId, setHoveredPinId] = useState<string | null>(null);
-  const [computedOpen, setComputedOpen] = useState(false);
   const [editingActive, setEditingActive] = useState(false);
   const [editNote, setEditNote] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [localDetail, setLocalDetail] = useState<AnnotationOutputDetail>('standard');
   const [markerColor, setMarkerColor] = useState<string>(MARKER_COLORS[0].hex);
+  const screenItems = useMemo(() => projectAnnotations
+    .map((item, index) => ({ item, number: index + 1 }))
+    .filter(({ item }) => item.target.filePath === filePath), [projectAnnotations, filePath]);
+  const annotations = useMemo(() => screenItems.map(({ item }) => item), [screenItems]);
 
-  const outputDetail = controlledDetail ?? localDetail;
+  const detail = controlledDetail ?? localDetail;
+  const outputDetail = detail === 'forensic' ? 'detailed' : detail;
   const setOutputDetail = (next: AnnotationOutputDetail) => {
     setLocalDetail(next);
     onOutputDetailChange?.(next);
@@ -255,6 +197,23 @@ export function AnnotationCanvasOverlay({
     }
   }, [getIframe, active, frozen]);
 
+  useEffect(() => {
+    if (active === wasActive.current) return;
+    wasActive.current = active;
+    if (active) {
+      if (!pendingDraft) captureRef.current?.focus({ preventScroll: true });
+      return;
+    }
+    pointerOriginRef.current = null;
+    setDraft(null);
+    setHoverBox(null);
+    setDragStart(null);
+    setDragCurrent(null);
+    setSettingsOpen(false);
+    setMarkersHidden(false);
+    if (document.activeElement === document.body) activateRef.current?.focus({ preventScroll: true });
+  }, [active, pendingDraft]);
+
   // Hydrate draft composer when triggered externally (e.g., from Right Inspector header)
   useEffect(() => {
     if (!pendingDraft) return;
@@ -265,15 +224,12 @@ export function AnnotationCanvasOverlay({
       pinPx: pendingDraft.pinPx,
       pinNorm: pendingDraft.pinNorm,
     });
-    setNote('');
-    setComputedOpen(false);
     onConsumePendingDraft?.();
   }, [pendingDraft, onConsumePendingDraft, onSelectAnnotation]);
 
   // Reset inline edit state when switching active annotation
   useEffect(() => {
     setEditingActive(false);
-    setComputedOpen(false);
   }, [activeId]);
 
   const makeViewport = useCallback(
@@ -285,52 +241,16 @@ export function AnnotationCanvasOverlay({
     [size.width, size.height, getIframe, filePath],
   );
 
-  // Listen for native text highlight inside the preview iframe when captureMode === 'text'
-  useEffect(() => {
-    if (!active || captureMode !== 'text') return;
-    const iframe = getIframe();
-    const doc = iframe?.contentDocument;
-    if (!iframe || !doc) return;
+  const closeDraft = () => {
+    setDraft(null);
+    captureRef.current?.focus({ preventScroll: true });
+  };
 
-    const handleMouseUp = () => {
-      const target = extractTextSelectionTarget(doc, {
-        filePath,
-        source,
-        viewport: makeViewport(),
-      });
-      if (!target) return;
-      const w = Math.max(1, size.width);
-      const docH = Math.max(1, size.documentHeight || size.height);
-      const pinX = clamp(target.boundingBox.x + target.boundingBox.width, 14, Math.max(14, w - 14));
-      const pinY = target.boundingBox.y + scrollTop;
-      setDraft({
-        mode: 'text',
-        target,
-        pinPx: { x: pinX, y: pinY },
-        pinNorm: { x: clamp(pinX / w, 0, 1), y: clamp(pinY / docH, 0, 1) },
-      });
-      setNote('');
-      setComputedOpen(false);
-      onSelectAnnotation(null);
-    };
-
-    doc.addEventListener('mouseup', handleMouseUp);
-    return () => {
-      doc.removeEventListener('mouseup', handleMouseUp);
-    };
-  }, [active, captureMode, getIframe, filePath, source, makeViewport, size.width, size.height, size.documentHeight, scrollTop, onSelectAnnotation]);
-
-  const handleCopyAll = useCallback(async () => {
-    if (annotations.length === 0) return;
-    const md = formatAnnotationBatchMarkdown(annotations, { detail: outputDetail });
-    try {
-      await navigator.clipboard.writeText(md);
-      setCopiedBatch(true);
-      window.setTimeout(() => setCopiedBatch(false), 1600);
-    } catch {
-      // Ignore clipboard failures in headless/restricted environments
+  const requestClear = useCallback(() => {
+    if (onClearAll && annotations.length > 0 && window.confirm('Clear every annotation on this screen?')) {
+      onClearAll();
     }
-  }, [annotations, outputDetail]);
+  }, [annotations.length, onClearAll]);
 
   // Agentation single-key keyboard shortcuts while active
   useEffect(() => {
@@ -338,12 +258,12 @@ export function AnnotationCanvasOverlay({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const targetEl = event.target as HTMLElement | null;
+      if (!rootRef.current?.contains(targetEl)) return;
       const inEditable = Boolean(targetEl?.closest('input, textarea, select, [contenteditable]'));
       if (event.key === 'Escape') {
         if (draft) {
           event.preventDefault();
-          setDraft(null);
-          setNote('');
+          closeDraft();
           return;
         }
         if (settingsOpen) {
@@ -362,7 +282,7 @@ export function AnnotationCanvasOverlay({
         }
         return;
       }
-      if (inEditable) return;
+      if (inEditable || draft) return;
       const key = event.key.toLowerCase();
       if (key === 'p') {
         event.preventDefault();
@@ -372,16 +292,13 @@ export function AnnotationCanvasOverlay({
         setMarkersHidden((v) => !v);
       } else if (key === 'c') {
         event.preventDefault();
-        void handleCopyAll();
+        copyRef.current?.click();
       } else if (key === 's') {
         event.preventDefault();
         setSettingsOpen((v) => !v);
-      } else if (key === 't') {
-        event.preventDefault();
-        onCaptureModeChange(captureMode === 'text' ? 'element' : 'text');
       } else if (key === 'x' && onClearAll && annotations.length > 0) {
         event.preventDefault();
-        onClearAll();
+        requestClear();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -390,11 +307,9 @@ export function AnnotationCanvasOverlay({
     active,
     activeId,
     annotations.length,
-    captureMode,
     draft,
     frozen,
-    handleCopyAll,
-    onCaptureModeChange,
+    requestClear,
     onClearAll,
     onClose,
     onSelectAnnotation,
@@ -457,8 +372,6 @@ export function AnnotationCanvasOverlay({
     setHoverBox(null);
     onSelectAnnotation(null);
     setSettingsOpen(false);
-    setNote('');
-    setComputedOpen(false);
     setDraft({
       mode: 'element',
       target,
@@ -471,24 +384,15 @@ export function AnnotationCanvasOverlay({
   };
 
   const handleSurfacePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (captureMode === 'text' || event.button !== 0) return;
+    if (draft || event.button !== 0) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const pt = { x: event.clientX - rect.left, y: event.clientY - rect.top };
     pointerOriginRef.current = {
       x: pt.x,
       y: pt.y,
-      clientX: event.clientX,
-      clientY: event.clientY,
       dragged: false,
     };
     setSettingsOpen(false);
-    if (captureMode === 'area') {
-      setDragStart(pt);
-      setDragCurrent(pt);
-      setDragHitCount(0);
-      setDraft(null);
-      onSelectAnnotation(null);
-    }
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
     } catch {
@@ -505,8 +409,9 @@ export function AnnotationCanvasOverlay({
 
     const origin = pointerOriginRef.current;
     if (origin) {
-      const dist = Math.hypot(pt.x - origin.x, pt.y - origin.y);
-      if (captureMode === 'area' || dist >= DRAG_THRESHOLD_PX) {
+      const width = Math.abs(pt.x - origin.x);
+      const height = Math.abs(pt.y - origin.y);
+      if (origin.dragged || (width >= DRAG_THRESHOLD_PX && height >= DRAG_THRESHOLD_PX)) {
         if (!origin.dragged) {
           origin.dragged = true;
           setHoverBox(null);
@@ -515,32 +420,24 @@ export function AnnotationCanvasOverlay({
           setDragStart({ x: origin.x, y: origin.y });
         }
         setDragCurrent(pt);
-        const doc = getIframe()?.contentDocument;
-        if (doc) {
-          const left = Math.min(origin.x, pt.x);
-          const top = Math.min(origin.y, pt.y);
-          const width = Math.abs(pt.x - origin.x);
-          const height = Math.abs(pt.y - origin.y);
-          setDragHitCount(extractElementsInArea(doc, { left, top, width, height }).length);
-        }
+
       }
       return;
     }
 
-    if (captureMode !== 'element') return;
+    if (draft) return;
     const inspected = inspectElementAt(event.clientX, event.clientY);
     if (!inspected) {
       setHoverBox(null);
       return;
     }
     const elRect = inspected.el.getBoundingClientRect();
-    const smartLabel = describeElementSmart(inspected.el);
     setHoverBox({
       x: elRect.left,
       y: elRect.top,
       width: elRect.width,
       height: elRect.height,
-      label: `${smartLabel} · ${Math.round(elRect.width)}×${Math.round(elRect.height)}`,
+      label: describeElementSmart(inspected.el),
     });
   };
 
@@ -563,24 +460,14 @@ export function AnnotationCanvasOverlay({
       y: clamp(event.clientY - rect.top, 0, rect.height),
     };
 
-    const isAreaDrag = origin.dragged || captureMode === 'area';
-    if (isAreaDrag) {
-      const start = dragStart ?? { x: origin.x, y: origin.y };
-      const left = Math.min(start.x, endPt.x);
-      const top = Math.min(start.y, endPt.y);
-      const width = Math.abs(endPt.x - start.x);
-      const height = Math.abs(endPt.y - start.y);
-      setDragStart(null);
-      setDragCurrent(null);
-      setDragHitCount(0);
+    const left = Math.min(origin.x, endPt.x);
+    const top = Math.min(origin.y, endPt.y);
+    const width = Math.abs(endPt.x - origin.x);
+    const height = Math.abs(endPt.y - origin.y);
+    setDragStart(null);
+    setDragCurrent(null);
 
-      if (width < 10 || height < 10) {
-        if (captureMode === 'element') {
-          pinElementAt(endPt.x, endPt.y, event.clientX, event.clientY);
-        }
-        return;
-      }
-
+    if (width >= DRAG_THRESHOLD_PX && height >= DRAG_THRESHOLD_PX) {
       const w = Math.max(1, size.width);
       const docH = Math.max(1, size.documentHeight || size.height);
       const absTop = top + scrollTop;
@@ -591,8 +478,6 @@ export function AnnotationCanvasOverlay({
         ? extractElementsInArea(doc, { left, top, width, height })
         : [];
 
-      setNote('');
-      setComputedOpen(false);
       setDraft({
         mode: 'area',
         target: {
@@ -628,10 +513,17 @@ export function AnnotationCanvasOverlay({
     pinElementAt(endPt.x, endPt.y, event.clientX, event.clientY);
   };
 
+  const cancelCapture = () => {
+    pointerOriginRef.current = null;
+    setDragStart(null);
+    setDragCurrent(null);
+    setHoverBox(null);
+  };
+
   const openCount = annotations.filter((item) => item.status !== 'resolved').length;
-  const openAnnotations = annotations.filter((item) => item.status === 'open');
-  const activeAnnotation = annotations.find((item) => item.id === activeId) ?? null;
-  const activeIndex = activeAnnotation ? annotations.findIndex((item) => item.id === activeAnnotation.id) + 1 : 0;
+  const selectedItem = screenItems.find(({ item }) => item.id === activeId);
+  const activeAnnotation = selectedItem?.item ?? null;
+  const activeIndex = selectedItem?.number ?? 0;
   const hoveredAnnotation = hoveredPinId && hoveredPinId !== activeId
     ? annotations.find((item) => item.id === hoveredPinId) ?? null
     : null;
@@ -646,13 +538,6 @@ export function AnnotationCanvasOverlay({
         }
       : null;
 
-  const hintText =
-    captureMode === 'element'
-      ? 'Click any element to annotate · or drag across an area'
-      : captureMode === 'area'
-        ? 'Drag across any region to annotate layout or multiple elements'
-        : 'Highlight any text in the preview to annotate copy';
-
   const rootStyle = { '--ann-marker-color': markerColor } as CSSProperties;
 
   return (
@@ -660,8 +545,20 @@ export function AnnotationCanvasOverlay({
       {/* Mode-aware capture surface (only intercepts pointer events while active) */}
       {active && (
         <div
+          ref={captureRef}
           className={styles.captureLayer}
-          data-mode={captureMode}
+          tabIndex={0}
+          role="button"
+          aria-label="Annotate center of preview"
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            if (draft) return;
+            event.preventDefault();
+            const rect = event.currentTarget.getBoundingClientRect();
+            pinElementAt(rect.width / 2, rect.height / 2, rect.left + rect.width / 2, rect.top + rect.height / 2);
+          }}
+          onPointerCancel={cancelCapture}
+          onLostPointerCapture={() => { if (pointerOriginRef.current) cancelCapture(); }}
           data-testid="annotation-capture-layer"
           onPointerDown={handleSurfacePointerDown}
           onPointerMove={handleSurfacePointerMove}
@@ -670,7 +567,6 @@ export function AnnotationCanvasOverlay({
             if (!pointerOriginRef.current) setHoverBox(null);
           }}
           onWheel={(event) => {
-            if (captureMode === 'text') return;
             if (!event.ctrlKey && !event.metaKey) {
               const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? size.height : 1;
               getIframe()?.contentWindow?.scrollBy(event.deltaX * unit, event.deltaY * unit);
@@ -680,7 +576,7 @@ export function AnnotationCanvasOverlay({
       )}
 
       {/* Element hover box with smart semantic label */}
-      {active && captureMode === 'element' && hoverBox && !marquee && (
+      {active && !draft && hoverBox && !marquee && (
         <div
           className={styles.hoverHighlight}
           style={{
@@ -704,23 +600,17 @@ export function AnnotationCanvasOverlay({
             width: marquee.width,
             height: marquee.height,
           }}
-        >
-          <span className={styles.marqueeDims}>
-            {dragHitCount > 0 ? `${dragHitCount} el · ` : ''}
-            {Math.round(marquee.width)} × {Math.round(marquee.height)}
-          </span>
-        </div>
+        />
       )}
 
       {/* Saved Area outlines & Numbered Pins */}
-      {!markersHidden &&
-        annotations.map((item, idx) => {
+      {active && !markersHidden &&
+        screenItems.map(({ item, number: num }) => {
           const w = Math.max(1, size.width);
           const docH = Math.max(1, size.documentHeight || size.height);
           const px = item.pin.x * w;
           const py = item.pin.y * docH - scrollTop;
           const isActive = item.id === activeId;
-          const num = idx + 1;
 
           return (
             <div key={item.id}>
@@ -752,7 +642,6 @@ export function AnnotationCanvasOverlay({
                   event.stopPropagation();
                   setDraft(null);
                   setSettingsOpen(false);
-                  if (!active) onActivate?.();
                   onSelectAnnotation(isActive ? null : item.id);
                 }}
               >
@@ -761,7 +650,7 @@ export function AnnotationCanvasOverlay({
               {hoveredAnnotation?.id === item.id && (
                 <div className={styles.pinTooltip} style={{ left: px, top: py }}>
                   <span className={styles.pinTooltipTitle} data-mode={item.mode}>
-                    #{num} · {item.target.elementLabel || item.target.cssSelector}
+                    Annotation {num}
                   </span>
                   <span className={styles.pinTooltipNote}>{item.note}</span>
                 </div>
@@ -771,7 +660,7 @@ export function AnnotationCanvasOverlay({
         })}
 
       {/* Active Pin Detail / Inline Edit Popover */}
-      {!markersHidden && activeAnnotation && !draft && (() => {
+      {active && !markersHidden && activeAnnotation && !draft && (() => {
         const w = Math.max(1, size.width);
         const docH = Math.max(1, size.documentHeight || size.height);
         const pos = placePopover(activeAnnotation.pin.x * w, activeAnnotation.pin.y * docH);
@@ -784,17 +673,7 @@ export function AnnotationCanvasOverlay({
             style={{ left: pos.left, top: pos.top }}
           >
             <div className={styles.popoverHeader}>
-              <div className={styles.popoverMeta}>
-                <span className={styles.modePill} data-mode={activeAnnotation.mode}>
-                  {activeAnnotation.mode}
-                </span>
-                <span
-                  className={styles.targetTag}
-                  title={activeAnnotation.target.elementLabel || activeAnnotation.target.cssSelector}
-                >
-                  {activeAnnotation.target.elementLabel || activeAnnotation.target.cssSelector}
-                </span>
-              </div>
+              <strong>Annotation {activeIndex}</strong>
               <button
                 type="button"
                 className={styles.iconBtn}
@@ -806,13 +685,6 @@ export function AnnotationCanvasOverlay({
             </div>
             {activeAnnotation.target.selectedText && (
               <div className={styles.quoteSnippet}>“{activeAnnotation.target.selectedText}”</div>
-            )}
-            {activeAnnotation.target.containedElements && activeAnnotation.target.containedElements.length > 0 && (
-              <div className={styles.areaElementsList}>
-                {activeAnnotation.target.containedElements.slice(0, 5).map((label) => (
-                  <span key={label} className={styles.areaElementChip}>{label}</span>
-                ))}
-              </div>
             )}
             <div className={styles.popoverBody}>
               {editingActive && onUpdateNote ? (
@@ -856,11 +728,6 @@ export function AnnotationCanvasOverlay({
               ) : (
                 <>
                   <p className={styles.popoverNote}>{activeAnnotation.note}</p>
-                  <ComputedStylesDrawer
-                    target={activeAnnotation.target}
-                    open={computedOpen}
-                    onToggle={() => setComputedOpen((v) => !v)}
-                  />
                   <div className={styles.popoverActions}>
                     {onUpdateNote && (
                       <button
@@ -934,134 +801,67 @@ export function AnnotationCanvasOverlay({
         );
       })()}
 
-      {/* New Draft Composer Popover */}
-      {active && draft && (() => {
-        const pos = placePopover(draft.pinPx.x, draft.pinPx.y);
-        return (
-          <>
-            <span
-              className={`${styles.pin} ${styles.pinDraft}`}
-              data-mode={draft.mode}
-              style={{ left: draft.pinPx.x, top: draft.pinPx.y - scrollTop }}
+      {active && draft && (
+        <>
+          {draft.areaRect && (
+            <div
+              className={styles.savedAreaBox}
               aria-hidden="true"
-            >
-              {annotations.length + 1}
-            </span>
-            <section
-              className={styles.popover}
-              aria-label="New UI annotation"
-              style={{ left: pos.left, top: pos.top }}
-            >
-              <div className={styles.popoverHeader}>
-                <div className={styles.popoverMeta}>
-                  <span className={styles.modePill} data-mode={draft.mode}>{draft.mode}</span>
-                  <span
-                    className={styles.targetTag}
-                    title={draft.target.elementLabel || draft.target.cssSelector}
-                  >
-                    {draft.target.elementLabel ||
-                      (draft.target.oid
-                        ? `${draft.target.filePath}${draft.target.lineRange ? `:${draft.target.lineRange[0]}` : ''}`
-                        : draft.target.cssSelector)}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className={styles.iconBtn}
-                  aria-label="Cancel annotation"
-                  onClick={() => {
-                    setDraft(null);
-                    setNote('');
-                  }}
-                >
-                  <X size={13} aria-hidden="true" />
-                </button>
-              </div>
-              {draft.target.selectedText && (
-                <div className={styles.quoteSnippet}>“{draft.target.selectedText}”</div>
-              )}
-              {draft.target.containedElements && draft.target.containedElements.length > 0 && (
-                <div className={styles.areaElementsList}>
-                  {draft.target.containedElements.slice(0, 5).map((label) => (
-                    <span key={label} className={styles.areaElementChip}>{label}</span>
-                  ))}
-                </div>
-              )}
-              <form
-                className={styles.popoverForm}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const trimmed = note.trim();
-                  if (!trimmed) return;
-                  onCreateAnnotation({
-                    mode: draft.mode,
-                    note: trimmed,
-                    target: draft.target,
-                    pin: draft.pinNorm,
-                    areaRect: draft.areaRect,
-                  });
-                  setDraft(null);
-                  setNote('');
-                }}
-              >
-                <textarea
-                  autoFocus
-                  className={styles.popoverTextarea}
-                  aria-label="Annotation note"
-                  placeholder="What should change? (⌘↵ to add)"
-                  value={note}
-                  onChange={(event) => setNote(event.target.value)}
-                  onKeyDown={(event) => {
-                    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter' && note.trim()) {
-                      event.preventDefault();
-                      event.currentTarget.form?.requestSubmit();
-                    }
-                  }}
-                />
-                <ComputedStylesDrawer
-                  target={draft.target}
-                  open={computedOpen}
-                  onToggle={() => setComputedOpen((v) => !v)}
-                />
-                <div className={styles.popoverActions}>
-                  <button
-                    type="button"
-                    className={styles.secondaryBtn}
-                    onClick={() => {
-                      setDraft(null);
-                      setNote('');
-                    }}
-                  >
-                    Cancel
-                  </button>
-                  <button type="submit" className={styles.primaryBtn} disabled={!note.trim()}>
-                    Pin annotation
-                  </button>
-                </div>
-              </form>
-            </section>
-          </>
-        );
-      })()}
+              style={{
+                left: draft.areaRect.x * size.width,
+                top: draft.areaRect.y * size.documentHeight - scrollTop,
+                width: draft.areaRect.width * size.width,
+                height: draft.areaRect.height * size.documentHeight,
+              }}
+            />
+          )}
+          <span
+            className={`${styles.pin} ${styles.pinDraft}`}
+            data-mode={draft.mode}
+            style={{ left: draft.pinPx.x, top: draft.pinPx.y - scrollTop }}
+            aria-hidden="true"
+          >
+            {projectAnnotations.length + 1}
+          </span>
+          <AnnotationComposer
+            anchor={{ x: draft.pinPx.x, y: draft.pinPx.y - scrollTop }}
+            onCancel={closeDraft}
+            onAdd={(note) => {
+              onCreateAnnotation({
+                mode: draft.mode,
+                note,
+                target: draft.target,
+                pin: draft.pinNorm,
+                areaRect: draft.areaRect,
+              });
+              setMarkersHidden(false);
+              closeDraft();
+            }}
+          />
+        </>
+      )}
 
       {/* Settings Popover above bottom-right pill */}
       {active && settingsOpen && (
-        <div className={styles.settingsPopover} role="dialog" aria-label="Agentation settings">
+        <div className={styles.settingsPopover} role="dialog" aria-label="Annotation settings">
           <div className={styles.settingsSection}>
-            <span className={styles.settingsLabel}>Output detail</span>
-            <div className={styles.formatGrid}>
-              {OUTPUT_FORMATS.map((fmt) => (
+            <span className={styles.settingsLabel}>Markdown detail</span>
+            <p className={styles.settingsHint}>Choose how much context to include when you copy annotations or send them to AI.</p>
+            <div className={styles.formatGrid} role="group" aria-label="Markdown detail">
+              {OUTPUT_LEVELS.map((level) => (
                 <button
-                  key={fmt.id}
+                  key={level}
                   type="button"
                   className={styles.formatBtn}
-                  aria-pressed={outputDetail === fmt.id}
-                  onClick={() => setOutputDetail(fmt.id)}
+                  aria-pressed={outputDetail === level}
+                  title={OUTPUT_FORMATS[level].description}
+                  onClick={() => setOutputDetail(level)}
                 >
-                  {fmt.label}
+                  {OUTPUT_FORMATS[level].label}
                 </button>
               ))}
             </div>
+            <p className={styles.settingsHint} role="status">{OUTPUT_FORMATS[outputDetail].description}</p>
           </div>
           <div className={styles.settingsSection}>
             <span className={styles.settingsLabel}>Marker color</span>
@@ -1083,7 +883,6 @@ export function AnnotationCanvasOverlay({
             <span><kbd>P</kbd> Pause</span>
             <span><kbd>H</kbd> Markers</span>
             <span><kbd>C</kbd> Copy</span>
-            <span><kbd>T</kbd> Text</span>
             <span><kbd>X</kbd> Clear</span>
             <span><kbd>Esc</kbd> Close</span>
           </div>
@@ -1093,152 +892,80 @@ export function AnnotationCanvasOverlay({
       {/* Collapsed Bottom-Right Agentation FAB vs Expanded Bottom-Right Pill Toolbar */}
       {!active ? (
         <button
+          ref={activateRef}
           type="button"
           className={styles.fab}
-          aria-label="Open Agentation UI Annotations"
-          title="Annotate UI (⌘⇧F)"
+          aria-label="Annotation"
+          title="Annotation (⌘⇧F)"
           onClick={() => onActivate?.()}
         >
           <MessageSquareCode size={15} aria-hidden="true" />
-          <span>Annotate</span>
+          <span>Annotation</span>
           {openCount > 0 && <span className={styles.fabCount}>{openCount}</span>}
         </button>
       ) : (
-        <>
-          {!draft && !activeAnnotation && !settingsOpen && (
-            <div className={styles.dockHint}>{hintText}</div>
-          )}
-          <div className={styles.dockBottomRight} role="toolbar" aria-label="UI Annotation capture modes">
-            <button
-              type="button"
-              className={styles.dockIconBtn}
-              aria-pressed={captureMode === 'element'}
-              title="Click element or drag area"
-              onClick={() => {
-                setDraft(null);
-                onCaptureModeChange('element');
-              }}
-            >
-              <MousePointerClick size={14} aria-hidden="true" />
-              <span>Element</span>
-            </button>
-            <button
-              type="button"
-              className={styles.dockIconBtn}
-              aria-pressed={captureMode === 'area'}
-              title="Drag to annotate an area or multiple elements"
-              onClick={() => {
-                setDraft(null);
-                setHoverBox(null);
-                onCaptureModeChange('area');
-              }}
-            >
-              <BoxSelect size={14} aria-hidden="true" />
-              <span>Area</span>
-            </button>
-            <button
-              type="button"
-              className={styles.dockIconBtn}
-              aria-pressed={captureMode === 'text'}
-              title="Highlight text inside preview (T)"
-              onClick={() => {
-                setDraft(null);
-                setHoverBox(null);
-                onCaptureModeChange('text');
-              }}
-            >
-              <Highlighter size={14} aria-hidden="true" />
-              <span>Text</span>
-            </button>
+        <div className={styles.dockBottomRight} role="group" aria-label="Annotation tools">
+          <button
+            type="button"
+            className={`${styles.dockIconBtn} ${styles.dockIconBtnFreeze}`}
+            aria-pressed={frozen}
+            aria-label={frozen ? 'Resume animations' : 'Freeze animations'}
+            title={frozen ? 'Resume animations (P)' : 'Pause / Freeze animations (P)'}
+            onClick={() => onToggleFreeze(!frozen)}
+          >
+            {frozen ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
+          </button>
 
-            <span className={styles.dockDivider} aria-hidden="true" />
+          <button
+            type="button"
+            className={styles.dockIconBtn}
+            aria-pressed={markersHidden}
+            aria-label={markersHidden ? 'Show annotation markers' : 'Hide annotation markers'}
+            title={markersHidden ? 'Show markers (H)' : 'Hide markers (H)'}
+            onClick={() => setMarkersHidden((v) => !v)}
+          >
+            {markersHidden ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+          </button>
 
-            <button
-              type="button"
-              className={`${styles.dockIconBtn} ${styles.dockIconBtnFreeze}`}
-              aria-pressed={frozen}
-              aria-label={frozen ? 'Resume animations' : 'Freeze animations'}
-              title={frozen ? 'Resume animations (P)' : 'Pause / Freeze animations (P)'}
-              onClick={() => onToggleFreeze(!frozen)}
-            >
-              {frozen ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
-              <span>{frozen ? 'Frozen' : 'Freeze'}</span>
-            </button>
+          <AnnotationCopyButton ref={copyRef} annotations={annotations} detail={outputDetail} />
 
-            <button
-              type="button"
-              className={styles.dockIconBtn}
-              aria-pressed={markersHidden}
-              aria-label={markersHidden ? 'Show annotation markers' : 'Hide annotation markers'}
-              title={markersHidden ? 'Show markers (H)' : 'Hide markers (H)'}
-              onClick={() => setMarkersHidden((v) => !v)}
-            >
-              {markersHidden ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
-            </button>
+          <button
+            type="button"
+            className={styles.dockIconBtn}
+            disabled={!onClearAll || annotations.length === 0}
+            aria-label="Clear all annotations"
+            title="Clear all annotations on screen"
+            onClick={requestClear}
+          >
+            <Trash2 size={15} aria-hidden="true" />
+          </button>
 
-            <button
-              type="button"
-              className={`${styles.dockIconBtn} ${copiedBatch ? styles.dockIconBtnSuccess : ''}`}
-              disabled={annotations.length === 0}
-              aria-label="Copy annotations as Markdown"
-              title={`Copy ${outputDetail} Markdown for Agent (C)`}
-              onClick={() => void handleCopyAll()}
-            >
-              {copiedBatch ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-            </button>
+          <button
+            type="button"
+            className={styles.dockIconBtn}
+            aria-pressed={settingsOpen}
+            aria-label="Annotation settings"
+            title="Output format & marker settings (S)"
+            onClick={() => setSettingsOpen((v) => !v)}
+          >
+            <Settings2 size={14} aria-hidden="true" />
+          </button>
 
-            {onSendBatchToAI && openAnnotations.length > 0 && (
-              <button
-                type="button"
-                className={`${styles.dockIconBtn} ${styles.dockIconBtnPrimary}`}
-                aria-label={`Send ${openAnnotations.length} annotations to AI`}
-                title="Send open annotations to AI Chat"
-                onClick={() => onSendBatchToAI(openAnnotations)}
-              >
-                <Send size={13} aria-hidden="true" />
-                <span>{openAnnotations.length}</span>
-              </button>
-            )}
-
-            {onClearAll && annotations.length > 0 && (
+          {onClose && (
+            <>
+              <span className={styles.dockDivider} aria-hidden="true" />
               <button
                 type="button"
                 className={styles.dockIconBtn}
-                aria-label="Clear all annotations"
-                title="Clear all annotations on screen (X)"
-                onClick={onClearAll}
+                aria-label="Exit UI annotation mode"
+                title="Collapse Agentation (Esc)"
+                onClick={onClose}
               >
-                <Trash2 size={13} aria-hidden="true" />
+                <X size={14} aria-hidden="true" />
               </button>
-            )}
-
-            <button
-              type="button"
-              className={styles.dockIconBtn}
-              aria-pressed={settingsOpen}
-              aria-label="Annotation settings"
-              title="Output format & marker settings (S)"
-              onClick={() => setSettingsOpen((v) => !v)}
-            >
-              <Settings2 size={14} aria-hidden="true" />
-            </button>
-
-            {onClose && (
-              <>
-                <span className={styles.dockDivider} aria-hidden="true" />
-                <button
-                  type="button"
-                  className={styles.dockIconBtn}
-                  aria-label="Exit UI annotation mode"
-                  title="Collapse Agentation (Esc)"
-                  onClick={onClose}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              </>
-            )}
-          </div>
-        </>
+            </>
+          )}
+        </div>
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-import { RotateCw } from 'lucide-react'
+import { ArrowClockwiseIcon as RotateCw } from '@phosphor-icons/react'
 import { Avatar, Badge, Bar, Stage, Window, type Act } from '../../kit'
 import './loading.css'
 

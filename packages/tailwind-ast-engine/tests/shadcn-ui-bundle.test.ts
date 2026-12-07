@@ -14,7 +14,7 @@ describe('shadcn/ui built-in preview template & bundler integration', () => {
     expect(SHADCN_UI_VIRTUAL_FILES['src/components/ui/button.tsx']).toContain('export const Button');
     expect(SHADCN_UI_VIRTUAL_FILES['src/components/ui/card.tsx']).toContain('export function Card');
     expect(SHADCN_UI_PROMPT_GUIDE).toContain('@/components/ui/*');
-    expect(SHADCN_UI_PROMPT_GUIDE).toContain('lucide-react');
+    expect(SHADCN_UI_PROMPT_GUIDE).toContain('@phosphor-icons/react');
   });
 
   it('bundles a user TSX screen importing shadcn/ui components and injects theme + React 18 importmap', async () => {
@@ -35,7 +35,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Sparkles } from 'lucide-react';
+import { SparkleIcon } from '@phosphor-icons/react';
 import { cn } from '@/lib/utils';
 
 export default function App() {
@@ -51,7 +51,7 @@ export default function App() {
           <div className="flex items-center gap-2">
             <Avatar><AvatarFallback>TV</AvatarFallback></Avatar>
             <Input placeholder="Search..." />
-            <Button><Sparkles />Generate</Button>
+            <Button><SparkleIcon />Generate</Button>
           </div>
           <Tabs defaultValue="a">
             <TabsList>
@@ -107,7 +107,7 @@ createRoot(document.getElementById('root')!).render(<App />);
     expect(result.error).toBeUndefined();
     expect(result.jsCode).toContain('data-slot');
     // Non-react bare imports pin react/react-dom as external to avoid duplicate React instances
-    expect(result.jsCode).toContain('https://esm.sh/lucide-react?external=react,react-dom');
+    expect(result.jsCode).toContain('https://esm.sh/@phosphor-icons/react@2.1.10?external=react,react-dom');
     // Only user files are AST-instrumented (not virtual shadcn internals)
     expect(result.instrumentedFiles).toHaveProperty('src/App.tsx');
     expect(result.instrumentedFiles).not.toHaveProperty('src/components/ui/button.tsx');

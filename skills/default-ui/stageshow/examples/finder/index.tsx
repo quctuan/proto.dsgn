@@ -1,23 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
-import {
-  AppWindow,
-  ChevronLeft,
-  ChevronRight,
-  Clock,
-  Cloud,
-  Download,
-  File,
-  FileText,
-  Folder,
-  HardDrive,
-  LayoutGrid,
-  List,
-  Maximize2,
-  Monitor,
-  Search,
-  Share,
-  X,
-} from 'lucide-react'
+import { AppWindowIcon as AppWindow, CaretLeftIcon as ChevronLeft, CaretRightIcon as ChevronRight, ClockIcon as Clock, CloudIcon as Cloud, DownloadIcon as Download, FileIcon as File, FileTextIcon as FileText, FolderIcon as Folder, HardDriveIcon as HardDrive, SquaresFourIcon as LayoutGrid, ListIcon as List, ArrowsOutSimpleIcon as Maximize2, MonitorIcon as Monitor, MagnifyingGlassIcon as Search, ShareIcon as Share, XIcon as X } from '@phosphor-icons/react'
 import { Bar, Collapse, Stage, Text, Window, type Act, type Layout, type Point } from '../../kit'
 import './finder.css'
 
@@ -28,7 +10,7 @@ import './finder.css'
 // leaves the list. Cmd+Z puts it back and a click in the empty list clears the
 // selection, which is exactly where the loop began.
 //
-// Icons: Finder has no web icon pack, so lucide is used deliberately for its
+// Icons: Finder has no web icon pack, so Phosphor is used deliberately for its
 // SF Symbols-like outline sidebar glyphs (one family, one stroke).
 
 type Ghost = { on: boolean; dropped: boolean; off: Point; at: Point }

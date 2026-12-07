@@ -4,7 +4,6 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
   width: 256px;
   pointer-events: none;
   animation: radialPopIn 180ms cubic-bezier(0.2, 0, 0, 1);
@@ -36,7 +35,7 @@
 .dialStage {
   position: relative;
   width: 248px;
-  height: 224px;
+  height: 240px;
   pointer-events: auto;
   user-select: none;
 }
@@ -173,119 +172,6 @@
   text-transform: uppercase;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
-  white-space: nowrap;
-}
-
-/* Design System Tokens & Tailwind Quick Palette Tray */
-.swatchTray {
-  width: 236px;
-  margin-top: 8px;
-  padding: 8px;
-  border-radius: 10px;
-  background: #18181b;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
-  pointer-events: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.swatchTabs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.swatchTab {
-  height: 22px !important;
-  min-height: 22px !important;
-  padding: 0 8px !important;
-  border: 1px solid transparent !important;
-  border-radius: 5px !important;
-  background: transparent !important;
-  color: #a1a1aa !important;
-  font-size: 10.5px !important;
-  font-weight: 500 !important;
-  cursor: pointer;
-}
-
-.swatchTab[aria-selected='true'] {
-  background: rgba(59, 130, 246, 0.2) !important;
-  border-color: rgba(96, 165, 250, 0.36) !important;
-  color: #dbeafe !important;
-  font-weight: 600 !important;
-}
-
-.twGrid {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 6px;
-}
-
-.twSwatch {
-  width: 100%;
-  height: 22px !important;
-  min-height: 22px !important;
-  padding: 0 !important;
-  border-radius: 5px !important;
-  border: 1px solid rgba(255, 255, 255, 0.18) !important;
-  cursor: pointer;
-  transition: transform 100ms ease, box-shadow 100ms ease;
-}
-
-.twSwatch[aria-pressed='true'] {
-  box-shadow: 0 0 0 2px #18181b, 0 0 0 3.5px #60a5fa;
-}
-
-@media (hover: hover) {
-  .twSwatch:hover {
-    transform: scale(1.08);
-  }
-}
-
-.tokenList {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  max-height: 88px;
-  overflow-y: auto;
-}
-
-.tokenChip {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: flex-start !important;
-  gap: 5px !important;
-  height: 22px !important;
-  min-height: 22px !important;
-  padding: 0 7px 0 5px !important;
-  border-radius: 5px !important;
-  border: 1px solid rgba(255, 255, 255, 0.12) !important;
-  background: rgba(255, 255, 255, 0.05) !important;
-  color: #e4e4e7 !important;
-  font-size: 10.5px !important;
-  cursor: pointer;
-  max-width: 108px;
-}
-
-.tokenChip[aria-pressed='true'] {
-  border-color: rgba(96, 165, 250, 0.6) !important;
-  background: rgba(59, 130, 246, 0.22) !important;
-  color: #ffffff !important;
-}
-
-.tokenDot {
-  width: 11px;
-  height: 11px;
-  border-radius: 3px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  flex: none;
-}
-
-.tokenLabel {
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

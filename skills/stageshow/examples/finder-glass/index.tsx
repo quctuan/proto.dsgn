@@ -1,29 +1,5 @@
 import { type ReactNode } from 'react'
-import {
-  AppWindow,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsUpDown,
-  CircleArrowDown,
-  Clock,
-  Cloud,
-  Columns3,
-  Ellipsis,
-  File,
-  FileText,
-  Folder,
-  House,
-  LayoutGrid,
-  Maximize2,
-  Monitor,
-  Plus,
-  Search,
-  Share,
-  Tag,
-  Users,
-  X,
-} from 'lucide-react'
+import { AppWindowIcon as AppWindow, CaretDownIcon as ChevronDown, CaretLeftIcon as ChevronLeft, CaretRightIcon as ChevronRight, CaretUpDownIcon as ChevronsUpDown, ArrowCircleDownIcon as CircleArrowDown, ClockIcon as Clock, CloudIcon as Cloud, ColumnsIcon as Columns3, DotsThreeIcon as Ellipsis, FileIcon as File, FileTextIcon as FileText, FolderIcon as Folder, HouseIcon as House, SquaresFourIcon as LayoutGrid, ArrowsOutSimpleIcon as Maximize2, MonitorIcon as Monitor, PlusIcon as Plus, MagnifyingGlassIcon as Search, ShareIcon as Share, TagIcon as Tag, UsersIcon as Users, XIcon as X } from '@phosphor-icons/react'
 import { Bar, Stage, Text, Window, type Act, type Layout, States } from '../../kit'
 import './finder-glass.css'
 
@@ -39,7 +15,7 @@ import './finder-glass.css'
 // thumbnail and Space again zooms it back; a click on films in the first
 // column closes the japan column, which is exactly where the loop began.
 //
-// Icons: Finder has no web icon pack, so lucide is used deliberately for its
+// Icons: Finder has no web icon pack, so Phosphor is used deliberately for its
 // SF Symbols-like outlines (one family, one stroke).
 
 type S = { lis: boolean; file: boolean; ql: boolean }

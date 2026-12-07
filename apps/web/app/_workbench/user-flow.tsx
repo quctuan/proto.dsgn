@@ -18,7 +18,13 @@ import {
   type XYPosition,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { ArrowUpRight, FileInput, GitBranch, Maximize, Minus, Plus, RotateCw } from 'lucide-react';
+import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
+import { FileArrowDownIcon as FileInput } from '@phosphor-icons/react/dist/ssr/FileArrowDown';
+import { GitBranchIcon as GitBranch } from '@phosphor-icons/react/dist/ssr/GitBranch';
+import { CornersOutIcon as Maximize } from '@phosphor-icons/react/dist/ssr/CornersOut';
+import { MinusIcon as Minus } from '@phosphor-icons/react/dist/ssr/Minus';
+import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
+import { ArrowClockwiseIcon as RotateCw } from '@phosphor-icons/react/dist/ssr/ArrowClockwise';
 import { useEffect, useMemo, useState } from 'react';
 import { atlasScreens, renderScreen, screenFile, screenName, type Files, type Screen } from './fixture';
 import styles from './user-flow.module.css';

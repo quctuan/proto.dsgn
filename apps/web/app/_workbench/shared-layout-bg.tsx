@@ -21,6 +21,7 @@ export function SharedLayoutBg({ children, className, id, label }: {
       layoutRoot
       className={className}
       id={id}
+      role="group"
       aria-label={label}
       onPointerLeave={() => {
         hovered.current = null;

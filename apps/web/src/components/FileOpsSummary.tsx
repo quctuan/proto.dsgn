@@ -32,7 +32,6 @@ import { indexArtifactRefs } from '../runtime/chat/artifact-refs';
 import type { ProjectFile } from '../types';
 import { Icon, type IconName } from './Icon';
 import { PixelLiquid } from './PixelLiquid';
-import { RemixIcon } from './RemixIcon';
 import shareEntryStyles from './share/ShareEntry.module.css';
 import { HtmlProjectCoverFrame } from './project-cover';
 import { AudioArtifact } from './chat/AudioArtifact';
@@ -734,7 +733,7 @@ function ArtifactCard({
               {/* OPEND-2559 supersedes PR7170's text-only share treatment:
                   reuse the same semantic glyph as the right-side Share action,
                   scaled by the card action's 12px icon-box rule. */}
-              <RemixIcon name="share-forward-line" size={12} />
+              <Icon name="share" size={12} />
               <span className="artifact-card-act-label">{t('chat.artifact.publish')}</span>
             </button>
           ) : null}
@@ -788,8 +787,6 @@ function ArtifactCard({
  */
 function ArtifactExportIcon() {
   return (
-    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M12 2C17.52 2 22 6.48 22 12C22 17.52 17.52 22 12 22C6.48 22 2 17.52 2 12C2 6.48 6.48 2 12 2ZM12 20C16.42 20 20 16.42 20 12C20 7.58 16.42 4 12 4C7.58 4 4 7.58 4 12C4 16.42 7.58 20 12 20ZM13 12H16L12 16L8 12H11V8H13V12Z" />
-    </svg>
+    <Icon name="external-link" size={16} />
   );
 }

@@ -4,6 +4,8 @@ import { SHADCN_UI_THEME_CSS, SHADCN_UI_VIRTUAL_FILES } from './shadcn-ui-kit';
 import { buildPreviewHtmlDocument } from './tailwind-runtime';
 
 const DEFAULT_CDN_BASE = 'https://esm.sh';
+const PHOSPHOR_PACKAGE = '@phosphor-icons/react';
+const PHOSPHOR_VERSION = '2.1.10';
 const RESOLVE_EXTENSIONS = ['.tsx', '.ts', '.jsx', '.js', '.css'];
 const PINNED_REACT_SPECIFIERS: Record<string, string> = {
   react: 'react@18.3.1',
@@ -88,8 +90,11 @@ function toCdnUrl(specifier: string, cdnBase: string): string {
   const trimmedBase = cdnBase.replace(/\/+$/, '');
   const pinnedReact = PINNED_REACT_SPECIFIERS[specifier];
   if (pinnedReact) return `${trimmedBase}/${pinnedReact}`;
-  const sep = specifier.includes('?') ? '&' : '?';
-  return `${trimmedBase}/${specifier}${sep}external=react,react-dom`;
+  const resolved = specifier === PHOSPHOR_PACKAGE || specifier.startsWith(`${PHOSPHOR_PACKAGE}/`)
+    ? `${PHOSPHOR_PACKAGE}@${PHOSPHOR_VERSION}${specifier.slice(PHOSPHOR_PACKAGE.length)}`
+    : specifier;
+  const sep = resolved.includes('?') ? '&' : '?';
+  return `${trimmedBase}/${resolved}${sep}external=react,react-dom`;
 }
 
 function getLoaderForPath(filePath: string): 'tsx' | 'ts' | 'jsx' | 'js' {

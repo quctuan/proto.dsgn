@@ -84,8 +84,8 @@ Index: [Restraint](#restraint), [Type](#type), [Spacing and alignment](#spacing-
 - **Icons come from a set, never from your hand.** The product's own pack first (its dependencies, icons folder, sprite or `Icon` component); otherwise a set chosen on purpose (below), used at one size and one stroke width throughout. A glyph drawn by hand is the first tell of generated UI: its weight never matches its neighbors (film flags `mixed icons`).
 - **No hand-drawn marks** (pin, cursor, badge, ringed dot, chip, contactless arcs): from the kit or the product's assets, else leave them out.
 - **A drawn mark gets a close-up beside the real thing,** seen as a stranger would.
-- **Otherwise choose a set on purpose:** kit `Icon filled` for Apple, Material Symbols for Android, else Phosphor, Iconoir, Radix, Tabler or Heroicons; Lucide deliberately, never reflexively.
-- **Apple chrome uses SF-style glyphs;** a Lucide glyph only where no system glyph exists, as `examples/finder` does.
+- **Otherwise choose a set on purpose:** default to Phosphor (`@phosphor-icons/react`), using kit `Icon filled` where Apple chrome needs filled glyphs.
+- **Apple chrome uses SF-style glyphs;** a Phosphor glyph where no system glyph exists, as `examples/finder` does.
 - **One family, one stroke weight, one size** (14 to 16px) per scene; equal boxes can still hide a heavy fill beside a thin outline.
 - **Even glyphs in even boxes;** an odd icon in an even box snaps when motion ends (`half-pixel glyph`).
 - **Fixed boxes don't shrink:** an icon button or chip in a flex row gets `flex: none` (`squeezed`).

@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { openExternalUrl } from '../providers/registry';
 import { useWorkspaceJourney } from '../analytics/use-workspace-journey';
 import { workspaceAnalyticsDimensions } from '../analytics/workspace';
@@ -48,9 +49,7 @@ function QuotaHelp({ label, kind }: { label: string; kind: 'plan' | 'metered' })
     onKeyDown={event => { if (event.key === 'Escape') { hide(); event.stopPropagation(); } }}>
     <button type="button" className={styles.helpTrigger} aria-label={label} aria-describedby={id}
       onPointerEnter={event => show(event.currentTarget)} onFocus={event => show(event.currentTarget)}>
-      <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
-        <circle cx="10" cy="10" r="7.5" /><path d="M10 9v5" strokeLinecap="round" /><circle cx="10" cy="6" r=".7" fill="currentColor" stroke="none" />
-      </svg>
+      <Icon name="info" size={16} />
     </button>
     <span ref={tipRef} className={styles.tooltip} id={id} role="tooltip" popover="manual" data-workspace-quota-tip={kind}>{label}</span>
   </span>;
@@ -119,8 +118,7 @@ function SharedWorkspaceQuotaPopover({ view, context, profile, consoleOrigin, ba
   }
   const walletContent = <>
     <span className={quota.value}><bdi>{formatVelaBalanceUsd(view.balanceUsd) ?? '—'}</bdi>
-      {consoleUrl && readable ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg> : null}
+      {consoleUrl && readable ? <Icon name="chevron-right" size={14} /> : null}
     </span>
   </>;
   return (

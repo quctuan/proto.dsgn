@@ -1,6 +1,18 @@
 'use client';
 
-import { ArrowUp, Check, ListFilter, Link2, MoreHorizontal, Pencil, SmilePlus, Trash2, MessageCircle, MessageSquarePlus, RotateCcw, Search, X } from 'lucide-react';
+import { ArrowUpIcon as ArrowUp } from '@phosphor-icons/react/dist/ssr/ArrowUp';
+import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
+import { FunnelSimpleIcon as ListFilter } from '@phosphor-icons/react/dist/ssr/FunnelSimple';
+import { LinkSimpleIcon as Link2 } from '@phosphor-icons/react/dist/ssr/LinkSimple';
+import { DotsThreeIcon as MoreHorizontal } from '@phosphor-icons/react/dist/ssr/DotsThree';
+import { PencilSimpleIcon as Pencil } from '@phosphor-icons/react/dist/ssr/PencilSimple';
+import { SmileyIcon as SmilePlus } from '@phosphor-icons/react/dist/ssr/Smiley';
+import { TrashIcon as Trash2 } from '@phosphor-icons/react/dist/ssr/Trash';
+import { ChatCircleIcon as MessageCircle } from '@phosphor-icons/react/dist/ssr/ChatCircle';
+import { ChatCircleDotsIcon as MessageSquarePlus } from '@phosphor-icons/react/dist/ssr/ChatCircleDots';
+import { ArrowCounterClockwiseIcon as RotateCcw } from '@phosphor-icons/react/dist/ssr/ArrowCounterClockwise';
+import { MagnifyingGlassIcon as Search } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
+import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { screenName, type Screen } from './fixture';
 import styles from './comment-thread.module.css';

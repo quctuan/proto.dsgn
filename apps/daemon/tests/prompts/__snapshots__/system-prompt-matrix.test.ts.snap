@@ -13,9 +13,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "media-dispatch-hint",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 68130,
+    "totalChars": 68963,
   },
   "ask-mode-full-context": {
     "sections": [
@@ -48,9 +49,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "skill-write-boundary",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 54999,
+    "totalChars": 55832,
   },
   "critique-enabled": {
     "sections": [
@@ -71,9 +73,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "skill-write-boundary",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 67658,
+    "totalChars": 68491,
   },
   "deck-kind-no-skill": {
     "sections": [
@@ -88,9 +91,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "skill-write-boundary",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 96424,
+    "totalChars": 97257,
   },
   "deck-kind-with-skill-seed": {
     "sections": [
@@ -105,9 +109,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "skill-write-boundary",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 67186,
+    "totalChars": 68019,
   },
   "design-ds-fixture-fallback": {
     "sections": [
@@ -128,9 +133,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "skill-write-boundary",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 92179,
+    "totalChars": 93012,
   },
   "design-full-stack": {
     "sections": [
@@ -158,9 +164,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "skill-write-boundary",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 74811,
+    "totalChars": 75644,
   },
   "design-minimal": {
     "sections": [
@@ -175,9 +182,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "skill-write-boundary",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 96380,
+    "totalChars": 97213,
   },
   "design-no-ds-multitarget": {
     "sections": [
@@ -192,9 +200,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "skill-write-boundary",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 72752,
+    "totalChars": 73585,
   },
   "example-prompt": {
     "sections": [
@@ -209,9 +218,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "skill-write-boundary",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 70999,
+    "totalChars": 71832,
   },
   "freeform-other": {
     "sections": [
@@ -227,9 +237,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "skill-write-boundary",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 100076,
+    "totalChars": 100909,
   },
   "freeform-other-no-deck-signal": {
     "sections": [
@@ -243,9 +254,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "skill-write-boundary",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 69922,
+    "totalChars": 70755,
   },
   "media-image": {
     "sections": [
@@ -257,9 +269,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "skill-write-boundary",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 54997,
+    "totalChars": 55830,
   },
   "memory-hooks-off": {
     "sections": [
@@ -275,9 +288,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "skill-write-boundary",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 97885,
+    "totalChars": 98718,
   },
   "plan-mode": {
     "sections": [
@@ -292,9 +306,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "skill-write-boundary",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 73946,
+    "totalChars": 74779,
   },
   "plugin-stages": {
     "sections": [
@@ -311,9 +326,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "skill-write-boundary",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 96476,
+    "totalChars": 97309,
   },
   "skip-discovery-brief": {
     "sections": [
@@ -328,9 +344,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "skill-write-boundary",
       "clarifying-questions",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 70510,
+    "totalChars": 71343,
   },
   "slim-design-full-stack": {
     "sections": [
@@ -355,9 +372,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "media-dispatch-hint",
       "skill-write-boundary",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 50847,
+    "totalChars": 51680,
   },
   "slim-freeform-no-deck-signal": {
     "sections": [
@@ -367,9 +385,10 @@ exports[`composeSystemPrompt — scenario × section golden matrix > keeps the s
       "media-dispatch-hint",
       "skill-write-boundary",
       "comment-identity-edit",
+      "interface-icons",
       "role-marker-guard",
     ],
-    "totalChars": 42902,
+    "totalChars": 43735,
   },
 }
 `;

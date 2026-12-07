@@ -1,5 +1,11 @@
 # proto.dsgn UI quality defaults
 
+Use Phosphor Icons for all functional interface icons in the product and in
+new or updated designs. Reuse the shared web `Icon` component where its
+semantic names fit. Use named Phosphor exports in React and official inline
+Phosphor SVGs in standalone designs. Keep brand artwork and illustrations as
+the assets that represent them.
+
 The project-local [default UI skill kit](skills/default-ui) bundles the core UI
 quality skills (`better-interface` / `better-*`, `stageshow`, `baseline-ui`, and
 accessibility/Figma references) under `skills/default-ui/`. These defaults

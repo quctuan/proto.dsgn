@@ -2,19 +2,19 @@ import { useEffect, useRef, useState } from 'react';
 import type { SocialSharePlatform, SocialShareResponse } from '@open-design/contracts';
 import { useT } from '../i18n';
 import { copyToClipboard } from '../lib/copy-to-clipboard';
-import { RemixIcon } from './RemixIcon';
+import { Icon, type IconName } from './Icon';
 
-const PLATFORM_ICON: Record<SocialSharePlatform, string> = {
-  x: 'twitter-x-line',
-  linkedin: 'linkedin-box-line',
-  facebook: 'facebook-circle-line',
-  reddit: 'reddit-line',
-  telegram: 'telegram-line',
-  whatsapp: 'whatsapp-line',
-  weibo: 'weibo-line',
-  line: 'line-line',
-  instagram: 'instagram-line',
-  xiaohongshu: 'book-open-line',
+const PLATFORM_ICON: Record<SocialSharePlatform, IconName> = {
+  x: 'x-logo',
+  linkedin: 'linkedin-logo',
+  facebook: 'facebook-logo',
+  reddit: 'reddit-logo',
+  telegram: 'telegram-logo',
+  whatsapp: 'whatsapp-logo',
+  weibo: 'chat-circle-dots',
+  line: 'chat-text',
+  instagram: 'instagram-logo',
+  xiaohongshu: 'book-open',
 };
 
 const PLATFORM_LABEL_KEY: Record<
@@ -94,7 +94,7 @@ export function SocialShareGrid({ share, className, onShare, onAfterShare }: Pro
     <div className={`social-share-grid${className ? ` ${className}` : ''}`}>
       {platforms.map((target) => {
         const label = t(PLATFORM_LABEL_KEY[target.platform]);
-        const icon = <RemixIcon name={PLATFORM_ICON[target.platform]} size={15} />;
+        const icon = <Icon name={PLATFORM_ICON[target.platform]} size={15} />;
         if (target.mode === 'intent' && target.shareUrl) {
           return (
             <a

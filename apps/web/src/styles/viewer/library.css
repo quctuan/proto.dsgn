@@ -493,15 +493,15 @@
 
 [dir="rtl"] .app-chrome-back svg,
 [dir="rtl"] .back-btn svg,
-[dir="rtl"] .icon-btn svg[data-lucide="chevron-left"],
-[dir="rtl"] .icon-btn svg[data-lucide="chevron-right"],
-[dir="rtl"] .icon-btn svg[data-lucide="arrow-left"],
-[dir="rtl"] .icon-btn svg[data-lucide="arrow-right"],
+[dir="rtl"] .icon-btn svg[data-icon="chevron-left"],
+[dir="rtl"] .icon-btn svg[data-icon="chevron-right"],
+[dir="rtl"] .icon-btn svg[data-icon="arrow-left"],
+[dir="rtl"] .icon-btn svg[data-icon="arrow-right"],
 [dir="rtl"] .newproj-tabs-arrow svg,
-[dir="rtl"] .icon-only svg[data-lucide="chevron-left"],
-[dir="rtl"] .icon-only svg[data-lucide="chevron-right"],
-[dir="rtl"] .icon-only svg[data-lucide="arrow-left"],
-[dir="rtl"] .icon-only svg[data-lucide="arrow-right"],
+[dir="rtl"] .icon-only svg[data-icon="chevron-left"],
+[dir="rtl"] .icon-only svg[data-icon="chevron-right"],
+[dir="rtl"] .icon-only svg[data-icon="arrow-left"],
+[dir="rtl"] .icon-only svg[data-icon="arrow-right"],
 [dir="rtl"] .welcome-pet-teaser svg {
   transform: scaleX(-1);
 }

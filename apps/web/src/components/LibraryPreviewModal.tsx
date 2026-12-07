@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 // OD Library — full-size, kind-aware asset preview.
 //
 // The grid only shows a thumbnail; this modal renders the asset for real:
@@ -339,18 +340,14 @@ export function LibraryPreviewModal({
           </span>
           {src ? <span className={styles.headSource}>{SOURCE_LABELS[src]}</span> : null}
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close preview">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
-              <path d="M18 6 6 18M6 6l12 12" />
-            </svg>
+            <Icon name="close" size={22} />
           </button>
         </header>
 
         <div className={styles.stage}>
           {hasPrev ? (
             <button type="button" className={`${styles.nav} ${styles.navPrev}`} onClick={onPrev} aria-label="Previous asset">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="m15 18-6-6 6-6" />
-              </svg>
+              <Icon name="chevron-left" size={22} />
             </button>
           ) : null}
           <div className={styles.stageInner} key={asset.id}>
@@ -358,9 +355,7 @@ export function LibraryPreviewModal({
           </div>
           {hasNext ? (
             <button type="button" className={`${styles.nav} ${styles.navNext}`} onClick={onNext} aria-label="Next asset">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="m9 18 6-6-6-6" />
-              </svg>
+              <Icon name="chevron-right" size={22} />
             </button>
           ) : null}
         </div>

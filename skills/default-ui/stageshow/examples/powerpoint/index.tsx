@@ -1,22 +1,5 @@
 import { useId, type CSSProperties } from 'react'
-import {
-  AlignCenter,
-  AlignJustify,
-  AlignLeft,
-  AlignRight,
-  Bold,
-  ClipboardPaste,
-  Italic,
-  LayoutDashboard,
-  Layers,
-  List,
-  ListOrdered,
-  Shapes,
-  SquarePlus,
-  Strikethrough,
-  Underline,
-  X,
-} from 'lucide-react'
+import { TextAlignCenterIcon as AlignCenter, TextAlignJustifyIcon as AlignJustify, TextAlignLeftIcon as AlignLeft, TextAlignRightIcon as AlignRight, TextBIcon as Bold, ClipboardIcon as ClipboardPaste, TextItalicIcon as Italic, LayoutIcon as LayoutDashboard, StackIcon as Layers, ListIcon as List, ListNumbersIcon as ListOrdered, ShapesIcon as Shapes, PlusSquareIcon as SquarePlus, TextStrikethroughIcon as Strikethrough, TextUnderlineIcon as Underline, XIcon as X } from '@phosphor-icons/react'
 import { Bar, Stage, Text, Window, type Act, type Layout } from '../../kit'
 import './pp.css'
 

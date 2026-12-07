@@ -1,3 +1,4 @@
+import { Icon } from '../Icon';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   isPreviewBuildFocusReady,
@@ -224,21 +225,7 @@ export function DesignFilesBuildingState({
         {focus ? (
           <span className={styles.cursor} style={cursorStyle} data-testid="build-focus-cursor">
             <span className={styles.cursorRing} />
-            <svg
-              className={styles.cursorGlyph}
-              width="22"
-              height="22"
-              viewBox="0 0 24 24"
-              fill="none"
-            >
-              <path
-                d="M9.4 13V8a1.8 1.8 0 0 1 3.6 0v4.6c0-.9.7-1.6 1.6-1.6.9 0 1.6.7 1.6 1.6 0-.9.7-1.6 1.6-1.6.9 0 1.6.7 1.6 1.6v3.1c0 2.4-1.9 4.3-4.3 4.3h-1.9c-1.4 0-2.7-.7-3.5-1.9l-2.4-3.6a1.6 1.6 0 0 1 2.4-2l.7.9Z"
-                fill="#fff"
-                stroke="#1a1a1a"
-                strokeWidth="1.1"
-                strokeLinejoin="round"
-              />
-            </svg>
+            <Icon name="hand-pointing" size={22} className={styles.cursorGlyph} />
             <span className={styles.cursorCaption}>{caption}</span>
           </span>
         ) : null}

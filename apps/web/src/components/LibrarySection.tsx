@@ -157,9 +157,7 @@ function MediaThumb({ asset }: { asset: LibraryAsset }) {
           onError={() => setLoaded(true)}
         />
         <span className={styles.playGlyph} aria-hidden>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-            <path d="M8 5v14l11-7z" />
-          </svg>
+          <Icon name="play" size={20} weight="fill" />
         </span>
       </>
     );
@@ -400,10 +398,7 @@ const LibraryCard = memo(function LibraryCard({
           aria-label={t('library.previewAsset', { title })}
         >
           <span className={styles.previewOverlay} aria-hidden>
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <circle cx="11" cy="11" r="7" />
-              <path d="m21 21-4.3-4.3" />
-            </svg>
+            <Icon name="search" size={22} />
           </span>
         </button>
         <button
@@ -419,9 +414,7 @@ const LibraryCard = memo(function LibraryCard({
           }}
         >
           {selected ? (
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M20 6 9 17l-5-5" />
-            </svg>
+            <Icon name="check" size={14} weight="bold" />
           ) : null}
         </button>
         {src ? (
@@ -1243,9 +1236,7 @@ export function LibrarySection({ active, onOpenProject }: Props) {
             disabled={dsBusy}
             title={t('library.chatToDesignTitle', { count: selectedCount })}
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-            </svg>
+            <Icon name="comment" size={14} />
             {t('library.chatToDesign')}
           </button>
           <div className={styles.dsMenuWrap} ref={dsMenuWrapRef}>
@@ -1258,9 +1249,7 @@ export function LibrarySection({ active, onOpenProject }: Props) {
               disabled={dsBusy}
             >
               {dsBusy ? t('library.working') : t('library.useInDesignSystem')}
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="m6 9 6 6 6-6" />
-              </svg>
+              <Icon name="chevron-down" size={14} />
             </button>
             {dsMenuOpen ? (
               <div className={styles.dsMenu} role="menu">

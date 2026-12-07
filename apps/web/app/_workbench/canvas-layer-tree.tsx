@@ -1,7 +1,12 @@
 'use client';
 
 // Adapted from beUI File Tree (MIT). See LICENSE.beui.
-import { ChevronRight, Folder, FolderOpen, Frame, MessageCircle, Type } from 'lucide-react';
+import { CaretRightIcon as ChevronRight } from '@phosphor-icons/react/dist/ssr/CaretRight';
+import { FolderIcon as Folder } from '@phosphor-icons/react/dist/ssr/Folder';
+import { FolderOpenIcon as FolderOpen } from '@phosphor-icons/react/dist/ssr/FolderOpen';
+import { FrameCornersIcon as Frame } from '@phosphor-icons/react/dist/ssr/FrameCorners';
+import { ChatCircleIcon as MessageCircle } from '@phosphor-icons/react/dist/ssr/ChatCircle';
+import { TextTIcon as Type } from '@phosphor-icons/react/dist/ssr/TextT';
 import { useRef, useState } from 'react';
 import styles from './screens-board.module.css';
 
@@ -127,7 +132,7 @@ export function CanvasLayerTree({ items, selected }: { items: Layer[]; selected:
               {hasChildren && <ChevronRight size={11} />}
             </span>
             <span className={styles.layerGlyph} data-kind={item.kind} aria-hidden="true">
-              <Icon size={13} strokeWidth={1.75} />
+              <Icon size={13} />
             </span>
             <span className={styles.layerName}>{item.name}</span>
             {hasChildren && (

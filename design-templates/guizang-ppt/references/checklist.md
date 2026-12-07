@@ -24,17 +24,15 @@ Read it through once before generating a deck; after generating, self-check item
 
 **Symptom**: using emoji (🎯 💡 ✅) in a Chinese editorial-magazine style instantly ruins the tone.
 
-**What to do**: use the Lucide icon library, referenced via CDN:
+**What to do**: inline official **Phosphor Icons** SVGs (`viewBox="0 0 256 256"`, `fill="currentColor"`) so exported decks render offline without icon fonts or CDN scripts:
 
 ```html
-<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
-...
-<i data-lucide="target" class="ico-md"></i>
-...
-<script>lucide.createIcons();</script>
+<svg class="ico-md" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true">
+  <path d="M221.87,83.16A104.1,104.1,0,1,1,195.67,49l22.67-22.68a8,8,0,0,1,11.32,11.32l-96,96a8,8,0,0,1-11.32-11.32l27.72-27.72a40,40,0,1,0,17.87,31.09,8,8,0,1,1,16-.9,56,56,0,1,1-22.38-41.65L184.3,60.39a87.88,87.88,0,1,0,23.13,29.67,8,8,0,0,1,14.44-6.9Z"/>
+</svg>
 ```
 
-Common icon names: `target / palette / search-check / compass / share-2 / crown / check-circle / x-circle / plus / arrow-right / grid-2x2 / network`
+Common Phosphor icon names: `Target / Palette / MagnifyingGlass / Compass / ShareNetwork / Crown / CheckCircle / XCircle / Plus / ArrowRight / SquaresFour / Graph`
 
 ### 2. Images may only be cropped at the bottom; the sides and top must never be cut
 

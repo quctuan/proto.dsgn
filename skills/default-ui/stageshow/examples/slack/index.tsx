@@ -1,31 +1,4 @@
-import {
-  ArrowLeft,
-  ArrowRight,
-  AtSign,
-  Bell,
-  Bookmark,
-  ChevronDown,
-  CircleHelp,
-  Clock,
-  Ellipsis,
-  EllipsisVertical,
-  Forward,
-  Hash,
-  Headphones,
-  House,
-  MessageSquareText,
-  MessagesSquare,
-  Mic,
-  Plus,
-  Search,
-  SendHorizontal,
-  Smile,
-  SmilePlus,
-  SquarePen,
-  Type,
-  X,
-  type LucideIcon,
-} from 'lucide-react'
+import { ArrowLeftIcon as ArrowLeft, ArrowRightIcon as ArrowRight, AtIcon as AtSign, BellIcon as Bell, BookmarkIcon as Bookmark, CaretDownIcon as ChevronDown, QuestionIcon as CircleHelp, ClockIcon as Clock, DotsThreeIcon as Ellipsis, DotsThreeVerticalIcon as EllipsisVertical, ArrowBendUpRightIcon as Forward, HashIcon as Hash, HeadphonesIcon as Headphones, HouseIcon as House, ChatTextIcon as MessageSquareText, ChatsIcon as MessagesSquare, MicrophoneIcon as Mic, PlusIcon as Plus, MagnifyingGlassIcon as Search, PaperPlaneRightIcon as SendHorizontal, SmileyIcon as Smile, SmileyIcon as SmilePlus, NotePencilIcon as SquarePen, TextTIcon as Type, XIcon as X, type Icon as PhosphorIcon } from '@phosphor-icons/react'
 import { Bar, Collapse, Stage, Text, Window, type Act } from '../../kit'
 import './slack.css'
 
@@ -33,7 +6,7 @@ import './slack.css'
 // from the quick reactions, opens the thread and replies. Closing the thread
 // leaves the reaction and reply summary in place until the host's Replay.
 //
-// Icons: Slack's own set isn't available, so Lucide is used on purpose: its
+// Icons: Slack's own set isn't available, so Phosphor is used on purpose: its
 // rounded 1.75 stroke is the closest match to Slack's outline glyphs.
 
 type S = {
@@ -110,7 +83,7 @@ async function script(a: Act<S>) {
   a.mark('done')
 }
 
-function I({ icon: Glyph, size = 16 }: { icon: LucideIcon; size?: number }) {
+function I({ icon: Glyph, size = 16 }: { icon: PhosphorIcon; size?: number }) {
   return <Glyph size={size} strokeWidth={1.75} className="sl-i" aria-hidden />
 }
 
@@ -182,7 +155,7 @@ function Sidebar() {
 }
 
 function Rail() {
-  const items: { icon: LucideIcon; label: string; active?: boolean }[] = [
+  const items: { icon: PhosphorIcon; label: string; active?: boolean }[] = [
     { icon: House, label: 'Home', active: true },
     { icon: MessagesSquare, label: 'DMs' },
     { icon: Bell, label: 'Activity' },

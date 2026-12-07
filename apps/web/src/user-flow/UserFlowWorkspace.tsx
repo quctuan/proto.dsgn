@@ -3,7 +3,12 @@ import {
   Background, Controls, Handle, MarkerType, Position, ReactFlow,
   type Connection, type Edge, type Node, type NodeChange, type NodeProps, type NodePositionChange,
 } from '@xyflow/react';
-import { ArrowUpRight, GitBranch, Layers, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
+import { GitBranchIcon as GitBranch } from '@phosphor-icons/react/dist/ssr/GitBranch';
+import { StackIcon as Layers } from '@phosphor-icons/react/dist/ssr/Stack';
+import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
+import { SparkleIcon as Sparkles } from '@phosphor-icons/react/dist/ssr/Sparkle';
+import { TrashIcon as Trash2 } from '@phosphor-icons/react/dist/ssr/Trash';
 import type { WorkspaceCollabContext } from '@open-design/contracts';
 import type { ProjectFile } from '../types';
 import { fetchProjectFileText, writeProjectTextFileDetailed } from '../providers/registry';

@@ -1,5 +1,5 @@
-import { CircleX, GitBranch, Globe, LoaderCircle, Sparkles, WandSparkles } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
+import { XCircleIcon as CircleX, GitBranchIcon as GitBranch, GlobeIcon as Globe, CircleNotchIcon as LoaderCircle, SparkleIcon as Sparkles, MagicWandIcon as WandSparkles } from '@phosphor-icons/react'
+import type { Icon as PhosphorIcon } from '@phosphor-icons/react'
 import { Stage } from '../kit'
 import './style.css'
 
@@ -28,7 +28,7 @@ const DEPLOYS: Deploy[] = [
   { name: 'Pricing copy', branch: 'copy/pricing', hash: '3a7f6c2', who: 'Ana Ruiz', time: '1h ago', state: 'failed' },
 ]
 
-const ICON: Record<Deploy['state'], LucideIcon> = { live: Globe, building: LoaderCircle, failed: CircleX }
+const ICON: Record<Deploy['state'], PhosphorIcon> = { live: Globe, building: LoaderCircle, failed: CircleX }
 
 /** Invented glyphs, the kind a builder draws when it has no set */
 function MadeUp({ state }: { state: Deploy['state'] }) {

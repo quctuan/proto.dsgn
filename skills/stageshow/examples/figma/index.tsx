@@ -1,4 +1,4 @@
-import { Eye, Frame, Image as ImageIcon, MessageCircle, Minus, MousePointer2, PenTool, Pipette, Plus, Square, Type, X } from 'lucide-react'
+import { EyeIcon as Eye, FrameCornersIcon as Frame, ImageIcon as ImageIcon, ChatCircleIcon as MessageCircle, MinusIcon as Minus, CursorIcon as MousePointer2, PenNibIcon as PenTool, EyedropperIcon as Pipette, PlusIcon as Plus, SquareIcon as Square, TextTIcon as Type, XIcon as X } from '@phosphor-icons/react'
 import { Bar, Facepile, Follow, Popover, Stage, Text, Window, box, type Act, type Point, BrandMark } from '../../kit'
 import './figma.css'
 

@@ -38,7 +38,7 @@ changes the scene. They do not automate real application controls.
 
 Real-product studies (Figma, Linear, Slack, Raycast and others) are included in
 `examples/` and listed under **Real products** in the playground. Some import
-`lucide-react`, which the playground installs. When copying a study into a
+`@phosphor-icons/react`, which the playground installs. When copying a study into a
 different project, keep its local assets and install that icon dependency or
 adapt the icons.
 

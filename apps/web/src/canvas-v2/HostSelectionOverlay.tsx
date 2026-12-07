@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react';
+import { ArrowDownIcon as ArrowDown } from '@phosphor-icons/react/dist/ssr/ArrowDown';
+import { ArrowUpIcon as ArrowUp } from '@phosphor-icons/react/dist/ssr/ArrowUp';
+import { DotsSixVerticalIcon as GripVertical } from '@phosphor-icons/react/dist/ssr/DotsSixVertical';
 import type { ElementOid } from '@open-design/tailwind-ast-engine';
 import {
   computeReorderDropTarget,

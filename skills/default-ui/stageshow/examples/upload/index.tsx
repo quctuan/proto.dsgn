@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, File, Folder, LayoutGrid, List, Search, Share } from 'lucide-react'
+import { CaretLeftIcon as ChevronLeft, CaretRightIcon as ChevronRight, FileIcon as File, FolderIcon as Folder, SquaresFourIcon as LayoutGrid, ListIcon as List, MagnifyingGlassIcon as Search, ShareIcon as Share } from '@phosphor-icons/react'
 import { Bar, Collapse, Count, Stage, States, Window, type Act, type Layout, type Point, Meter } from '../../kit'
 import './upload.css'
 

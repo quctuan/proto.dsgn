@@ -1,6 +1,17 @@
 'use client';
 
-import { ArrowUpRight, Check, ChevronDown, Command, FileText, MessageCircle, MessageSquareCode, Mic, Plus, Scan, Slash, X } from 'lucide-react';
+import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
+import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
+import { CaretDownIcon as ChevronDown } from '@phosphor-icons/react/dist/ssr/CaretDown';
+import { CommandIcon as Command } from '@phosphor-icons/react/dist/ssr/Command';
+import { FileTextIcon as FileText } from '@phosphor-icons/react/dist/ssr/FileText';
+import { ChatCircleIcon as MessageCircle } from '@phosphor-icons/react/dist/ssr/ChatCircle';
+import { ChatTextIcon as MessageSquareCode } from '@phosphor-icons/react/dist/ssr/ChatText';
+import { MicrophoneIcon as Mic } from '@phosphor-icons/react/dist/ssr/Microphone';
+import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
+import { ScanIcon as Scan } from '@phosphor-icons/react/dist/ssr/Scan';
+import { LineSegmentIcon as Slash } from '@phosphor-icons/react/dist/ssr/LineSegment';
+import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { fetchAgents, fetchSkills } from '../../src/providers/registry';
 import type { FileName } from './fixture';

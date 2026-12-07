@@ -1,6 +1,8 @@
 'use client';
 
-import { ArrowUp, MessageCircle, X } from 'lucide-react';
+import { ArrowUpIcon as ArrowUp } from '@phosphor-icons/react/dist/ssr/ArrowUp';
+import { ChatCircleIcon as MessageCircle } from '@phosphor-icons/react/dist/ssr/ChatCircle';
+import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { CommentAvatar, ThreadPopup, type CommentActions, type CommentThread } from './comment-thread';
 import styles from './screens-board.module.css';

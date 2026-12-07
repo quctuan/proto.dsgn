@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useT } from '../i18n';
-import { RemixIcon } from './RemixIcon';
+import { Icon } from './Icon';
 
 interface Props {
   actions?: ReactNode;
@@ -38,7 +38,7 @@ export function AppChromeHeader({
           data-tooltip-placement="bottom"
           aria-label={resolvedBackLabel}
         >
-          <RemixIcon name="arrow-left-line" size={16} />
+          <Icon name="arrow-left" size={16} />
         </button>
       ) : null}
       {children ? <div className="app-chrome-content">{children}</div> : null}
@@ -73,7 +73,7 @@ export function SettingsIconButton({
       data-tooltip-placement="bottom"
       aria-label={ariaLabel}
     >
-      <RemixIcon name="settings-line" size={18} />
+      <Icon name="settings" size={18} />
     </button>
   );
 }

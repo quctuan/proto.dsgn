@@ -5,7 +5,6 @@ import { ShareButton } from './ShareButton';
 import { shareEntryPresentation, workspaceContextHasWorkspaceIdentity, type ShareContentFreshness, type WorkspaceCollabContext } from '@open-design/contracts';
 import type { PublicFilePublishFailureKey } from '../../collab/public-file-publish';
 import type { useT } from '../../i18n';
-import { RemixIcon } from '../RemixIcon';
 import { Icon } from '../Icon';
 import { ShareSignInButton } from './ShareSignInButton';
 import { CommentSyncBanner } from './CommentSyncBanner';
@@ -42,25 +41,11 @@ export function boundedPublishProgress(elapsedMs: number, completed: boolean): n
 /** Keep copy/copied/copying icons and labels identical across every published state. */
 export function ShareCopyLinkIcon({ copying, copied }: { copying: boolean; copied: boolean }) {
   return (
-    <svg
-      width="13"
-      height="13"
-      viewBox={!copying && copied ? '0 0 16 16' : '0 0 24 24'}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={copying ? 2 : 1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
+    <Icon
+      name={copying ? 'share-spinner' : copied ? 'check' : 'link'}
+      size={13}
       className={copying ? 'icon-spin' : copied ? styles.copiedIcon : undefined}
-    >
-      <path d={copying
-        ? 'M12 3a9 9 0 1 0 9 9'
-        : copied
-        ? 'm3 8 3 3 7-7'
-        : 'M10 13.5a5 5 0 0 0 7 .2l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 10.5a5 5 0 0 0-7-.2l-3 3a5 5 0 0 0 7 7l1.7-1.7'} />
-    </svg>
+    />
   );
 }
 
@@ -83,7 +68,7 @@ export function SharePublishedLinkControls({ url, copying, feedback, disabled = 
   return (
     <div className={`chrome-publish-plain ${styles.publishedLink}`}>
       <div className={`chrome-publish-url ${styles.publishedUrl}`} title={url}>
-        <RemixIcon name="link" size={12} className={styles.publishedLinkIcon} />
+        <Icon name="link" size={12} className={styles.publishedLinkIcon} />
         {url}
       </div>
       <div className={`chrome-publish-actions ${styles.publishedActions}`}>
@@ -455,13 +440,13 @@ export function ShareTab({
                               <span className="share-menu-icon">
                                 {/* recvqaVLC3MNaQ: same spinner-over-disabled fix as the
                                     ReactComponentViewer copy of this card above. */}
-                                <RemixIcon
+                                <Icon
                                   name={
                                     shareAccessBusy
-                                      ? 'loader-4-line'
+                                      ? 'spinner'
                                       : shareAccess === 'private'
-                                        ? 'lock-line'
-                                        : 'team-line'
+                                        ? 'lock'
+                                        : 'users'
                                   }
                                   size={16}
                                   className={shareAccessBusy ? 'icon-spin' : undefined}
@@ -477,8 +462,8 @@ export function ShareTab({
                             {shareAccessMenuOpen ? (
                               <div className="chrome-access-options" role="listbox" ref={scopeOptionsRef}>
                                 {([
-                                  ['private', 'lock-line', t('fileViewer.workspaceAccessPrivate')],
-                                  ['workspace', 'team-line', t('fileViewer.workspaceAccessMembers')],
+                                  ['private', 'lock', t('fileViewer.workspaceAccessPrivate')],
+                                  ['workspace', 'users', t('fileViewer.workspaceAccessMembers')],
                                 ] as const).map(([value, icon, label]) => (
                                   <button
                                     key={value}
@@ -489,7 +474,7 @@ export function ShareTab({
                                     disabled={shareAccessBusy || viewerOnly}
                                     onClick={() => void setWorkspaceShareAccess(value)}
                                   >
-                                    <span className="share-menu-icon"><RemixIcon name={icon} size={16} /></span>
+                                    <span className="share-menu-icon"><Icon name={icon} size={16} /></span>
                                     <span>{label}</span>
                                     {shareAccess === value ? (
                                       <Icon name="share-check" size={13} strokeWidth={1.8} />
@@ -538,7 +523,7 @@ export function ShareTab({
                                   void copyShareLink(sharePageUrl);
                                 }}
                               >
-                                <span className="share-menu-icon"><RemixIcon name="file-copy-line" size={15} /></span>
+                                <span className="share-menu-icon"><Icon name="copy" size={15} /></span>
                                 <span>{copyShareLinkLabel}</span>
                               </button>
                               <button
@@ -559,7 +544,7 @@ export function ShareTab({
                                   if (url) window.open(url, '_blank', 'noopener,noreferrer');
                                 }}
                               >
-                                <span className="share-menu-icon"><RemixIcon name="external-link-line" size={15} /></span>
+                                <span className="share-menu-icon"><Icon name="external-link" size={15} /></span>
                                 <span>{t('fileViewer.openSharePage')}</span>
                               </button>
                             </>

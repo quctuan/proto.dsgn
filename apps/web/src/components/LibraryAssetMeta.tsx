@@ -1,3 +1,4 @@
+import { Icon, type IconName } from './Icon';
 // Shared presentational metadata for OD Library assets.
 //
 // The grid card (LibrarySection) and the preview modal (LibraryPreviewModal)
@@ -158,99 +159,18 @@ interface KindIconProps {
   className?: string;
 }
 
-/** Compact 1.5px-stroke glyph per kind (Lucide-flavoured). */
+const kindIcons = {
+  image: 'image',
+  video: 'file-video',
+  html: 'code',
+  'design-system': 'file-text',
+  font: 'text-aa',
+  color: 'palette',
+  url: 'link',
+  element: 'selection',
+  text: 'text-align-left',
+} satisfies Record<BadgeKind, IconName>;
+
 export function KindIcon({ kind, size = 14, className }: KindIconProps) {
-  const common = {
-    width: size,
-    height: size,
-    viewBox: '0 0 24 24',
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: 2,
-    strokeLinecap: 'round' as const,
-    strokeLinejoin: 'round' as const,
-    'aria-hidden': true,
-    className,
-  };
-  switch (kind) {
-    case 'image':
-      return (
-        <svg {...common}>
-          <rect x="3" y="3" width="18" height="18" rx="2" />
-          <circle cx="9" cy="9" r="2" />
-          <path d="m21 15-3.5-3.5a2 2 0 0 0-2.8 0L5 21" />
-        </svg>
-      );
-    case 'video':
-      return (
-        <svg {...common}>
-          <rect x="2" y="4" width="20" height="16" rx="2" />
-          <path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none" />
-        </svg>
-      );
-    case 'html':
-      return (
-        <svg {...common}>
-          <path d="m8 9-3 3 3 3" />
-          <path d="m16 9 3 3-3 3" />
-          <path d="M13 7 11 17" />
-        </svg>
-      );
-    case 'design-system':
-      return (
-        <svg {...common}>
-          <path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />
-          <path d="M8 8h8" />
-          <path d="M8 12h3" />
-          <path d="M13 12h3" />
-          <path d="M8 16h8" />
-        </svg>
-      );
-    case 'font':
-      return (
-        <svg {...common}>
-          <path d="M5 19 12 5l7 14" />
-          <path d="M8 13h8" />
-        </svg>
-      );
-    case 'color':
-      return (
-        <svg {...common}>
-          <path d="M12 3a9 9 0 1 0 0 18c.83 0 1.5-.67 1.5-1.5a1.5 1.5 0 0 0-.4-1 1.5 1.5 0 0 1 1.1-2.5H16a5 5 0 0 0 5-5c0-4.42-4.03-8-9-8Z" />
-          <circle cx="7.5" cy="10.5" r="1" fill="currentColor" stroke="none" />
-          <circle cx="12" cy="7.5" r="1" fill="currentColor" stroke="none" />
-          <circle cx="16.5" cy="10.5" r="1" fill="currentColor" stroke="none" />
-        </svg>
-      );
-    case 'url':
-      return (
-        <svg {...common}>
-          <path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.5 1.5" />
-          <path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.5-1.5" />
-        </svg>
-      );
-    case 'element':
-      // Box-select / marquee glyph — a captured DOM region, not a flat picture.
-      return (
-        <svg {...common}>
-          <path d="M5 3a2 2 0 0 0-2 2" />
-          <path d="M19 3a2 2 0 0 1 2 2" />
-          <path d="M21 19a2 2 0 0 1-2 2" />
-          <path d="M5 21a2 2 0 0 1-2-2" />
-          <path d="M9 3h1M14 3h1" />
-          <path d="M9 21h1M14 21h1" />
-          <path d="M3 9v1M3 14v1" />
-          <path d="M21 9v1M21 14v1" />
-        </svg>
-      );
-    case 'text':
-    default:
-      return (
-        <svg {...common}>
-          <path d="M4 6h16" />
-          <path d="M4 12h16" />
-          <path d="M4 18h10" />
-        </svg>
-      );
-  }
+  return <Icon name={kindIcons[kind]} size={size} className={className} />;
 }

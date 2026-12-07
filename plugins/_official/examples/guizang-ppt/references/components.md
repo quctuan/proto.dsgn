@@ -205,13 +205,13 @@ A three-pillar structure, often used for "concepts side by side" pages.
 **Pillar with an icon (for emphasis pages)**:
 ```html
 <div class="pillar" style="padding:4vh 2vw;border:1px solid currentColor;border-color:rgba(10,10,11,.2)">
-  <div class="ic"><i data-lucide="compass" class="ico-lg"></i></div>
+  <div class="ic"><svg class="ico-lg" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216ZM172.42,72.84l-64,32a8.05,8.05,0,0,0-3.58,3.58l-32,64A8,8,0,0,0,80,184a8.1,8.1,0,0,0,3.58-.84l64-32a8.05,8.05,0,0,0,3.58-3.58l32-64a8,8,0,0,0-10.74-10.74ZM138,138,97.89,158.11,118,118l40.15-20.07Z"/></svg></div>
   <div class="t">判断力</div>
   <div class="d">决策和方向的权威。<br>取舍、品味、方向感。</div>
 </div>
 ```
 
-`.ic` can be a sequence number (`01 / 02 / 03` or `A. / B. / C.`) or a Lucide icon.
+`.ic` can be a sequence number (`01 / 02 / 03` or `A. / B. / C.`) or an inline Phosphor icon.
 
 ---
 
@@ -303,29 +303,32 @@ When the image isn't in place yet, use a dashed frame as a placeholder:
 
 ## Icons
 
-**Emoji are strictly forbidden**. Use Lucide via CDN (already included in template.html).
+**Emoji are strictly forbidden**. Inline official **Phosphor Icons** SVGs (`viewBox="0 0 256 256"`, `fill="currentColor"`) so the standalone deck renders cleanly without external CDN requests.
 
 ```html
-<i data-lucide="compass" class="ico-lg"></i>     <!-- large icon (for pillars) -->
-<i data-lucide="target" class="ico-md"></i>      <!-- medium icon (for list items) -->
-<i data-lucide="check-circle" class="ico-sm"></i>  <!-- small icon (inline) -->
+<!-- large icon (for pillars): Phosphor Compass -->
+<svg class="ico-lg" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216ZM172.42,72.84l-64,32a8.05,8.05,0,0,0-3.58,3.58l-32,64A8,8,0,0,0,80,184a8.1,8.1,0,0,0,3.58-.84l64-32a8.05,8.05,0,0,0,3.58-3.58l32-64a8,8,0,0,0-10.74-10.74ZM138,138,97.89,158.11,118,118l40.15-20.07Z"/></svg>
+<!-- medium icon (for list items): Phosphor Target -->
+<svg class="ico-md" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M221.87,83.16A104.1,104.1,0,1,1,195.67,49l22.67-22.68a8,8,0,0,1,11.32,11.32l-96,96a8,8,0,0,1-11.32-11.32l27.72-27.72a40,40,0,1,0,17.87,31.09,8,8,0,1,1,16-.9,56,56,0,1,1-22.38-41.65L184.3,60.39a87.88,87.88,0,1,0,23.13,29.67,8,8,0,0,1,14.44-6.9Z"/></svg>
+<!-- small icon (inline): Phosphor CheckCircle -->
+<svg class="ico-sm" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M173.66,98.34a8,8,0,0,1,0,11.32l-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35A8,8,0,0,1,173.66,98.34ZM232,128A104,104,0,1,1,128,24,104.11,104.11,0,0,1,232,128Zm-16,0a88,88,0,1,0-88,88A88.1,88.1,0,0,0,216,128Z"/></svg>
 ```
 
-**Common Lucide icon names** (grouped by meaning):
+**Common Phosphor icon names** (grouped by meaning):
 
-- Judgment: `compass`, `target`, `crosshair`, `search-check`
-- Relationships: `share-2`, `users`, `network`, `link`, `handshake`
-- Brand: `crown`, `gem`, `award`, `star`, `badge-check`
-- Process: `workflow`, `route`, `arrow-right-left`, `repeat`
-- Data: `grid-2x2`, `bar-chart-3`, `trending-up`, `activity`
-- Aesthetics: `palette`, `brush`, `eye`, `sparkles`
-- Right/wrong: `check-circle`, `x-circle`, `check`, `x`
-- Direction: `arrow-right`, `arrow-up-right`, `corner-down-right`
+- Judgment: `Compass`, `Target`, `Crosshair`, `MagnifyingGlass`
+- Relationships: `ShareNetwork`, `Users`, `Graph`, `Link`, `Handshake`
+- Brand: `Crown`, `Diamond`, `Medal`, `Star`, `SealCheck`
+- Process: `FlowArrow`, `Path`, `ArrowsLeftRight`, `Repeat`
+- Data: `SquaresFour`, `ChartBar`, `TrendUp`, `Pulse`
+- Aesthetics: `Palette`, `PaintBrush`, `Eye`, `Sparkle`
+- Right/wrong: `CheckCircle`, `XCircle`, `Check`, `X`
+- Direction: `ArrowRight`, `ArrowUpRight`, `ArrowElbowDownRight`
 
 **Inline combination of icon and text**:
 ```html
 <div class="h3-zh" style="display:flex;align-items:center;gap:.8em">
-  <i data-lucide="target" class="ico-md"></i>
+  <svg class="ico-md" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M221.87,83.16A104.1,104.1,0,1,1,195.67,49l22.67-22.68a8,8,0,0,1,11.32,11.32l-96,96a8,8,0,0,1-11.32-11.32l27.72-27.72a40,40,0,1,0,17.87,31.09,8,8,0,1,1,16-.9,56,56,0,1,1-22.38-41.65L184.3,60.39a87.88,87.88,0,1,0,23.13,29.67,8,8,0,0,1,14.44-6.9Z"/></svg>
   判断 — 什么值得写
 </div>
 ```

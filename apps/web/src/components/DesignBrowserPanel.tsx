@@ -77,7 +77,6 @@ import {
 import { Icon } from './Icon';
 import { BoardComposerPopover } from './BoardComposerPopover';
 import { PreviewDrawOverlay } from './PreviewDrawOverlay';
-import { RemixIcon } from './RemixIcon';
 import { useProjectCollabContext } from '../collab/collab-context';
 
 export {
@@ -427,6 +426,7 @@ export const REFERENCE_GROUPS: ReferenceGroup[] = [
     id: 'icons',
     title: 'Icons',
     sites: [
+      { label: 'Phosphor Icons', url: 'https://phosphoricons.com/', detail: 'Primary flexible icon family for interfaces (6 weights).' },
       { label: 'The SVG', url: 'https://thesvg.org/', detail: 'SVG assets and vector references.' },
       { label: 'SVG Logos', url: 'https://svglogos.dev/', detail: 'Clean SVG logos for product and brand mocks.' },
       { label: 'Lobe Icons', url: 'https://icons.lobehub.com/', detail: 'Product and AI-brand icons for interfaces.' },
@@ -2544,7 +2544,7 @@ export function DesignBrowserPanel({
               disabled={isBlank || screenshotSaving}
               onClick={takeScreenshot}
             >
-              <RemixIcon name="screenshot-2-line" size={15} />
+              <Icon name="screenshot" size={15} />
             </IconTooltipButton>
           ) : null}
           <IconTooltipButton

@@ -215,6 +215,7 @@ describe('OD Next V2 prompt recipe', () => {
         "### file-write",
         "### live-artifact",
         "## Plan and delivery output",
+        "## Interface icons",
       ]
     `);
     expect(prompt.match(/^## Task Skill —/gm)).toHaveLength(1);

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { GitBranch, GitCommitHorizontal } from 'lucide-react'
+import { GitBranchIcon as GitBranch, GitCommitIcon as GitCommitHorizontal } from '@phosphor-icons/react'
 import { Badge, Bar, Collapse, Spinner, Stage, Window, type Act } from '../../kit'
 import './hero.css'
 

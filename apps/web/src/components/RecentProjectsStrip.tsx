@@ -30,7 +30,6 @@ import {
 import type { DesignSystemSummary, Project } from '../types';
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
-import { RemixIcon } from './RemixIcon';
 import { ProjectDeleteConfirmDialog } from './project-actions/ProjectDeleteConfirmDialog';
 import { useProjectDeleteFlow } from './project-actions/useProjectDeleteFlow';
 import { useBatchProjectShareCount } from './project-actions/useBatchProjectShareCount';
@@ -1337,7 +1336,7 @@ export function RecentProjectsStrip({
                   setOpenHeaderMenu((current) => current === 'display' ? null : 'display')
                 }
               >
-                <RemixIcon name="more-2-line" size={16} />
+                <Icon name="more-vertical" size={16} />
               </button>
               {openHeaderMenu === 'display' ? (
                 <div
@@ -1530,15 +1529,7 @@ export function RecentProjectsStrip({
                 >
                   <span aria-hidden>
                     {selected ? (
-                      <svg
-                        viewBox="0 0 24 24"
-                        fill="currentColor"
-                        width={16}
-                        height={16}
-                        style={{ display: 'block' }}
-                      >
-                        <path d="M9.9997 15.1709L19.1921 5.97852L20.6063 7.39273L9.9997 17.9993L3.63574 11.6354L5.04996 10.2212L9.9997 15.1709Z" />
-                      </svg>
+                      <Icon name="check" size={16} weight="bold" style={{ display: 'block' }} />
                     ) : null}
                   </span>
                 </button>

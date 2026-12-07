@@ -55,7 +55,7 @@ export const DESIGN_TOOLBOX_ACTIONS: DesignToolboxAction[] = [
     icon: 'star',
     preferredSkillIds: ['imagegen', 'imagegen-frontend-web', 'creative-director', 'frontend-design'],
     categoryHints: ['image-generation', 'creative-direction', 'web-artifacts'],
-    searchTerms: ['icon', 'lucide', 'svg', 'symbol', 'icon set', 'replace icon', 'find icon', '图标', '找 icon', '替换 icon', 'svg 图标'],
+    searchTerms: ['icon', 'phosphor', 'lucide', 'svg', 'symbol', 'icon set', 'replace icon', 'find icon', '图标', '找 icon', '替换 icon', 'svg 图标'],
   },
   {
     id: 'image-replace',

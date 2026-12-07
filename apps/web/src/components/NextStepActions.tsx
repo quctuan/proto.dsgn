@@ -741,9 +741,7 @@ export function NextStepActions({
             >
               {/* 稿子里三行是**同一枚箭头**,没有分类图标、也没有行尾 chevron ——
                   「有三条」这件事由三个箭头说,不由两道线说。 */}
-              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M13.9999 19.0001L5.00003 19.0002L5 17.0002L11.9999 17.0001L12 6.8283L8.05027 10.778L6.63606 9.36381L13 2.99985L19.364 9.36381L17.9498 10.778L14 6.82825L13.9999 19.0001Z" />
-              </svg>
+              <Icon name="arrow-elbow-up" size={16} />
               <span className={styles.suggestionText}>{text}</span>
             </button>
           ))}

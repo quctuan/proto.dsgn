@@ -87,14 +87,14 @@ export function TemplatePicker({
             aria-expanded={open} aria-controls={open ? menuId : undefined} disabled={disabled}
             onClick={() => setOpen((value) => !value)}>
             <span className="home-hero__footer-select-label">{valueLabel}</span>
-            <svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="6 6 12 12" fill="currentColor" aria-hidden="true"><path d="M12 15.0006L7.75732 10.758L9.17154 9.34375L12 12.1722L14.8284 9.34375L16.2426 10.758L12 15.0006Z" /></svg>
+            <Icon name="chevron-down" size={8} weight="bold" />
           </button>
         </> : <button type="button" ref={triggerRef} className={styles.switcher}
           aria-label={t('homeHero.templatePicker.label')} aria-haspopup="listbox"
           aria-expanded={open} aria-controls={open ? menuId : undefined} disabled={disabled}
           onClick={() => setOpen((value) => !value)}>
           <span className="home-hero__footer-select-label">{valueLabel}</span>
-          <svg xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="6 6 12 12" fill="currentColor" aria-hidden="true"><path d="M12 15.0006L7.75732 10.758L9.17154 9.34375L12 12.1722L14.8284 9.34375L16.2426 10.758L12 15.0006Z" /></svg>
+          <Icon name="chevron-down" size={8} weight="bold" />
         </button>}
       </div>
       {open ? <div id={menuId} role="listbox" aria-label={t('homeHero.templatePicker.label')}

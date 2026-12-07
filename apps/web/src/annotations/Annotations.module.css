@@ -15,20 +15,8 @@
   inset: 0;
   pointer-events: auto;
   background: transparent;
-}
-
-.captureLayer[data-mode='element'] {
-  cursor: crosshair;
-}
-
-.captureLayer[data-mode='area'] {
   cursor: crosshair;
   touch-action: none;
-}
-
-.captureLayer[data-mode='text'] {
-  /* Let user highlight text natively inside the iframe */
-  pointer-events: none;
 }
 
 .hoverHighlight {
@@ -62,19 +50,6 @@
   background: rgba(16, 185, 129, 0.12);
   border-radius: 5px;
   pointer-events: none;
-}
-
-.marqueeDims {
-  position: absolute;
-  right: 4px;
-  bottom: 4px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: #0f172a;
-  color: #f8fafc;
-  font-size: 10px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
 }
 
 .savedAreaBox {
@@ -146,6 +121,83 @@
   pointer-events: none;
 }
 
+.composer {
+  position: absolute;
+  z-index: 17;
+  inset-inline-start: clamp(8px, var(--anchor-x) + 14px, max(8px, 100% - 288px));
+  top: clamp(8px, var(--anchor-y) + 14px, max(8px, 100% - 152px));
+  width: min(280px, calc(100% - 16px));
+  box-sizing: border-box;
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--control-stroke);
+  border-radius: 13px;
+  background: var(--raised);
+  box-shadow: 0 2px 6px #0003, 0 8px 20px #0005;
+  color: var(--text);
+  pointer-events: auto;
+}
+
+.composer .composerInput {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  height: 82px;
+  min-height: 0;
+  padding: 8px 9px;
+  resize: none;
+  overscroll-behavior: contain;
+  border: 1px solid var(--control-stroke);
+  border-radius: 6px;
+  background: var(--canvas);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.composer .composerInput::placeholder { color: var(--muted); }
+
+.composer .composerInput[name='feedback']:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.composerActions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.composerActions button { min-width: 54px; }
+
+.composerActions .primaryBtn {
+  border-color: transparent !important;
+  background: var(--action) !important;
+}
+
+@media (hover: hover) {
+  .composerActions .primaryBtn:hover:not(:disabled) { background: var(--action-hover) !important; }
+}
+
+.copyMessage:empty { position: absolute; clip-path: inset(50%); }
+
+.copyMessage:not(:empty) {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: calc(100% + 8px);
+  width: max-content;
+  max-width: 190px;
+  padding: 5px 9px;
+  border: 1px solid var(--control-stroke);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--text);
+  font-size: 12px;
+  pointer-events: none;
+}
+
 /* Floating Composer & Active Pin Popover */
 .popover {
   position: absolute;
@@ -169,13 +221,7 @@
   gap: 8px;
   padding: 8px 10px;
   border-bottom: 1px solid var(--stroke, rgba(255, 255, 255, 0.09));
-}
-
-.popoverMeta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
+  font-size: 12px;
 }
 
 .modePill {
@@ -192,15 +238,6 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-}
-
-.targetTag {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
-  color: var(--muted, #a1a1aa);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .quoteSnippet {
@@ -268,85 +305,11 @@
   overflow-wrap: anywhere;
 }
 
-/* Floating Agentation Bottom Capture Dock */
-.dock {
-  position: absolute;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  z-index: 15;
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  padding: 4px;
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--surface, #18181b) 94%, #000 6%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(12px);
-}
-
-.dockBtn {
-  display: inline-flex !important;
-  align-items: center !important;
-  justify-content: center !important;
-  gap: 5px !important;
-  height: 30px !important;
-  min-height: 30px !important;
-  padding: 0 10px !important;
-  border-radius: 7px !important;
-  border: 1px solid transparent !important;
-  background: transparent !important;
-  color: var(--muted, #a1a1aa) !important;
-  font-size: 11.5px !important;
-  font-weight: 550 !important;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
-}
-
-.dockBtn[aria-pressed='true'] {
-  background: rgba(59, 130, 246, 0.22) !important;
-  border-color: rgba(96, 165, 250, 0.45) !important;
-  color: #ffffff !important;
-}
-
-.dockBtnFreeze[aria-pressed='true'] {
-  background: rgba(245, 158, 11, 0.22) !important;
-  border-color: rgba(251, 191, 36, 0.52) !important;
-  color: #fde68a !important;
-}
-
-@media (hover: hover) {
-  .dockBtn:hover:not([aria-pressed='true']) {
-    background: rgba(255, 255, 255, 0.07) !important;
-    color: var(--text, #f4f4f5) !important;
-  }
-}
-
 .dockDivider {
   width: 1px;
   height: 18px;
   margin: 0 2px;
   background: rgba(255, 255, 255, 0.12);
-}
-
-.dockHint {
-  position: absolute;
-  left: 50%;
-  bottom: 54px;
-  transform: translateX(-50%);
-  z-index: 14;
-  pointer-events: none;
-  padding: 4px 10px;
-  border-radius: 9999px;
-  background: rgba(15, 23, 42, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: #e2e8f0;
-  font-size: 11px;
-  font-weight: 500;
-  white-space: nowrap;
 }
 
 /* ── Right Drawer: AnnotationsPanel ──────────────────────────────────────────── */
@@ -474,6 +437,7 @@
 
 .cardTop {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -488,24 +452,20 @@
   height: 20px;
   padding: 0 5px;
   border-radius: 9999px;
-  background: #2563eb;
-  color: #ffffff;
+  background: var(--hover);
+  color: var(--text);
   font-size: 10.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
-.indexBadge[data-status='in_progress'] {
-  background: #d97706;
-}
-
-.indexBadge[data-status='resolved'] {
-  background: #059669;
+.cardTop .modePill {
+  border-color: var(--stroke);
+  background: var(--hover);
+  color: var(--muted);
 }
 
 .sourceLabel {
-  flex: 1 1 auto;
-  min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 11px;
   color: var(--muted, #a1a1aa);
@@ -514,19 +474,30 @@
   white-space: nowrap;
 }
 
-.statusSelect {
+.cardTop .statusSelect {
+  --status-ink: var(--accent);
   flex: none;
-  height: 22px !important;
-  min-height: 22px !important;
-  padding: 0 6px !important;
-  border-radius: 5px !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
-  background: rgba(255, 255, 255, 0.06) !important;
-  color: var(--text, #f4f4f5) !important;
-  font-size: 10.5px !important;
-  font-weight: 500 !important;
+  width: auto;
+  max-width: 100%;
+  field-sizing: content;
+  margin-inline-start: auto;
+  min-height: 24px;
+  appearance: auto;
+  color-scheme: dark;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--status-ink) 46%, var(--surface));
+  background: color-mix(in srgb, var(--status-ink) 14%, var(--surface));
+  background-image: none;
+  color: var(--status-ink);
+  font-size: 11px;
+  font-weight: 600;
   cursor: pointer;
 }
+
+.card .statusSelect[data-status='in_progress'] { --status-ink: #f5c878; }
+.card .statusSelect[data-status='resolved'] { --status-ink: #83d9ac; }
+.card .statusSelect option { background: var(--surface); color: var(--text); }
 
 .noteText {
   margin: 0;
@@ -707,27 +678,12 @@
   gap: 6px;
 }
 
-.footerHint {
-  font-size: 10.5px;
-  color: var(--muted, #a1a1aa);
-  text-align: center;
-}
-
-
 /* Agentation marker types: Multi-select / Area is always green */
-.pin[data-mode=area] {
+.pin[data-mode='area']:is(.pinDraft, [data-status='open']) {
   background: #10b981 !important;
 }
 
-.pin[data-mode=area][data-status=resolved] {
-  background: #059669 !important;
-}
-
 /* Hover Pin Preview Tooltip */
-.pinWrap {
-  position: relative;
-}
-
 .pinTooltip {
   position: absolute;
   z-index: 16;
@@ -767,80 +723,6 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-
-/* Collapsible Computed Styles section inside Popover */
-.computedToggle {
-  display: flex !important;
-  align-items: center !important;
-  justify-content: space-between !important;
-  width: 100%;
-  height: 26px !important;
-  min-height: 26px !important;
-  padding: 0 8px !important;
-  margin-top: 2px;
-  border-radius: 6px !important;
-  border: 1px solid rgba(255, 255, 255, 0.08) !important;
-  background: rgba(255, 255, 255, 0.03) !important;
-  color: var(--muted, #a1a1aa) !important;
-  font-size: 11px !important;
-  font-weight: 500 !important;
-  cursor: pointer;
-}
-
-.computedToggle:hover {
-  background: rgba(255, 255, 255, 0.07) !important;
-  color: var(--text, #f4f4f5) !important;
-}
-
-.computedGrid {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 3px 10px;
-  padding: 7px 9px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.32);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10.5px;
-}
-
-.computedKey {
-  color: #71717a;
-}
-
-.computedVal {
-  color: #e4e4e7;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.areaElementsList {
-  margin: 6px 10px 0;
-  padding: 5px 8px;
-  border-radius: 6px;
-  background: rgba(16, 185, 129, 0.1);
-  border: 1px solid rgba(16, 185, 129, 0.28);
-  font-size: 10.5px;
-  color: #a7f3d0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.areaElementChip {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: rgba(16, 185, 129, 0.16);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10px;
-}
-
-.modePill[data-mode=area] {
-  background: rgba(16, 185, 129, 0.18);
-  border-color: rgba(52, 211, 153, 0.42);
-  color: #6ee7b7;
 }
 
 /* Always-accessible Bottom-Right Agentation FAB (Collapsed) */
@@ -906,7 +788,6 @@
   background: rgba(18, 18, 22, 0.95);
   border: 1px solid rgba(255, 255, 255, 0.15);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  backdrop-filter: blur(14px);
 }
 
 .dockIconBtn {
@@ -917,8 +798,9 @@
   gap: 5px !important;
   height: 30px !important;
   min-height: 30px !important;
+  width: 30px !important;
   min-width: 30px !important;
-  padding: 0 8px !important;
+  padding: 0 !important;
   border-radius: 9999px !important;
   border: 1px solid transparent !important;
   background: transparent !important;
@@ -930,9 +812,11 @@
   transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
 }
 
-.dockIconBtn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.08) !important;
-  color: #ffffff !important;
+@media (hover: hover) {
+  .dockIconBtn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.08) !important;
+    color: #ffffff !important;
+  }
 }
 
 .dockIconBtn:disabled {
@@ -958,24 +842,16 @@
   color: #6ee7b7 !important;
 }
 
-.dockIconBtnPrimary {
-  background: linear-gradient(135deg, #6366f1, #4f46e5) !important;
-  border-color: rgba(165, 180, 252, 0.4) !important;
-  color: #ffffff !important;
-  padding: 0 11px !important;
-}
-
-.dockIconBtnPrimary:hover:not(:disabled) {
-  filter: brightness(1.08);
-}
-
 /* Settings Popover above bottom-right pill */
 .settingsPopover {
   position: absolute;
   right: 16px;
   bottom: 62px;
   z-index: 18;
-  width: 248px;
+  width: min(248px, calc(100% - 32px));
+  max-height: calc(100% - 74px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 10px 11px;
   border-radius: 11px;
   pointer-events: auto;
@@ -994,6 +870,13 @@
   gap: 5px;
 }
 
+.settingsHint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
 .settingsLabel {
   font-size: 10.5px;
   font-weight: 600;
@@ -1004,14 +887,14 @@
 
 .formatGrid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
 }
 
 .formatBtn {
   height: 26px !important;
   min-height: 26px !important;
-  padding: 0 8px !important;
+  padding: 0 3px !important;
   border-radius: 6px !important;
   border: 1px solid rgba(255, 255, 255, 0.1) !important;
   background: rgba(255, 255, 255, 0.03) !important;

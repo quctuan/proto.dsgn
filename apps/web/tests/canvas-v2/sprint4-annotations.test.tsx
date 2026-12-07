@@ -177,8 +177,7 @@ describe('Sprint 4 — Animation Freeze & DOM Metadata Extraction', () => {
 });
 
 describe('Sprint 4 — AnnotationCanvasOverlay & AnnotationsPanel', () => {
-  it('switches capture modes, toggles Animation Freeze, and submits a pending draft', () => {
-    const onCaptureModeChange = vi.fn();
+  it('adds feedback from a pending draft without showing element metadata', () => {
     const onToggleFreeze = vi.fn();
     const onCreateAnnotation = vi.fn();
     const onSendToAI = vi.fn();
@@ -190,14 +189,12 @@ describe('Sprint 4 — AnnotationCanvasOverlay & AnnotationsPanel', () => {
         filePath="src/App.tsx"
         annotations={[ann]}
         activeId={null}
-        captureMode="element"
         frozen={false}
         pendingDraft={{
           target: ann.target,
           pinPx: { x: 140, y: 180 },
           pinNorm: { x: 0.25, y: 0.3 },
         }}
-        onCaptureModeChange={onCaptureModeChange}
         onToggleFreeze={onToggleFreeze}
         onSelectAnnotation={vi.fn()}
         onCreateAnnotation={onCreateAnnotation}
@@ -209,18 +206,16 @@ describe('Sprint 4 — AnnotationCanvasOverlay & AnnotationsPanel', () => {
 
     // Pending draft composer hydrated from Visual Edit header
     const textarea = screen.getByLabelText('Annotation note');
-    fireEvent.change(textarea, { target: { value: 'Round corners to 999px' } });
-    fireEvent.click(screen.getByRole('button', { name: /Pin annotation/i }));
+    expect(textarea).toHaveFocus();
+    expect(screen.getByRole('form', { name: 'New annotation' })).toHaveTextContent(/^CancelAdd$/);
+    expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+    fireEvent.change(textarea, { target: { value: '  Round corners to 999px  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
 
     expect(onCreateAnnotation).toHaveBeenCalledTimes(1);
     expect(onCreateAnnotation.mock.calls[0]?.[0]?.note).toBe('Round corners to 999px');
-
-    // Floating dock mode controls + Freeze toggle
-    fireEvent.click(screen.getByRole('button', { name: /Area/i }));
-    expect(onCaptureModeChange).toHaveBeenCalledWith('area');
-
-    fireEvent.click(screen.getByRole('button', { name: /Text/i }));
-    expect(onCaptureModeChange).toHaveBeenCalledWith('text');
+    expect(onCreateAnnotation.mock.calls[0]?.[0]?.target).toEqual(ann.target);
+    expect(screen.queryByRole('form', { name: 'New annotation' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Freeze/i }));
     expect(onToggleFreeze).toHaveBeenCalledWith(true);
@@ -257,6 +252,7 @@ describe('Sprint 4 — AnnotationCanvasOverlay & AnnotationsPanel', () => {
 
     // Default filter is Open -> shows openAnn only
     expect(screen.getByText('Fix primary button spacing')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Status for annotation #1' })).toHaveAttribute('data-status', 'open');
     expect(screen.queryByText('Update footer copyright')).not.toBeInTheDocument();
 
     // 1-click Resolve banner when AI updated src/App.tsx
@@ -275,6 +271,12 @@ describe('Sprint 4 — AnnotationCanvasOverlay & AnnotationsPanel', () => {
     // Switch to Done tab
     fireEvent.click(screen.getByRole('tab', { name: /Done/i }));
     expect(screen.getByText('Update footer copyright')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Status for annotation #3' })).toHaveAttribute('data-status', 'resolved');
+    fireEvent.click(screen.getByRole('tab', { name: /Active/i }));
+    const status = screen.getByRole('combobox', { name: 'Status for annotation #2' });
+    expect(status).toHaveAttribute('data-status', 'in_progress');
+    fireEvent.change(status, { target: { value: 'resolved' } });
+    expect(onUpdateStatus).toHaveBeenCalledWith('a2', 'resolved');
   });
 
   it('exposes quick Create UI annotation button in VisualEditPanel header', () => {
@@ -338,8 +340,8 @@ describe('Sprint 4 — AnnotationCanvasOverlay & AnnotationsPanel', () => {
 });
 
 
-describe("Sprint 4 — Agentation.com Canvas Behavior (FAB, Settings, Computed Styles, Inline Edit)", () => {
-  it("renders collapsed bottom-right Annotate FAB when inactive and activates on click", () => {
+describe("Sprint 4 — Annotation tools and inline editing", () => {
+  it("hides saved markers and details until Annotation mode opens", () => {
     const onActivate = vi.fn();
     const ann = makeSampleAnnotation();
     render(
@@ -349,10 +351,8 @@ describe("Sprint 4 — Agentation.com Canvas Behavior (FAB, Settings, Computed S
         getIframe={() => null}
         filePath="src/App.tsx"
         annotations={[ann]}
-        activeId={null}
-        captureMode="element"
+        activeId={ann.id}
         frozen={false}
-        onCaptureModeChange={vi.fn()}
         onToggleFreeze={vi.fn()}
         onSelectAnnotation={vi.fn()}
         onCreateAnnotation={vi.fn()}
@@ -362,14 +362,16 @@ describe("Sprint 4 — Agentation.com Canvas Behavior (FAB, Settings, Computed S
       />,
     );
 
-    const fab = screen.getByRole("button", { name: "Open Agentation UI Annotations" });
-    expect(fab).toHaveTextContent("Annotate");
+    const fab = screen.getByRole("button", { name: "Annotation" });
+    expect(fab).toHaveTextContent("Annotation");
     expect(fab).toHaveTextContent("1");
+    expect(screen.queryByRole('button', { name: /UI Annotation #1:/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'UI Annotation #1' })).not.toBeInTheDocument();
     fireEvent.click(fab);
     expect(onActivate).toHaveBeenCalledTimes(1);
   });
 
-  it("supports Smart Identification, Compact/Forensic formats, Settings, Hide Markers, Computed Styles, and Inline Edit", () => {
+  it("keeps the toolbar compact while supporting output formats, marker visibility and inline editing", () => {
     const btn = document.createElement("button");
     btn.textContent = "Get Started";
     expect(describeElementSmart(btn)).toBe('button "Get Started"');
@@ -387,6 +389,7 @@ describe("Sprint 4 — Agentation.com Canvas Behavior (FAB, Settings, Computed S
     const forensicMd = formatAnnotationMarkdown(ann, 1, "forensic");
     expect(forensicMd).toContain("**Bounding Box:**");
     expect(forensicMd).toContain("**Computed:**");
+    expect(forensicMd).toBe(formatAnnotationMarkdown(ann, 1, 'detailed'));
 
     const onUpdateNote = vi.fn();
     const onOutputDetailChange = vi.fn();
@@ -399,11 +402,9 @@ describe("Sprint 4 — Agentation.com Canvas Behavior (FAB, Settings, Computed S
         filePath="src/App.tsx"
         annotations={[ann]}
         activeId={ann.id}
-        captureMode="element"
         frozen={false}
         outputDetail="standard"
         onOutputDetailChange={onOutputDetailChange}
-        onCaptureModeChange={vi.fn()}
         onToggleFreeze={vi.fn()}
         onSelectAnnotation={vi.fn()}
         onCreateAnnotation={vi.fn()}
@@ -412,13 +413,15 @@ describe("Sprint 4 — Agentation.com Canvas Behavior (FAB, Settings, Computed S
         onDeleteAnnotation={vi.fn()}
         onClearAll={onClearAll}
         onSendToAI={vi.fn()}
+        onClose={vi.fn()}
       />,
     );
 
-    // Collapsible Computed Styles inside popover
-    const computedToggle = screen.getByRole("button", { name: /Computed styles/i });
-    fireEvent.click(computedToggle);
-    expect(screen.getByText("inline-flex")).toBeInTheDocument();
+    const toolbar = screen.getByRole('group', { name: 'Annotation tools' });
+    expect(Array.from(toolbar.querySelectorAll('button'), (button) => button.getAttribute('aria-label'))).toEqual([
+      'Freeze animations', 'Hide annotation markers', 'Copy annotations as Markdown',
+      'Clear all annotations', 'Annotation settings', 'Exit UI annotation mode',
+    ]);
 
     // Inline Edit note right in the canvas popover
     fireEvent.click(screen.getByRole("button", { name: "Edit annotation note" }));
@@ -427,17 +430,24 @@ describe("Sprint 4 — Agentation.com Canvas Behavior (FAB, Settings, Computed S
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onUpdateNote).toHaveBeenCalledWith(ann.id, "Use rounded-full pill style");
 
-    // Settings popover -> switch to Forensic output
+    // Settings explain the selected detail level and allow switching formats.
     fireEvent.click(screen.getByRole("button", { name: "Annotation settings" }));
-    fireEvent.click(screen.getByRole("button", { name: "Forensic" }));
-    expect(onOutputDetailChange).toHaveBeenCalledWith("forensic");
+    expect(screen.getByRole('dialog', { name: 'Annotation settings' })).not.toHaveTextContent('Annotate text');
+    expect(screen.getByText(/Adds selectors, classes, computed styles/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Detailed" }));
+    expect(onOutputDetailChange).toHaveBeenCalledWith("detailed");
 
     // Hide/Show markers
     fireEvent.click(screen.getByRole("button", { name: "Hide annotation markers" }));
     expect(screen.queryByRole("button", { name: /UI Annotation #1/i })).not.toBeInTheDocument();
 
     // Clear all
-    fireEvent.click(screen.getByRole("button", { name: "Clear all annotations" }));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const clear = screen.getByRole('button', { name: 'Clear all annotations' });
+    fireEvent.click(clear);
+    expect(onClearAll).not.toHaveBeenCalled();
+    fireEvent.click(clear);
     expect(onClearAll).toHaveBeenCalledTimes(1);
+    confirm.mockRestore();
   });
 });

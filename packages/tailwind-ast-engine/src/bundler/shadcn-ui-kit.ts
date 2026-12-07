@@ -1093,6 +1093,6 @@ export const SHADCN_UI_PROMPT_GUIDE = [
   'Pre-installed shadcn/ui (Tailwind v4 New York) components are available in the preview template:',
   '- Import helpers/components via `@/lib/utils` (`cn`) and `@/components/ui/*` (or barrel `@/components/ui`):',
   '  button (`Button`), card (`Card`, `CardHeader`, `CardTitle`, `CardDescription`, `CardAction`, `CardContent`, `CardFooter`), badge (`Badge`), input (`Input`), textarea (`Textarea`), label (`Label`), separator (`Separator`), avatar (`Avatar`, `AvatarImage`, `AvatarFallback`), tabs (`Tabs`, `TabsList`, `TabsTrigger`, `TabsContent`), switch (`Switch`), checkbox (`Checkbox`), progress (`Progress`), alert (`Alert`, `AlertTitle`, `AlertDescription`), dialog (`Dialog`, `DialogTrigger`, `DialogContent`, `DialogHeader`, `DialogTitle`, `DialogDescription`, `DialogFooter`, `DialogClose`), select (`Select`, `SelectTrigger`, `SelectValue`, `SelectContent`, `SelectItem`), table (`Table`, `TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell`), skeleton (`Skeleton`).',
-  '- Icons: import crisp icons from `lucide-react`.',
+  '- Interface icons: import Phosphor components from `@phosphor-icons/react` (for example, `ArrowRightIcon` and `MagnifyingGlassIcon`).',
   '- Semantic tokens: prefer `bg-background`, `text-foreground`, `bg-card`, `text-muted-foreground`, `bg-primary`, `text-primary-foreground`, `bg-secondary`, `bg-muted`, `border-border`, `bg-destructive` instead of raw hex colors or hand-rolled raw <div> controls.',
 ].join('\n');

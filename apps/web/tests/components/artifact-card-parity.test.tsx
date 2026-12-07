@@ -27,8 +27,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AssistantMessage } from '../../src/components/AssistantMessage';
 import { FileOpsSummary } from '../../src/components/FileOpsSummary';
-import { RemixIcon } from '../../src/components/RemixIcon';
-import { REMIX_ICON_PATHS } from '../../src/components/remix-icon-paths';
+import { Icon } from '../../src/components/Icon';
 import { CollabProvider } from '../../src/collab/collab-context';
 import type { ChatMessage, ProjectFile } from '../../src/types';
 import type { FileOpEntry } from '../../src/runtime/file-ops';
@@ -373,15 +372,18 @@ describe('动作胶囊的字形', () => {
     expect(shareIcon).toHaveAttribute('aria-hidden', 'true');
     expect(shareIcon).toHaveAttribute('width', '12');
     expect(shareIcon).toHaveAttribute('height', '12');
-    expect(shareIcon?.querySelector('path')).toHaveAttribute(
-      'd',
-      REMIX_ICON_PATHS['share-forward-line'],
-    );
+    expect(shareIcon).toHaveAttribute('viewBox', '0 0 256 256');
+    expect(shareIcon).toHaveAttribute('fill', 'currentColor');
+    expect(shareIcon?.querySelector('path')?.getAttribute('d')).toBeTruthy();
     expect(publish).toHaveAttribute('aria-haspopup', 'menu');
     expect(publish).toHaveTextContent('Share');
 
     // 反向对照:导出仍必须有它自己的图标,不能为了“统一”改成同一枚字形。
-    expect(exportAct.querySelector('svg'), '「导出」丢了原有下载图标').toBeTruthy();
+    const exportIcon = exportAct.querySelector('svg');
+    expect(exportIcon, '「导出」丢了原有下载图标').toBeTruthy();
+    expect(exportIcon?.querySelector('path')?.getAttribute('d')).not.toBe(
+      shareIcon?.querySelector('path')?.getAttribute('d'),
+    );
   });
 
   it('与右上角文件操作按钮使用同一套紧凑尺寸', () => {
@@ -393,7 +395,7 @@ describe('动作胶囊的字形', () => {
             className="chrome-action chrome-action-secondary chrome-action-with-label chrome-action-text-only chrome-action-unified chrome-action-dark"
             data-testid="reference-file-export"
           >
-            <RemixIcon name="download-line" size={15} />
+            <Icon name="download" size={15} />
             <span>Export</span>
           </button>
         </div>

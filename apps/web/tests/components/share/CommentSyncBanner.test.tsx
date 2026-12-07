@@ -150,8 +150,10 @@ describe('CommentSyncBanner — restored branches', () => {
     // the old local `.retryError`.
     expect(retry.className).toMatch(/softError/);
     // Round-3 audit (K5): the design's retry glyph precedes the label.
-    const glyph = retry.querySelector('svg[aria-hidden="true"] path');
-    expect(glyph).toHaveAttribute('d', 'M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16m0 4v-4h-4');
+    const svg = retry.querySelector('svg[aria-hidden="true"]');
+    expect(svg).toHaveAttribute('data-icon', 'share-retry');
+    expect(svg).toHaveAttribute('viewBox', '0 0 256 256');
+    expect(svg?.querySelector('path')?.getAttribute('d')).toBeTruthy();
     expect(retry.firstElementChild?.tagName.toLowerCase()).toBe('svg');
   });
 

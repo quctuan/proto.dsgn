@@ -293,7 +293,6 @@ import {
   type CommentAuthorityContext,
 } from '../comments/comment-authority';
 import { composerHasUnsentWork } from '../comments/composer-unsent-work';
-import { RemixIcon } from './RemixIcon';
 import { projectIsSharedWithWorkspace } from '../collab/project-shared-status';
 import { HandoffButton } from './HandoffButton';
 import { SocialShareGrid } from './SocialShareGrid';
@@ -525,10 +524,10 @@ const PREVIEW_VIEWPORT_PRESETS: PreviewViewportPreset[] = [
   },
 ];
 
-function previewViewportIcon(viewport: PreviewViewportId): string {
-  if (viewport === 'tablet') return 'tablet-line';
-  if (viewport === 'mobile') return 'smartphone-line';
-  return 'computer-line';
+function previewViewportIcon(viewport: PreviewViewportId) {
+  if (viewport === 'tablet') return 'tablet';
+  if (viewport === 'mobile') return 'smartphone';
+  return 'desktop';
 }
 
 const EXPORT_READY_NUDGE_STORAGE_PREFIX = 'open-design:export-ready-nudge:';
@@ -1137,13 +1136,13 @@ function PreviewViewportControls({
         tabIndex={tabIndex}
         onClick={() => setOpen((value) => !value)}
       >
-        <RemixIcon
+        <Icon
           name={previewViewportIcon(activePreset.id)}
           size={14}
           className="viewer-viewport-icon"
         />
         <span>{t(activePreset.labelKey)}</span>
-        <RemixIcon name="arrow-down-s-line" size={14} />
+        <Icon name="chevron-down" size={14} />
       </button>
       {open ? (
         <div className="viewer-viewport-menu" id={listboxId} role="listbox" aria-label={t('fileViewer.viewportAria')}>
@@ -1163,7 +1162,7 @@ function PreviewViewportControls({
                 }}
               >
                 <span className="viewer-viewport-menu-label">
-                  <RemixIcon name={previewViewportIcon(preset.id)} size={14} />
+                  <Icon name={previewViewportIcon(preset.id)} size={14} />
                   <span>{t(preset.labelKey)}</span>
                 </span>
                 {selected ? <Icon name="check" size={13} /> : null}
@@ -2472,20 +2471,20 @@ export function LiveArtifactViewer({
             title={t('fileViewer.present')}
             onClick={() => setPresentMenuOpen((v) => !v)}
           >
-            <RemixIcon name="slideshow-3-line" size={15} />
+            <Icon name="slides" size={15} />
           </button>
           {presentMenuOpen ? (
             <div className="present-menu" role="menu">
               <button role="menuitem" onClick={presentInThisTab}>
-                <span className="present-icon"><RemixIcon name="eye-line" size={14} /></span>{' '}
+                <span className="present-icon"><Icon name="eye" size={14} /></span>{' '}
                 {t('fileViewer.presentInTab')}
               </button>
               <button role="menuitem" onClick={presentFullscreen}>
-                <span className="present-icon"><RemixIcon name="play-line" size={14} /></span>{' '}
+                <span className="present-icon"><Icon name="play" size={14} /></span>{' '}
                 {t('fileViewer.presentFullscreen')}
               </button>
               <button role="menuitem" onClick={presentNewTab}>
-                <span className="present-icon"><RemixIcon name="share-forward-line" size={14} /></span>{' '}
+                <span className="present-icon"><Icon name="share" size={14} /></span>{' '}
                 {t('fileViewer.presentNewTab')}
               </button>
             </div>
@@ -4133,7 +4132,7 @@ function FileVersionManagerModal({
               disabled={!selectedContentMatchesVersion || loadingContent}
               onClick={openVersionInNewTab}
             >
-              <RemixIcon name="external-link-line" size={15} />
+              <Icon name="external-link" size={15} />
             </button>
             <button
               type="button"
@@ -4142,7 +4141,7 @@ function FileVersionManagerModal({
               title={t('common.close')}
               onClick={onClose}
             >
-              <RemixIcon name="close-line" size={17} />
+              <Icon name="close" size={17} />
             </button>
           </div>
         </header>
@@ -4177,7 +4176,7 @@ function FileVersionManagerModal({
         ) : null}
         {showSearch ? (
           <div className="file-version-search">
-            <RemixIcon name="search-line" size={14} />
+            <Icon name="search" size={14} />
             <input
               type="search"
               value={search}
@@ -4192,7 +4191,7 @@ function FileVersionManagerModal({
                 aria-label={t('common.clear')}
                 onClick={() => setSearch('')}
               >
-                <RemixIcon name="close-line" size={14} />
+                <Icon name="close" size={14} />
               </button>
             ) : null}
           </div>
@@ -4304,7 +4303,7 @@ function FileVersionManagerModal({
               setConfirmRestore((value) => !value);
             }}
           >
-            <RemixIcon name={restoring ? 'loader-4-line' : 'arrow-go-back-line'} size={15} />
+            <Icon name={restoring ? 'spinner' : 'undo'} size={15} />
             {restoring ? t('fileViewer.versions.restoring') : t('fileViewer.versions.restore')}
           </button>
           <button
@@ -4322,7 +4321,7 @@ function FileVersionManagerModal({
               setDownloadMenuVersionId((current) => current === selectedVersion.id ? null : selectedVersion.id);
             }}
           >
-            <RemixIcon name="download-line" size={15} />
+            <Icon name="download" size={15} />
             {t('fileViewer.download')}
           </button>
         </footer>
@@ -4378,7 +4377,7 @@ function FileVersionManagerModal({
                 void exportVersionPdf(selectedVersion);
               }}
             >
-              <span className="share-menu-icon"><RemixIcon name="file-line" size={15} /></span>
+              <span className="share-menu-icon"><Icon name="file" size={15} /></span>
               <span>{t('fileViewer.exportPdf')}</span>
             </button>
             <button
@@ -4389,7 +4388,7 @@ function FileVersionManagerModal({
                 openVersionImageExport(selectedVersion);
               }}
             >
-              <span className="share-menu-icon"><RemixIcon name="image-line" size={15} /></span>
+              <span className="share-menu-icon"><Icon name="image" size={15} /></span>
               <span>{t('fileViewer.exportImage')}</span>
             </button>
             <button
@@ -4400,7 +4399,7 @@ function FileVersionManagerModal({
                 exportVersionZip(selectedVersion);
               }}
             >
-              <span className="share-menu-icon"><RemixIcon name="file-zip-line" size={15} /></span>
+              <span className="share-menu-icon"><Icon name="file-archive" size={15} /></span>
               <span>{t('fileViewer.exportZip')}</span>
             </button>
             {selectedVersion.current ? (
@@ -4412,7 +4411,7 @@ function FileVersionManagerModal({
                   exportVersionHtml(selectedVersion);
                 }}
               >
-                <span className="share-menu-icon"><RemixIcon name="file-code-line" size={15} /></span>
+                <span className="share-menu-icon"><Icon name="file-code" size={15} /></span>
                 <span>{t('fileViewer.exportHtml')}</span>
               </button>
             ) : null}
@@ -5040,7 +5039,7 @@ export function CommentSidePanel({
         title={t('preview.showSidebar', { label: commentsLabel })}
         onClick={() => handleCollapsedChange(false, 'expanded')}
       >
-        <RemixIcon name="message-3-line" size={15} />
+        <Icon name="chat-text" size={15} />
         <span>{commentsLabel}</span>
         {comments.length > 0 ? <strong>{comments.length}</strong> : null}
         {hasUnread ? <span data-testid="comment-rail-unread-dot" aria-hidden style={{ position: 'absolute', top: 6, right: 8, width: 7, height: 7, borderRadius: '50%', background: 'var(--red)', pointerEvents: 'none' }} /> : null}
@@ -5063,7 +5062,7 @@ export function CommentSidePanel({
     >
       <div className="comment-side-header">
         <div className="comment-side-title">
-          <RemixIcon name="message-3-line" size={15} />
+          <Icon name="chat-text" size={15} />
           <span>{commentsLabel}</span>
         </div>
         <div className="comment-side-header-actions">
@@ -7109,7 +7108,7 @@ function ReactComponentViewer({
                         ? t('fileViewer.unifiedShareTab')
                         : t('fileViewer.unifiedExportTab')}
                     </span>
-                    <RemixIcon name="arrow-down-s-line" size={14} />
+                    <Icon name="chevron-down" size={14} />
                   </button>
                 ))}
                 {shareMenuOpen ? (
@@ -7128,7 +7127,7 @@ function ReactComponentViewer({
                             exportAsJsx(source, exportTitle, sourceExtension);
                           }}
                         >
-                          <span className="share-menu-icon"><RemixIcon name="file-code-line" size={15} /></span>
+                          <span className="share-menu-icon"><Icon name="file-code" size={15} /></span>
                           <span>{t('fileViewer.exportJsx')}</span>
                         </button>
                         <button
@@ -7143,7 +7142,7 @@ function ReactComponentViewer({
                             exportReactComponentAsHtml(source, exportTitle);
                           }}
                         >
-                          <span className="share-menu-icon"><RemixIcon name="file-line" size={15} /></span>
+                          <span className="share-menu-icon"><Icon name="file" size={15} /></span>
                           <span>{t('fileViewer.exportReactHtml')}</span>
                         </button>
                         <div className="share-menu-divider" />
@@ -7159,7 +7158,7 @@ function ReactComponentViewer({
                             exportReactComponentAsZip(source, exportTitle, sourceExtension);
                           }}
                         >
-                          <span className="share-menu-icon"><RemixIcon name="file-zip-line" size={15} /></span>
+                          <span className="share-menu-icon"><Icon name="file-archive" size={15} /></span>
                           <span>{t('fileViewer.exportZip')}</span>
                         </button>
                       </div>
@@ -17580,7 +17579,7 @@ function HtmlViewer({
               to click to find out. */}
           <div className="viewer-tabs viewer-mode-tabs" role="tablist" aria-label="View mode">
             {([
-              ['preview', t('fileViewer.preview'), 'eye-line'],
+              ['preview', t('fileViewer.preview'), 'eye'],
             ] as const).map(([id, label, icon]) => (
               <button
                 key={id}
@@ -17596,7 +17595,7 @@ function HtmlViewer({
                   selectMode(id);
                 }}
               >
-                <RemixIcon name={icon} size={14} className="viewer-tab-icon" />
+                <Icon name={icon} size={14} className="viewer-tab-icon" />
                 <span className="viewer-tab-label">{label}</span>
               </button>
             ))}
@@ -17666,7 +17665,7 @@ function HtmlViewer({
                   disabled={viewerOnly}
                   onClick={() => void handleScreenshotToChat()}
                 >
-                  <RemixIcon name="camera-line" size={15} />
+                  <Icon name="camera" size={15} />
                 </button>
               ) : null}
               <div className="artifact-tool-menu-anchor">
@@ -17681,7 +17680,7 @@ function HtmlViewer({
                   aria-pressed={boardMode && !commentCreateMode && boardTool === 'inspect'}
                   onClick={activateCommentTool}
                 >
-                  <RemixIcon name="chat-new-line" size={15} />
+                  <Icon name="chat-plus" size={15} />
                 </button>
               </div>
               <button
@@ -17696,7 +17695,7 @@ function HtmlViewer({
                 aria-pressed={drawOverlayOpen}
                 onClick={activateDrawTool}
               >
-                <RemixIcon name="mark-pen-line" size={15} />
+                <Icon name="highlighter" size={15} />
               </button>
               <span className="viewer-toolbar-tool-divider" aria-hidden />
               <button
@@ -17711,7 +17710,7 @@ function HtmlViewer({
                 aria-pressed={manualEditMode}
                 onClick={activateManualEditTool}
               >
-                <RemixIcon name="edit-line" size={15} />
+                <Icon name="edit" size={15} />
               </button>
               <span className="viewer-toolbar-tool-divider" aria-hidden />
               <button
@@ -17726,7 +17725,7 @@ function HtmlViewer({
                 aria-pressed={boardMode && commentCreateMode}
                 onClick={(event) => activateCommentCreateTool(event.currentTarget)}
               >
-                <RemixIcon name="message-3-line" size={15} />
+                <Icon name="chat-text" size={15} />
                 <span className="viewer-comment-count" aria-hidden>{visibleSideComments.length}</span>
                 {!commentPanelOpen && hasUnreadSideComments ? <span data-testid="comment-unread-dot" aria-hidden style={{ background: 'var(--red)', borderRadius: '50%', height: 7, width: 7, position: 'absolute', right: 2, top: 2 }} /> : null}
               </button>
@@ -17787,7 +17786,7 @@ function HtmlViewer({
               title={t('nextStep.more')}
               onClick={() => setToolbarMoreOpen((value) => !value)}
             >
-              <RemixIcon name="more-2-line" size={16} />
+              <Icon name="more-vertical" size={16} />
             </button>
             {toolbarMoreOpen ? (
               <div className="viewer-toolbar-more-menu" role="menu">
@@ -17804,7 +17803,7 @@ function HtmlViewer({
                       setToolbarMoreOpen(false);
                     }}
                   >
-                    <RemixIcon name="history-line" size={15} />
+                    <Icon name="history" size={15} />
                     <span>{t('fileViewer.versions.entry')}</span>
                   </button>
                 ) : null}
@@ -17825,7 +17824,7 @@ function HtmlViewer({
                             setToolbarMoreOpen(false);
                           }}
                         >
-                          <RemixIcon name={previewViewportIcon(preset.id)} size={15} />
+                          <Icon name={previewViewportIcon(preset.id)} size={15} />
                           <span>{t(preset.labelKey)}</span>
                           {selected ? <Icon name="check" size={13} /> : null}
                         </button>
@@ -17871,7 +17870,7 @@ function HtmlViewer({
                         setToolbarMoreOpen(false);
                       }}
                     >
-                      <RemixIcon name="chat-new-line" size={15} />
+                      <Icon name="chat-plus" size={15} />
                       <span>{t('fileViewer.comment')}</span>
                     </button>
                     <button
@@ -17883,7 +17882,7 @@ function HtmlViewer({
                         setToolbarMoreOpen(false);
                       }}
                     >
-                      <RemixIcon name="mark-pen-line" size={15} />
+                      <Icon name="highlighter" size={15} />
                       <span>{t('fileViewer.mark')}</span>
                     </button>
                     <button
@@ -17896,7 +17895,7 @@ function HtmlViewer({
                         setToolbarMoreOpen(false);
                       }}
                     >
-                      <RemixIcon name="edit-line" size={15} />
+                      <Icon name="edit" size={15} />
                       <span>{t('fileViewer.edit')}</span>
                     </button>
                     <button
@@ -17908,7 +17907,7 @@ function HtmlViewer({
                         setToolbarMoreOpen(false);
                       }}
                     >
-                      <RemixIcon name="message-3-line" size={15} />
+                      <Icon name="chat-text" size={15} />
                       <span>{t('chat.tabComments')} ({visibleSideComments.length})</span>
                     </button>
                     {source !== null && mode === 'preview' ? (
@@ -17927,7 +17926,7 @@ function HtmlViewer({
                               setToolbarMoreOpen(false);
                             }}
                           >
-                            <RemixIcon name="zoom-in-line" size={15} />
+                            <Icon name="zoom-in" size={15} />
                             <span style={{ fontVariantNumeric: 'tabular-nums' }}>{level}%</span>
                             {zoomLevelActive(level) ? <Icon name="check" size={13} /> : null}
                           </button>
@@ -17971,23 +17970,23 @@ function HtmlViewer({
                   setPresentMenuOpen((v) => !v);
                 }}
               >
-                <RemixIcon name="slideshow-3-line" size={15} />
+                <Icon name="slides" size={15} />
               </button>
               {presentMenuOpen ? (
                 <div className="present-menu" role="menu">
                   <button role="menuitem" onClick={() => { firePresentPopoverClick('in_this_tab'); presentInThisTab(); }}>
-                    <span className="present-icon"><RemixIcon name="eye-line" size={14} /></span>{' '}
+                    <span className="present-icon"><Icon name="eye" size={14} /></span>{' '}
                     <span className="present-menu-copy">
                       <span>{t('fileViewer.presentInTab')}</span>
                       {effectiveDeck ? <small>{t('fileViewer.presentInTabDeckHint')}</small> : null}
                     </span>
                   </button>
                   <button role="menuitem" onClick={() => { firePresentPopoverClick('fullscreen'); presentFullscreen(); }}>
-                    <span className="present-icon"><RemixIcon name="play-line" size={14} /></span>{' '}
+                    <span className="present-icon"><Icon name="play" size={14} /></span>{' '}
                     {t('fileViewer.presentFullscreen')}
                   </button>
                   <button role="menuitem" onClick={() => { firePresentPopoverClick('new_tab'); presentNewTab(); }}>
-                    <span className="present-icon"><RemixIcon name="share-forward-line" size={14} /></span>{' '}
+                    <span className="present-icon"><Icon name="share" size={14} /></span>{' '}
                     {t('fileViewer.presentNewTab')}
                   </button>
                 </div>
@@ -18025,7 +18024,7 @@ function HtmlViewer({
                 setVersionModalOpen('toolbar');
               }}
             >
-              <RemixIcon name="history-line" size={15} />
+              <Icon name="history" size={15} />
             </button>
           ) : null}
             <div className="chrome-file-action-menus">
@@ -18055,7 +18054,7 @@ function HtmlViewer({
                     title={viewerOnly ? viewerOnlyDisabledTitle : undefined}
                     onClick={openDownloadMenu}
                   >
-                    <RemixIcon name="download-line" size={15} />
+                    <Icon name="download" size={15} />
                     <span>{t('fileViewer.unifiedExportTab')}</span>
                   </button>
                 ) : null}
@@ -18072,7 +18071,7 @@ function HtmlViewer({
                     onClick={openShareMenu}
                   >
                     {/* Owner C0: share the artifact card's forward-arrow glyph. */}
-                    <RemixIcon name="share-forward-line" size={15} />
+                    <Icon name="share" size={15} />
                     <span>{shareMenuLabel}</span>
                   </button>
                   {afterExportGuide.noticeId !== null ? (
@@ -18154,11 +18153,7 @@ function HtmlViewer({
                         <ShareMoreMenu label={t('fileViewer.moreSharingOptions')} items={DEPLOY_PROVIDER_OPTIONS.map(option => ({
                           id: option.id,
                           label: deployActionLabelFor(option.id),
-                          icon: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-                            {option.id === CLOUDFLARE_PAGES_PROVIDER_ID
-                              ? <><rect x="4" y="3" width="16" height="18" rx="1.5" /><path d="M4 8h16M8 12h8M8 16h5" /></>
-                              : <path d="M7 18H6a4 4 0 0 1-.6-8A7 7 0 0 1 19 9a4.5 4.5 0 0 1-1 9h-1M12 21V11m-3 3 3-3 3 3" />}
-                          </svg>,
+                          icon: <Icon name={option.id === CLOUDFLARE_PAGES_PROVIDER_ID ? "file-text" : "cloud-arrow-up"} size={14} />,
                           disabled: streaming || viewerOnly,
                           title: viewerOnly ? viewerOnlyDisabledTitle : streaming ? t('fileViewer.shareAfterGenerationComplete') : undefined,
                           onSelect: () => { void openDeployModal(option.id); },
@@ -18236,7 +18231,7 @@ function HtmlViewer({
                     title={viewerOnly ? viewerOnlyDisabledTitle : undefined}
                     onClick={() => runExportFormat('pdf')}
                   >
-                    <span className="share-menu-icon"><RemixIcon name="file-line" size={15} /></span>
+                    <span className="share-menu-icon"><Icon name="file" size={15} /></span>
                     <span>{t('fileViewer.exportPdf')}</span>
                   </button>
                   {showPptxExport ? (
@@ -18256,7 +18251,7 @@ function HtmlViewer({
                         setPptxExportModalOpen(true);
                       }}
                     >
-                      <span className="share-menu-icon"><RemixIcon name="file-ppt-line" size={15} /></span>
+                      <span className="share-menu-icon"><Icon name="file-presentation" size={15} /></span>
                       <span>{t('fileViewer.exportPptx')}</span>
                     </button>
                   ) : null}
@@ -18267,7 +18262,7 @@ function HtmlViewer({
                       role="menuitem"
                       onClick={() => runExportFormat('image')}
                     >
-                      <span className="share-menu-icon"><RemixIcon name="image-line" size={15} /></span>
+                      <span className="share-menu-icon"><Icon name="image" size={15} /></span>
                       <span>{t('fileViewer.exportImage')}</span>
                     </button>
                   ) : null}
@@ -18283,7 +18278,7 @@ function HtmlViewer({
                     title={viewerOnly ? viewerOnlyDisabledTitle : undefined}
                     onClick={() => runExportFormat('zip')}
                   >
-                    <span className="share-menu-icon"><RemixIcon name="file-zip-line" size={15} /></span>
+                    <span className="share-menu-icon"><Icon name="file-archive" size={15} /></span>
                     <span>{t('fileViewer.exportZip')}</span>
                   </button>
                   <button
@@ -18294,7 +18289,7 @@ function HtmlViewer({
                     title={viewerOnly ? viewerOnlyDisabledTitle : undefined}
                     onClick={() => runExportFormat('html')}
                   >
-                    <span className="share-menu-icon"><RemixIcon name="file-code-line" size={15} /></span>
+                    <span className="share-menu-icon"><Icon name="file-code" size={15} /></span>
                     <span>{t('fileViewer.exportHtml')}</span>
                   </button>
                   {showMarkdownExport ? (
@@ -18307,7 +18302,7 @@ function HtmlViewer({
                         fireShareExport('markdown', () => exportAsMd(source ?? '', exportTitle));
                       }}
                     >
-                      <span className="share-menu-icon"><RemixIcon name="file-line" size={15} /></span>
+                      <span className="share-menu-icon"><Icon name="file" size={15} /></span>
                       <span>{t('fileViewer.exportMd')}</span>
                     </button>
                   ) : null}
@@ -19379,7 +19374,7 @@ function HtmlViewer({
                             void loadCloudflareZones();
                           }}
                         >
-                          <RemixIcon name="refresh-line" size={13} />
+                          <Icon name="refresh" size={13} />
                           {cloudflareZonesLoading ? t('fileViewer.cloudflareZonesLoading') : t('fileViewer.cloudflareZonesRefresh')}
                         </button>
                       </span>
@@ -20915,7 +20910,7 @@ function MarkdownViewer({
                       exportAsMd(text, exportTitle);
                     }}
                   >
-                    <span className="share-menu-icon"><RemixIcon name="file-line" size={15} /></span>
+                    <span className="share-menu-icon"><Icon name="file" size={15} /></span>
                     <span>{t('fileViewer.exportMd')}</span>
                   </button>
                 </div>

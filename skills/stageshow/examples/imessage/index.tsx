@@ -1,4 +1,4 @@
-import { ArrowUp, ChevronLeft, Mic, Plus, Video } from 'lucide-react'
+import { ArrowUpIcon as ArrowUp, CaretLeftIcon as ChevronLeft, MicrophoneIcon as Mic, PlusIcon as Plus, VideoIcon as Video } from '@phosphor-icons/react'
 import { Stage, Phone, Thread, Bubble, Stamp, Receipt, Keyboard, type Act, Avatar } from '../../kit'
 import './imessage.css'
 
