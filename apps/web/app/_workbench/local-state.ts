@@ -15,6 +15,27 @@ export function resetWorkbenchSnapshots() {
   writes.clear();
 }
 
+export function getSnapshotVersion(key: LocalKey, project?: string): string | null {
+  return snapshots.get(endpoint(key, project))?.version ?? null;
+}
+
+/**
+ * Applies a remote Realtime snapshot if its version differs from the cached
+ * version. Returns true when the local cache was updated (i.e. remote change).
+ */
+export function applyRemoteSnapshot(
+  key: LocalKey,
+  version: string,
+  data: unknown,
+  project?: string,
+): boolean {
+  const url = endpoint(key, project);
+  const current = snapshots.get(url);
+  if (current?.version === version) return false;
+  snapshots.set(url, { version, data });
+  return true;
+}
+
 function endpoint(key: LocalKey, project?: string) {
   if (cloudWorkbenchEnabled) return cloudEndpoint('state', { collection: key, project: project ?? '' });
   return '/api/workbench/local-state/' + key + (project ? '?project=' + encodeURIComponent(project) : '');

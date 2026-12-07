@@ -230,18 +230,93 @@ export default async function handler(req: Request, res: ServerResponse) {
     // A publishable/anon token cannot pass GoTrue's user endpoint.
     await database(session, '/auth/v1/user');
 
+    if (action === 'workspaces' && method === 'GET') {
+      const [workspaces, members] = await Promise.all([
+        database<Array<{ id: string; name: string; created_at: string; updated_at: string }>>(
+          session,
+          '/rest/v1/proto_workspaces?select=id,name,created_at,updated_at&order=created_at.asc&limit=50',
+        ),
+        database<Array<{ workspace_id: string; user_id: string; email: string; role: string; joined_at: string }>>(
+          session,
+          '/rest/v1/proto_workspace_members?select=workspace_id,user_id,email,role,joined_at&order=joined_at.asc&limit=250',
+        ),
+      ]);
+      const byWorkspace = new Map<string, Array<{ user_id: string; email: string; role: string }>>();
+      for (const m of members) {
+        const list = byWorkspace.get(m.workspace_id) ?? [];
+        list.push({ user_id: m.user_id, email: m.email, role: m.role });
+        byWorkspace.set(m.workspace_id, list);
+      }
+      res.end(JSON.stringify(workspaces.map(ws => ({
+        ...ws,
+        members: byWorkspace.get(ws.id) ?? [],
+      }))));
+      return;
+    }
+    if (action === 'workspaces' && method === 'POST') {
+      const body = await readBody(req);
+      const { name } = body;
+      requireValue(typeof name === 'string' && name.trim() && name.trim().length <= 80, 'Enter a workspace name under 80 characters.');
+      const workspace = await rpc<{ id: string }>(session, 'proto_create_workspace', { p_name: name });
+      requireValue(workspace?.id && uuid.test(workspace.id), 'Could not create this workspace.', 503);
+      res.statusCode = 201;
+      res.end(JSON.stringify(workspace));
+      return;
+    }
+    if (action === 'invite') {
+      const workspaceId = query.get('workspace');
+      requireValue(workspaceId && uuid.test(workspaceId), 'Workspace not found.', 404);
+      if (method === 'POST') {
+        const body = await readBody(req).catch(() => ({} as Record<string, unknown>));
+        const role = body.role === 'viewer' ? 'viewer' : 'editor';
+        const invite = await rpc<{ token: string }>(session, 'proto_create_invite', {
+          p_workspace: workspaceId,
+          p_role: role,
+        });
+        requireValue(invite?.token && uuid.test(invite.token), 'Could not create an invite link.', 503);
+        res.end(JSON.stringify(invite));
+        return;
+      }
+      if (method === 'DELETE') {
+        await rpc(session, 'proto_revoke_invite', { p_workspace: workspaceId });
+        res.end(JSON.stringify({ revoked: true }));
+        return;
+      }
+    }
+    if (action === 'join' && method === 'POST') {
+      const body = await readBody(req);
+      const { token } = body;
+      requireValue(typeof token === 'string' && uuid.test(token), 'Invite link is invalid or expired.');
+      const joined = await rpc<{ workspace_id: string; name: string; role: string }>(session, 'proto_accept_invite', { p_token: token });
+      requireValue(joined?.workspace_id, 'Invite link is invalid or expired.');
+      res.end(JSON.stringify(joined));
+      return;
+    }
+
     if (action === 'projects' && method === 'GET') {
-      const projects = await database(session, '/rest/v1/proto_projects?select=id,title,entry_file,updated_at&order=updated_at.desc&limit=100');
+      const workspaceId = query.get('workspace');
+      let path = '/rest/v1/proto_projects?select=id,title,entry_file,workspace_id,updated_at&order=updated_at.desc&limit=100';
+      if (workspaceId) {
+        requireValue(uuid.test(workspaceId), 'Workspace not found.', 404);
+        path = `/rest/v1/proto_projects?workspace_id=eq.${workspaceId}&select=id,title,entry_file,workspace_id,updated_at&order=updated_at.desc&limit=100`;
+      }
+      const projects = await database(session, path);
       res.end(JSON.stringify(projects));
       return;
     }
     if (action === 'projects' && method === 'POST') {
       const body = await readBody(req);
-      const { title, entry } = body;
+      const { title, entry, workspace } = body;
       const files = validateFiles(body.files);
       requireValue(typeof title === 'string' && title.trim() && title.trim().length <= 100, 'Enter a project name under 100 characters.');
       requireValue(typeof entry === 'string' && isPreviewFile(entry) && Object.hasOwn(files, entry), 'Invalid project entry.');
-      const project = await rpc<{ id: string }>(session, 'proto_create_project', { p_title: title, p_entry: entry, p_files: files });
+      requireValue(workspace === undefined || workspace === null || (typeof workspace === 'string' && uuid.test(workspace)), 'Invalid workspace.');
+      const project = await rpc<{ id: string }>(session, 'proto_create_project', {
+        p_title: title,
+        p_entry: entry,
+        p_files: files,
+        ...(typeof workspace === 'string' ? { p_workspace: workspace } : {}),
+      });
       requireValue(project?.id && uuid.test(project.id), 'Could not create this project.', 503);
       res.statusCode = 201;
       res.end(JSON.stringify(project));
@@ -252,7 +327,7 @@ export default async function handler(req: Request, res: ServerResponse) {
     requireValue(projectId && uuid.test(projectId), 'Project not found.', 404);
     if (action === 'project' && method === 'GET') {
       const [project] = await database<unknown[]>(session,
-        `/rest/v1/proto_projects?id=eq.${projectId}&select=id,title,entry_file,updated_at`);
+        `/rest/v1/proto_projects?id=eq.${projectId}&select=id,title,entry_file,workspace_id,updated_at`);
       requireValue(project, 'Project not found.', 404);
       res.end(JSON.stringify(project));
       return;

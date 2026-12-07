@@ -56,7 +56,8 @@ import {
   jsxTreeToVisualLayers,
 } from './react-screen-bridge';
 import styles from './workbench.module.css';
-import { loadLocalState, saveLocalState } from './local-state';
+import { applyRemoteSnapshot, loadLocalState, saveLocalState } from './local-state';
+import { subscribeProjectRealtime, type OnlineCollaborator, type ProjectRealtimeHandle } from '../../src/runtime/cloud-realtime';
 import { Button as ArcButton } from './arc/button';
 import { AgentComposer, type ComposerOptions, type ElementMention } from './agent-composer';
 import { loadWorkbenchBoard, ScreensBoard } from './screens-board';
@@ -226,6 +227,8 @@ export function Workbench({
   const [spacingGuides, setSpacingGuides] = useState<SpacingGuide[]>([]);
   const [inlineEditingId, setInlineEditingId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
+  const [collaborators, setCollaborators] = useState<OnlineCollaborator[]>([]);
+  const realtimeRef = useRef<ProjectRealtimeHandle | null>(null);
   const reactPreviewRef = useRef<ReactTailwindPreviewHandle>(null);
   const [reactHoverOid, setReactHoverOid] = useState<string | null>(null);
   const [reactAltPressed, setReactAltPressed] = useState(false);
@@ -472,6 +475,53 @@ export function Workbench({
       conversationRef.current.scrollTop = conversationRef.current.scrollHeight;
     }
   }, [turns.length, panel, collapsed]);
+  useEffect(() => {
+    if (!cloud || !source?.id || !localLoaded) return;
+    const handle = subscribeProjectRealtime({
+      projectId: source.id,
+      initialTab: tab,
+      onCollaborators: setCollaborators,
+      onRemoteState: ({ collection, version, data }) => {
+        if (!applyRemoteSnapshot(collection, version, data, source.id)) return;
+        const isRevisionList = (value: unknown): value is Revision[] =>
+          Array.isArray(value) &&
+          value.length > 0 &&
+          value.every(
+            item =>
+              item &&
+              typeof item === 'object' &&
+              typeof (item as Revision).id === 'number' &&
+              Boolean((item as Revision).files) &&
+              typeof (item as Revision).files === 'object',
+          );
+        if (collection === 'revisions' && isRevisionList(data)) {
+          const wasOnLatest = revisionId === latestRevision.current;
+          setRevisions(data);
+          const nextLatest = data[data.length - 1];
+          if (wasOnLatest && nextLatest) {
+            setRevisionId(nextLatest.id);
+          }
+          setNotice('Synced latest changes from teammate');
+        } else if (collection === 'annotations' && data && typeof data === 'object' && Array.isArray((data as { items?: unknown }).items)) {
+          setAnnotations((data as { items: UIAnnotation[] }).items);
+          setNotice('Synced annotations from teammate');
+        }
+      },
+    });
+    realtimeRef.current = handle;
+    return () => {
+      handle.unsubscribe();
+      realtimeRef.current = null;
+      setCollaborators([]);
+    };
+    // Subscribe once per loaded cloud project; tab updates flow through updatePresence below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cloud, source?.id, localLoaded]);
+
+  useEffect(() => {
+    realtimeRef.current?.updatePresence({ tab });
+  }, [tab]);
+
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(''), 2700);
@@ -1413,6 +1463,20 @@ export function Workbench({
             <ArcButton variant="ghost" size="sm" className={styles.button} aria-label="Use your own AI accounts" title="AI accounts" onClick={onOpenAiAccounts}>
               <UserCircle size={15} /> <span>AI accounts</span>
             </ArcButton>
+          )}
+          {cloud && collaborators.length > 0 && (
+            <div className={styles.presenceStrip} aria-label="Online teammates">
+              {collaborators.slice(0, 5).map(person => (
+                <span
+                  key={person.userId}
+                  className={styles.presenceAvatar}
+                  style={{ backgroundColor: person.color }}
+                  title={`${person.email}${person.isSelf ? ' (you)' : ''} · ${person.tab}`}
+                >
+                  {person.initials}
+                </span>
+              ))}
+            </div>
           )}
           {cloud && <SharePreview project={projectKey} revision={revisionId} entry={currentFile}
             disabled={!localLoaded || runState !== 'idle'} />}

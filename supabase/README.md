@@ -4,8 +4,8 @@ Cloud mode reuses the static Workbench and adds one Vercel Function. Build with 
 
 ## Deploy
 
-1. Apply `migrations/20261207143831_cloud_workbench.sql` to a Supabase project. The migration installs owner-only RLS, versioned workspace state, public read-only snapshots and the per-account AI allowance.
-2. In Supabase Auth URL Configuration, set the site URL to the production hostname and allow its root URL as a sign-in redirect. Configure an SMTP provider before inviting people outside the Supabase organization. Supabase's default mail service is for testing with organization members.
+1. Apply `migrations/20261207143831_cloud_workbench.sql` and then `migrations/20261208004500_team_workspaces_realtime.sql` to a Supabase project. The migrations install team workspaces, invite links, member RLS policies, versioned workspace state, Supabase Realtime publication on `proto_project_state`, public read-only snapshots, and per-account AI allowance.
+2. In Supabase Auth → Providers → Email: enable **Email** sign-in and disable **Confirm email** so teammates can sign up with Email + Password and join shared invite links (`/?invite=<token>`) immediately without configuring an external SMTP provider.
 3. Add these variables to the cloud Vercel project and deploy with the repository's root `vercel.json`.
 
 | Variable | Use |

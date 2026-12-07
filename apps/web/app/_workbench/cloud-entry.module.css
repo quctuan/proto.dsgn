@@ -12,7 +12,19 @@
 .content h1 { margin: 0; font-size: 26px; text-wrap: balance; }
 .content p { text-wrap: pretty; overflow-wrap: anywhere; }
 .heading, .create > div { display: flex; align-items: center; gap: 10px; }
-.heading { justify-content: space-between; }
+.heading { justify-content: space-between; flex-wrap: wrap; }
+.headingActions { display: flex; align-items: center; gap: 8px; }
+.authTabs { display: inline-flex; gap: 4px; padding: 3px; margin: 16px 0 4px; border-radius: 9px; background: var(--surface); border: 1px solid var(--stroke); }
+.authTab { min-height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; cursor: pointer; }
+.authTab[aria-selected="true"] { background: var(--hover); color: var(--text); }
+.inviteBanner { margin: 12px 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--stroke); background: var(--surface); color: var(--text); font-size: 13px; }
+.workspaceBar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 16px 0 6px; }
+.workspacePills { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.workspacePill { min-height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--stroke); background: transparent; color: var(--muted); font-size: 12px; font-weight: 500; cursor: pointer; }
+.workspacePill[aria-selected="true"] { background: var(--hover); border-color: var(--control-stroke); color: var(--text); }
+.memberStrip { display: inline-flex; align-items: center; gap: 6px; }
+.memberAvatar { width: 24px; height: 24px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 600; color: #ffffff; border: 1px solid rgba(255, 255, 255, 0.16); }
+.memberCount { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .form, .create { display: grid; gap: 8px; margin: 20px 0; }
 .form { max-width: 360px; justify-items: start; }
 .form input, .create input {
