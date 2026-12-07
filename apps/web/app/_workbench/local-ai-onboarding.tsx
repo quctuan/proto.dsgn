@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AgentIcon } from '../../src/components/AgentIcon';
 import { ProtoWordmark } from '../../src/components/ProtoBrand';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
+import { SvgParticles } from '../../src/components/SvgParticles';
 import { fetchAgents } from '../../src/providers/registry';
 import { workbenchAgentStatus, type WorkbenchAgentId } from './agent-options';
 import styles from './local-ai-onboarding.module.css';
@@ -40,16 +41,6 @@ export function LocalAiOnboarding({ canGoBack = false, onContinue, onBack }: Loc
   } | null>(null);
   const [copiedCmd, setCopiedCmd] = useState(false);
   const pollRef = useRef<number | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-
-  // Respect prefers-reduced-motion for ambient showcase video
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      video.pause();
-    }
-  }, []);
 
   const checkProviders = useCallback(async () => {
     try {
@@ -453,19 +444,17 @@ export function LocalAiOnboarding({ canGoBack = false, onContinue, onBack }: Loc
         </footer>
       </section>
 
-      <aside className={styles.right} aria-hidden="true">
-        <video
-          ref={videoRef}
-          className={styles.showcaseVideo}
-          src="/workbench-demo/onboarding-showcase.mp4"
-          poster="/workbench-demo/onboarding-showcase-poster.jpg"
-          autoPlay
-          loop
-          muted
-          playsInline
-          preload="metadata"
-          data-testid="onboarding-showcase-video"
-        />
+      <aside className={styles.right} aria-label="Proto.dsgn interactive brand canvas">
+        <div className={styles.showcaseFrame} data-testid="onboarding-showcase-frame">
+          <div className={styles.showcaseMesh} aria-hidden="true">
+            <span className={styles.meshOrbA} />
+            <span className={styles.meshOrbB} />
+            <span className={styles.meshOrbC} />
+          </div>
+          <div className={styles.showcaseGlass}>
+            <SvgParticles />
+          </div>
+        </div>
       </aside>
     </main>
   );

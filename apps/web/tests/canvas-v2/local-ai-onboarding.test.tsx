@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 describe('LocalAiOnboarding ("Use your own AI")', () => {
-  it('lists Claude, ChatGPT, and Antigravity (no Coming soon rows), renders showcase video, and starts ChatGPT OAuth', async () => {
+  it('lists Claude, ChatGPT, and Antigravity (no Coming soon rows), renders framed SVG particles symbol, and starts ChatGPT OAuth', async () => {
     mockedFetchAgents.mockResolvedValue([
       { id: 'codex', name: 'Codex', available: true, authStatus: 'missing' } as never,
       { id: 'claude', name: 'Claude Code', available: false } as never,
@@ -55,8 +55,9 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
     expect(screen.queryByText('OpenCode')).not.toBeInTheDocument();
     expect(screen.queryByText('Other AI providers')).not.toBeInTheDocument();
 
-    const video = screen.getByTestId('onboarding-showcase-video');
-    expect(video).toHaveAttribute('src', '/workbench-demo/onboarding-showcase.mp4');
+    expect(screen.getByTestId('onboarding-showcase-frame')).toBeInTheDocument();
+    expect(screen.getByTestId('onboarding-svg-particles')).toBeInTheDocument();
+    expect(screen.queryByTestId('onboarding-showcase-video')).not.toBeInTheDocument();
 
     const continueBtn = screen.getByRole('button', { name: 'Continue' });
     await waitFor(() => {

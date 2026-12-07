@@ -166,6 +166,7 @@
 .turn { margin-top: 17px; }
 .agentMessage p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .agentBottom { flex: none; padding: 10px 14px 14px; min-width: 0; position: relative; z-index: 2; }
+.composerAnchor { position: relative; width: 100%; }
 .suggestionLabel { margin-bottom: 5px; color: var(--muted); font-size: 11px; font-weight: 600; }
 .quickActions { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 0 9px; }
 .shell .quickActions button { display: inline-flex; align-items: center; gap: 5px; min-height: 27px; border: 1px solid var(--stroke); border-radius: 999px; padding: 4px 8px; color: var(--muted); font-size: 11px; }

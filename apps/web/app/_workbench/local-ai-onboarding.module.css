@@ -18,7 +18,6 @@
   justify-content: space-between;
   padding: 28px 40px 32px;
   background: var(--proto-neutral-950, #0a0a0a);
-  border-right: 1px solid var(--proto-neutral-800, #262626);
   min-height: 100dvh;
   box-sizing: border-box;
 }
@@ -385,24 +384,150 @@
   }
 }
 
-/* ── Right Video Showcase Panel ───────────────────────────────────────────── */
+/* ── Right Framed Dark-Glass SVG Particles Stage (16px inset from top, right, bottom) ── */
 
 .right {
   position: relative;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #050507;
-  overflow: hidden;
+  padding: 16px 16px 16px 0;
+  background: #0a0a0a;
   min-height: 100dvh;
+  box-sizing: border-box;
+  overflow: hidden;
 }
 
-.showcaseVideo {
+.showcaseFrame {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: calc(100dvh - 32px);
+  border-radius: 16px;
+  background: #020203;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 24px 64px rgba(0, 0, 0, 0.72);
+  overflow: hidden;
+}
+
+/* Smooth continuously looping mesh gradient orbs underneath the dark frosted glass pane */
+.showcaseMesh {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.meshOrbA,
+.meshOrbB,
+.meshOrbC {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(54px);
+  will-change: transform;
+  pointer-events: none;
+}
+
+/* Cobalt blue orb — orbits bottom-left -> top-center -> lower-right -> bottom-left */
+.meshOrbA {
+  width: 68%;
+  height: 54%;
+  left: -12%;
+  bottom: -14%;
+  background: radial-gradient(circle, rgba(64, 126, 255, 0.68) 0%, rgba(64, 126, 255, 0.22) 45%, rgba(64, 126, 255, 0) 72%);
+  animation: meshOrbitA 11s ease-in-out infinite;
+}
+
+/* Cyan-teal orb — orbits bottom-right -> center-left -> top-right -> bottom-right */
+.meshOrbB {
+  width: 62%;
+  height: 50%;
+  right: -14%;
+  bottom: 4%;
+  background: radial-gradient(circle, rgba(38, 194, 214, 0.56) 0%, rgba(38, 194, 214, 0.18) 45%, rgba(38, 194, 214, 0) 72%);
+  animation: meshOrbitB 14s ease-in-out infinite;
+}
+
+/* Deep violet-indigo + silver highlight orb — orbits top-right -> bottom-center -> top-left -> top-right */
+.meshOrbC {
+  width: 60%;
+  height: 48%;
+  right: -8%;
+  top: -12%;
+  background: radial-gradient(circle, rgba(138, 96, 240, 0.54) 0%, rgba(180, 196, 232, 0.16) 46%, rgba(138, 96, 240, 0) 72%);
+  animation: meshOrbitC 16s ease-in-out infinite;
+}
+
+@keyframes meshOrbitA {
+  0% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(42%, -34%, 0) scale(1.14);
+  }
+  66% {
+    transform: translate3d(52%, 8%, 0) scale(0.94);
+  }
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+  }
+}
+
+@keyframes meshOrbitB {
+  0% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(-44%, -22%, 0) scale(1.12);
+  }
+  66% {
+    transform: translate3d(-18%, -52%, 0) scale(0.92);
+  }
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+  }
+}
+
+@keyframes meshOrbitC {
+  0% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(-38%, 48%, 0) scale(1.1);
+  }
+  66% {
+    transform: translate3d(-50%, 10%, 0) scale(0.95);
+  }
+  100% {
+    transform: translate3d(0%, 0%, 0) scale(1);
+  }
+}
+
+/* Pitch-dark frosted glass layer over the orbiting mesh orbs */
+.showcaseGlass {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
-  min-height: 100dvh;
-  object-fit: cover;
-  display: block;
+  background:
+    linear-gradient(
+      145deg,
+      rgba(255, 255, 255, 0.065) 0%,
+      rgba(255, 255, 255, 0.01) 28%,
+      rgba(255, 255, 255, 0) 56%,
+      rgba(255, 255, 255, 0.03) 100%
+    ),
+    radial-gradient(
+      ellipse 64% 58% at 50% 48%,
+      rgba(4, 4, 6, 0.68) 0%,
+      rgba(5, 5, 8, 0.5) 72%,
+      rgba(6, 6, 10, 0.42) 100%
+    );
+  backdrop-filter: blur(36px) saturate(165%);
+  -webkit-backdrop-filter: blur(36px) saturate(165%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
 }
 
 @media (max-width: 960px) {
@@ -427,5 +552,11 @@
   .helperButton,
   .helperLink {
     transition: none;
+  }
+
+  .meshOrbA,
+  .meshOrbB,
+  .meshOrbC {
+    animation: none;
   }
 }

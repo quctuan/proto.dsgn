@@ -114,4 +114,39 @@ function animate<T>(
   return { stop() {} };
 }
 
-export { AnimatePresence, MotionConfig, animate, motion, useIsPresent, useMotionValue, useReducedMotion };
+function useSpring<T>(source: MockMotionValue<T> | T): MockMotionValue<T> {
+  const initial = isMockMotionValue(source) ? (source.get() as T) : source;
+  return useMotionValue(initial);
+}
+
+function useTransform<T, R>(
+  source: MockMotionValue<T>,
+  transformerOrInput: ((value: T) => R) | T[],
+  output?: R[],
+): MockMotionValue<R> {
+  const val = source.get();
+  const resolved =
+    typeof transformerOrInput === 'function'
+      ? (transformerOrInput as (v: T) => R)(val)
+      : (output?.[0] as R);
+  return useMotionValue(resolved);
+}
+
+function useMotionValueEvent<T>(
+  _value: MockMotionValue<T>,
+  _event: string,
+  _callback: (latest: T) => void,
+) {}
+
+export {
+  AnimatePresence,
+  MotionConfig,
+  animate,
+  motion,
+  useIsPresent,
+  useMotionValue,
+  useMotionValueEvent,
+  useReducedMotion,
+  useSpring,
+  useTransform,
+};

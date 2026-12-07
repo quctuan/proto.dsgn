@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { PromptBox } from '../../app/_workbench/prompt-box';
 import { ProtoLogoMark, ProtoWordmark } from '../../src/components/ProtoBrand';
 import { ProtoLoader } from '../../src/components/ProtoLoader';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
+import { SvgParticles } from '../../src/components/SvgParticles';
 
 afterEach(() => {
   cleanup();
@@ -43,5 +45,25 @@ describe('Proto.dsgn brand & dark-glass loader', () => {
     rerender(<ProtoLoadingOverlay variant="panel" label="Building React + Tailwind preview…" />);
     expect(screen.getByTestId('proto-loading-overlay')).toHaveAttribute('data-variant', 'panel');
     expect(screen.getByText('Building React + Tailwind preview…')).toBeInTheDocument();
+  });
+
+  it('activates BorderBeam gradient around PromptBox on focus and deactivates on blur', () => {
+    const { container } = render(<PromptBox placeholder="Describe a change…" />);
+    const beam = container.querySelector('[data-beam]');
+    const textarea = screen.getByRole('textbox', { name: 'Describe a change…' });
+    expect(beam).toBeTruthy();
+    expect(beam).not.toHaveAttribute('data-active');
+
+    fireEvent.focus(textarea);
+    expect(beam).toHaveAttribute('data-active', '');
+
+    fireEvent.blur(textarea);
+    expect(beam).not.toHaveAttribute('data-active');
+  });
+
+  it('renders interactive SvgParticles canvas for the Proto.dsgn logo symbol', () => {
+    render(<SvgParticles />);
+    expect(screen.getByTestId('onboarding-svg-particles')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /Proto\.dsgn symbol particle field/i })).toBeInTheDocument();
   });
 });

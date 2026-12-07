@@ -15,6 +15,7 @@ import {
     type Variants,
 } from 'motion/react'
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import { BorderBeam } from 'border-beam'
 
 import styles from './prompt-box.module.css'
 
@@ -146,6 +147,7 @@ function PromptBox({
     const submitting = useRef(false)
 
     const [charging, setCharging] = useState(false)
+    const [focused, setFocused] = useState(false)
     const [level, setLevel] = useState(0)
     const [ghost, setGhost] = useState<Ghost | null>(null)
     const [sent, setSent] = useState<RGB>(NEUTRAL)
@@ -202,7 +204,7 @@ function PromptBox({
 
     useEffect(() => {
         const field = fieldRef.current
-        if (!field) {
+        if (!field || typeof ResizeObserver === 'undefined') {
             return
         }
         const observer = new ResizeObserver(() => setFieldWidth(field.offsetWidth))
@@ -367,14 +369,37 @@ function PromptBox({
     const effort = efforts[Math.min(level, top)] ?? QUICK_EFFORT
     const ready = canSend || streaming
 
+    const { onFocus: onRootFocus, onBlur: onRootBlur, ...restProps } = props
+
     return (
+        <BorderBeam
+            active={focused && !disabled && !reduced}
+            size="md"
+            colorVariant="colorful"
+            theme="dark"
+            borderRadius={17}
+            duration={2.4}
+            strength={0.95}
+            className={styles.beamWrap}
+        >
         <div
             data-slot="prompt-box"
             data-status={status}
+            data-focused={focused || undefined}
             data-charging={charging || undefined}
             data-disabled={disabled || undefined}
             className={[styles.root, className].filter(Boolean).join(" ")}
-            {...props}
+            onFocus={(event) => {
+                onRootFocus?.(event)
+                setFocused(true)
+            }}
+            onBlur={(event) => {
+                onRootBlur?.(event)
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                    setFocused(false)
+                }
+            }}
+            {...restProps}
         >
             {leading}
             <div className={styles.field}>
@@ -689,6 +714,7 @@ function PromptBox({
                 </div>
             </div>
         </div>
+        </BorderBeam>
     )
 }
 

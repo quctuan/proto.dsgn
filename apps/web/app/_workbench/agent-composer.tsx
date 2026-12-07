@@ -227,6 +227,8 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
         inputRef.current?.focus();
       }}><ArrowUpRight /> Try a prompt</button>
     </div>
+    <div className={styles.composerAnchor}>
+    {commands}
     <PromptBox inputRef={inputRef} value={value} onValueChange={changeValue}
       onSubmit={async message => {
         if (menu === 'actions' && slashQuery.test(message)) return false;
@@ -287,9 +289,9 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
           <button className={styles.iconButton} type="button" aria-label={listening ? 'Stop voice input' : 'Start voice input'}
             title={listening ? 'Stop voice input' : 'Voice input'} aria-pressed={listening} onClick={toggleVoice}><Mic /></button>
         </div>
-        {commands}
       </>}
     />
+    </div>
     {!ready && menu !== 'models' && <p className={styles.voiceStatus} role="status">Open the model picker to check your agent connection.</p>}
     {menu === 'models' && <WorkbenchModelPicker id={modelPickerId} trigger={modelButton} agents={agents} value={choice}
       onChange={onChoiceChange} onClose={() => setMenu(null)} renderConnection={renderConnection} />}
