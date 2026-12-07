@@ -72,7 +72,9 @@ export function WorkbenchEntry() {
   }
 
   if (!route) return <ProtoLoadingOverlay variant="fullscreen" label="Starting proto.dsgn…" />;
-  if (cloudWorkbenchEnabled) return <CloudEntry project={route.project} share={route.share} invite={route.invite} />;
+  if (cloudWorkbenchEnabled) {
+    return <CloudEntry project={route.project} share={route.share} invite={route.invite} signin={route.signin} />;
+  }
   if (route.projects) return <ProjectsApp />;
   if (showAiOnboarding) {
     return (

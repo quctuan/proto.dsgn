@@ -3569,6 +3569,12 @@ export async function startServer({
       return res.status(403).json({ error: 'Server initializing' });
     }
 
+    // Local AI Bridge routes perform their own strict loopback-peer + trusted-cloud-origin check.
+    // NOTE: `req.path` is mount-relative (`/api` prefix stripped).
+    if (/^\/workbench\/(?:bridge-health|codex-login|claude-login|antigravity-login)$/.test(req.path)) {
+      return next();
+    }
+
     const ports = allowedBrowserPorts(resolvedPort);
     // Paired browser-extension origins are persisted in library_tokens and
     // seeded into this in-memory allowlist at boot / on pairing.

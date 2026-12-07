@@ -1499,7 +1499,7 @@ export function Workbench({
         <div className={styles.breadcrumb}><a href="/" aria-label="Dashboard" className={styles.brand}><ProtoWordmark size={19} fontSize={15} /></a><span className={styles.slash}>/</span><strong>{projectTitle}</strong></div>
         <div className={styles.headerActions}>
           {agentProject && agentProject.id !== source?.id && <a className={styles.agentProjectLink} href={`/workbench-demo?project=${encodeURIComponent(agentProject.id)}`}>Agent project</a>}
-          {!cloud && onOpenAiAccounts && (
+          {onOpenAiAccounts && (
             <ArcButton variant="ghost" size="sm" className={styles.button} aria-label="Use your own AI accounts" title="AI accounts" onClick={onOpenAiAccounts}>
               <UserCircle size={15} /> <span>AI accounts</span>
             </ArcButton>
@@ -1659,10 +1659,10 @@ export function Workbench({
                     hoverOid={reactHoverOid}
                     altPressed={reactAltPressed}
                     isolated={false}
-                    editEnabled={!collapsed && (panel === 'Visual Edit' || (Boolean(cloud) && pickingForChat))}
+                    editEnabled={!collapsed && (panel === 'Visual Edit' || pickingForChat)}
                     title={`Preview · ${screenName(screen)}`}
                     onSelectOid={oid => {
-                      if (cloud && pickingForChat && oid) {
+                      if (pickingForChat && oid) {
                         const target = jsxNodeToManualEditTarget(files[currentFile] ?? '', oid);
                         if (target) addMention(screen, target, true);
                         return;

@@ -392,7 +392,7 @@ export function VisualEditPanel({
       if (!(await persist(commitBase, result.source))) return false;
       if (result.oidRemap && onOidRemap) onOidRemap(result.oidRemap);
       discard();
-      setStatus(isReactTailwind ? 'Auto-saved' : 'Saved');
+      setStatus('Saved');
       return true;
     } catch {
       setLocalError('Could not save changes. Your draft is still here.');
@@ -403,17 +403,6 @@ export function VisualEditPanel({
     }
   }
   saveRef.current = save;
-
-  // React+Tailwind AST engine auto-commits changes cleanly after idle/blur
-  // (pausing while scrubbing or dragging color pickers so preview stays 60fps).
-  useEffect(() => {
-    if (!isReactTailwind) return;
-    if (!dirty || blocked || readOnly || live || openColorKey || savingRef.current) return;
-    const timer = window.setTimeout(() => {
-      void saveRef.current();
-    }, 180);
-    return () => window.clearTimeout(timer);
-  }, [isReactTailwind, dirty, blocked, readOnly, live, openColorKey, edits]);
 
   // If an external edit (AI Agent or direct canvas gesture) updates a React+Tailwind file,
   // rebase instead of locking the inspector panel.
@@ -430,7 +419,6 @@ export function VisualEditPanel({
   function leave(): Promise<boolean> {
     if (savingRef.current || busy || uploading || pending) return Promise.resolve(false);
     if (!dirty) { discard(); return Promise.resolve(true); }
-    if (isReactTailwind && !blocked && !readOnly) return save();
     return new Promise((resolve) => setPending({ resolve }));
   }
 
@@ -2032,27 +2020,12 @@ export function VisualEditPanel({
             <Icon name="redo" size={14} />
           </button>
           <span className={styles.actionsSpacer} />
-          {isReactTailwind ? (
-            <>
-              <span className={styles.status} aria-live="polite">
-                {saving || busy ? 'Syncing…' : dirty ? 'Pending…' : status || 'Auto-saved'}
-              </span>
-              {dirty && (
-                <button type="button" className={styles.primaryBtn} disabled={blocked || readOnly} onClick={() => void save()}>
-                  Save now
-                </button>
-              )}
-            </>
-          ) : (
-            <>
-              <button type="button" className={styles.secondaryBtn} disabled={!dirty || saving || busy} onClick={discard}>
-                Discard
-              </button>
-              <button type="button" className={styles.primaryBtn} disabled={!dirty || blocked || readOnly} onClick={() => void save()}>
-                {saving || busy ? 'Saving…' : 'Save'}
-              </button>
-            </>
-          )}
+          <button type="button" className={styles.secondaryBtn} disabled={!dirty || saving || busy} onClick={discard}>
+            Discard
+          </button>
+          <button type="button" className={styles.primaryBtn} disabled={!dirty || blocked || readOnly} onClick={() => void save()}>
+            {saving || busy ? 'Saving…' : 'Save'}
+          </button>
         </div>
       </footer>
 

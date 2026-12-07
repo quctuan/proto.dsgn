@@ -3,8 +3,75 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import type { Express, Request, Response } from 'express';
-import { requireLocalDaemonRequest } from '../http/local-daemon-request.js';
+import type { Express, NextFunction, Request, Response } from 'express';
+import { sendApiError } from '../http/api-errors.js';
+import {
+  isLoopbackHostname,
+  isLoopbackPeerAddress,
+  localOriginFromHeader,
+  normalizeLocalAuthority,
+  requireLocalDaemonRequest,
+} from '../http/local-daemon-request.js';
+
+const DEFAULT_TRUSTED_CLOUD_ORIGINS = ['https://proto-dsgn-cloud.vercel.app'];
+
+function allowedBridgeOrigin(originHeader: string | undefined): string | null {
+  if (originHeader === undefined) return null;
+  const local = localOriginFromHeader(originHeader);
+  if (local) return local;
+  const trimmed = originHeader.trim();
+  if (!trimmed || trimmed === 'null' || trimmed.includes(',')) return null;
+  const configured = (process.env.OD_ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const allowed = new Set([...DEFAULT_TRUSTED_CLOUD_ORIGINS, ...configured]);
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (parsed.pathname !== '/' || parsed.search || parsed.hash || parsed.username || parsed.password) return null;
+    return allowed.has(parsed.origin) ? parsed.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+export function requireWorkbenchBridgeRequest(req: Request, res: Response, next: NextFunction): void | Response {
+  if (!isLoopbackPeerAddress(req.socket?.remoteAddress)) {
+    return sendApiError(res, 403, 'FORBIDDEN', 'request peer must be a loopback address', {
+      details: { peer: 'remoteAddress' },
+    });
+  }
+
+  const host = normalizeLocalAuthority(req.get('host'));
+  if (!host || !isLoopbackHostname(host.hostname)) {
+    return sendApiError(res, 403, 'FORBIDDEN', 'request host must be a loopback daemon address', {
+      details: { header: 'host' },
+    });
+  }
+
+  const originHeader = req.get('origin');
+  const trustedOrigin = allowedBridgeOrigin(originHeader);
+  if (originHeader !== undefined && !trustedOrigin) {
+    return sendApiError(res, 403, 'FORBIDDEN', 'request origin is not an allowed local or cloud workbench origin', {
+      details: { header: 'origin' },
+    });
+  }
+
+  res.setHeader('Vary', 'Origin');
+  if (trustedOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', trustedOrigin);
+  }
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Private-Network', 'true');
+  res.setHeader('Access-Control-Max-Age', '600');
+
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+  next();
+}
 
 const collections = new Map([
   ['revisions', 'array'], ['comments', 'array'], ['annotations', 'array'],
@@ -82,8 +149,14 @@ export function registerWorkbenchLocalRoutes(app: Express, dataDir: string) {
   const writes = new Map<string, Promise<unknown>>();
   let login: ReturnType<typeof beginCodexLogin> | undefined;
 
-  app.get('/api/workbench/codex-login', requireLocalDaemonRequest, (req, res) => {
-    if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to check sign-in.' });
+  app.options('/api/workbench/bridge-health', requireWorkbenchBridgeRequest);
+  app.get('/api/workbench/bridge-health', requireWorkbenchBridgeRequest, (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, bridge: 'proto-local', version: '0.25.1' });
+  });
+
+  app.options('/api/workbench/codex-login', requireWorkbenchBridgeRequest);
+  app.get('/api/workbench/codex-login', requireWorkbenchBridgeRequest, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     execFile('codex', ['login', 'status'], { cwd: dataDir, timeout: 5_000 }, (error, stdout, stderr) => {
       const code = (error as NodeJS.ErrnoException | null)?.code;
@@ -93,8 +166,8 @@ export function registerWorkbenchLocalRoutes(app: Express, dataDir: string) {
     });
   });
 
-  app.get('/api/workbench/claude-login', requireLocalDaemonRequest, (req, res) => {
-    if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to check sign-in.' });
+  app.options('/api/workbench/claude-login', requireWorkbenchBridgeRequest);
+  app.get('/api/workbench/claude-login', requireWorkbenchBridgeRequest, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     execFile('claude', ['auth', 'status'], { cwd: dataDir, timeout: 5_000 }, (error, stdout, stderr) => {
       const code = (error as NodeJS.ErrnoException | null)?.code;
@@ -105,8 +178,7 @@ export function registerWorkbenchLocalRoutes(app: Express, dataDir: string) {
     });
   });
 
-  app.post('/api/workbench/claude-login', requireLocalDaemonRequest, (req, res) => {
-    if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to sign in.' });
+  app.post('/api/workbench/claude-login', requireWorkbenchBridgeRequest, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     execFile('claude', ['--version'], { cwd: dataDir, timeout: 4_000 }, (error) => {
       const code = (error as NodeJS.ErrnoException | null)?.code;
@@ -125,8 +197,8 @@ export function registerWorkbenchLocalRoutes(app: Express, dataDir: string) {
     });
   });
 
-  app.get('/api/workbench/antigravity-login', requireLocalDaemonRequest, (req, res) => {
-    if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to check sign-in.' });
+  app.options('/api/workbench/antigravity-login', requireWorkbenchBridgeRequest);
+  app.get('/api/workbench/antigravity-login', requireWorkbenchBridgeRequest, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     execFile('agy', ['--version'], { cwd: dataDir, timeout: 4_000 }, (error) => {
       const code = (error as NodeJS.ErrnoException | null)?.code;
@@ -135,8 +207,7 @@ export function registerWorkbenchLocalRoutes(app: Express, dataDir: string) {
     });
   });
 
-  app.post('/api/workbench/antigravity-login', requireLocalDaemonRequest, (req, res) => {
-    if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to sign in.' });
+  app.post('/api/workbench/antigravity-login', requireWorkbenchBridgeRequest, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     execFile('agy', ['--version'], { cwd: dataDir, timeout: 4_000 }, (error) => {
       const code = (error as NodeJS.ErrnoException | null)?.code;
@@ -155,8 +226,7 @@ export function registerWorkbenchLocalRoutes(app: Express, dataDir: string) {
     });
   });
 
-  app.post('/api/workbench/codex-login', requireLocalDaemonRequest, async (req, res) => {
-    if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to sign in.' });
+  app.post('/api/workbench/codex-login', requireWorkbenchBridgeRequest, async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
       login?.stop();

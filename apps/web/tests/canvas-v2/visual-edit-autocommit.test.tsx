@@ -8,7 +8,6 @@ import { VisualEditPanel } from '../../src/components/VisualEditPanel';
 
 afterEach(() => {
   cleanup();
-  vi.useRealTimers();
 });
 
 const SAMPLE_TSX = `export default function Hero() {
@@ -19,9 +18,8 @@ const SAMPLE_TSX = `export default function Hero() {
   );
 }`;
 
-describe('VisualEditPanel react-tailwind auto-commit & conflict-free rebase', () => {
-  it('auto-commits text edits to TSX via AST patch without requiring Save click and triggers onOidRemap', async () => {
-    vi.useFakeTimers();
+describe('VisualEditPanel react-tailwind manual Save/Discard & conflict-free rebase', () => {
+  it('holds edits as a draft until Save is clicked, patches TSX via AST, and supports Discard', async () => {
     const tree = listJsxTree(SAMPLE_TSX, 'src/Hero.tsx');
     const h1Oid = tree[0]!.children[0]!.oid;
     const target = jsxNodeToManualEditTarget(SAMPLE_TSX, h1Oid, {
@@ -55,19 +53,27 @@ describe('VisualEditPanel react-tailwind auto-commit & conflict-free rebase', ()
       />,
     );
 
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+
     const textInput = screen.getByDisplayValue('Welcome');
     fireEvent.change(textInput, { target: { value: 'Hello World' } });
 
+    // No auto-save — waits for explicit Save
     expect(persist).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeEnabled();
+    const saveBtn = screen.getByRole('button', { name: 'Save' });
+    expect(saveBtn).toBeEnabled();
 
     await act(async () => {
-      vi.advanceTimersByTime(250);
+      fireEvent.click(saveBtn);
     });
 
     expect(persist).toHaveBeenCalledTimes(1);
     const [, nextSource] = persist.mock.calls[0] as [string, string];
     expect(nextSource).toContain('Hello World');
     expect(nextSource).not.toContain('Welcome');
+    expect(screen.getByText('Saved')).toBeInTheDocument();
   });
 
   it('never displays the legacy conflict lock banner when TSX source updates externally', () => {
@@ -122,6 +128,7 @@ describe('VisualEditPanel react-tailwind auto-commit & conflict-free rebase', ()
     );
 
     expect(screen.queryByText(/This file changed elsewhere/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/Auto-saved/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Auto-saved/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
   });
 });

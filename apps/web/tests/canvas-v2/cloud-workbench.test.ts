@@ -3,6 +3,7 @@ import type { AgentStreamEvent } from '@open-design/contracts';
 import { CloudAPIDriver } from '../../src/runtime/cloud-api-driver';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { collaboratorColor, collaboratorInitials } from '../../src/runtime/cloud-realtime';
+import { bridgeUrl, LOCAL_BRIDGE_ORIGIN, probeLocalBridge } from '../../src/runtime/local-ai-bridge';
 import { cloudRequest } from '../../src/runtime/workbench-cloud';
 import { applyRemoteSnapshot, getSnapshotVersion, resetWorkbenchSnapshots } from '../../app/_workbench/local-state';
 
@@ -73,5 +74,26 @@ describe('Cloud Workbench', () => {
     const newer = applyRemoteSnapshot('revisions', 'ver-2', [{ id: 1, files: {} }, { id: 2, files: {} }], 'proj-1');
     expect(newer).toBe(true);
     expect(getSnapshotVersion('revisions', 'proj-1')).toBe('ver-2');
+  });
+
+  it('resolves Local AI Bridge URLs and probes bridge health in cloud mode', async () => {
+    expect(bridgeUrl('/api/workbench/codex-login', '')).toBe('/api/workbench/codex-login');
+    expect(bridgeUrl('/api/workbench/codex-login', LOCAL_BRIDGE_ORIGIN)).toBe(
+      `${LOCAL_BRIDGE_ORIGIN}/api/workbench/codex-login`,
+    );
+
+    const local = await probeLocalBridge({ cloudMode: false });
+    expect(local).toEqual({ reachable: true, baseUrl: '' });
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true, version: '0.25.1' }), { status: 200 }),
+    );
+    const cloudReachable = await probeLocalBridge({ cloudMode: true });
+    expect(cloudReachable).toEqual({ reachable: true, baseUrl: LOCAL_BRIDGE_ORIGIN, version: '0.25.1' });
+
+    fetchSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const cloudOffline = await probeLocalBridge({ cloudMode: true });
+    expect(cloudOffline).toEqual({ reachable: false, baseUrl: LOCAL_BRIDGE_ORIGIN });
+    fetchSpy.mockRestore();
   });
 });

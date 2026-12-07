@@ -4,6 +4,7 @@ import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr
 import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
 import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
 import { SignOutIcon as SignOut } from '@phosphor-icons/react/dist/ssr/SignOut';
+import { UserCircleIcon as UserCircle } from '@phosphor-icons/react/dist/ssr/UserCircle';
 import { UserPlusIcon as UserPlus } from '@phosphor-icons/react/dist/ssr/UserPlus';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
@@ -14,6 +15,8 @@ import { SvgParticles } from '../../src/components/SvgParticles';
 import { cloudConnection, cloudEndpoint, cloudError, cloudJson, cloudRequest } from '../../src/runtime/workbench-cloud';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { collaboratorColor, collaboratorInitials } from '../../src/runtime/cloud-realtime';
+import type { WorkbenchAgentId } from './agent-options';
+import { LOCAL_AI_ONBOARDED_KEY, LocalAiOnboarding } from './local-ai-onboarding';
 import { loadLocalState, resetWorkbenchSnapshots } from './local-state';
 import type { Revision } from './version-history';
 import { Workbench, type WorkbenchSource } from './workbench';
@@ -45,18 +48,38 @@ export function CloudWorkbenchEntry({
   project,
   share,
   invite = null,
+  signin = false,
 }: {
   project: string | null;
   share: string | null;
   invite?: string | null;
+  signin?: boolean;
 }) {
   if (share) return <SharedPreview token={share} />;
-  return <CloudWorkspace project={project} invite={invite} />;
+  return <CloudWorkspace project={project} invite={invite} signin={signin} />;
 }
 
-function CloudWorkspace({ project, invite }: { project: string | null; invite: string | null }) {
+function readAiOnboarded(): boolean {
+  try {
+    return window.localStorage.getItem(LOCAL_AI_ONBOARDED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function CloudWorkspace({
+  project,
+  invite,
+  signin,
+}: {
+  project: string | null;
+  invite: string | null;
+  signin: boolean;
+}) {
   const [connection, setConnection] = useState<Connection>();
   const [error, setError] = useState('');
+  const [aiOnboarded, setAiOnboarded] = useState<boolean>(() => readAiOnboarded());
+  const [showAiOnboarding, setShowAiOnboarding] = useState<boolean>(signin);
   useEffect(() => {
     let active = true;
     let unsubscribe: (() => void) | undefined;
@@ -74,6 +97,28 @@ function CloudWorkspace({ project, invite }: { project: string | null; invite: s
     return () => { active = false; unsubscribe?.(); };
   }, []);
 
+  function finishAiOnboarding(preferredAgent: WorkbenchAgentId | null) {
+    try {
+      window.localStorage.setItem(LOCAL_AI_ONBOARDED_KEY, '1');
+      if (preferredAgent) {
+        const existing = window.localStorage.getItem('proto.dsgn:model');
+        if (!existing) {
+          window.localStorage.setItem(
+            'proto.dsgn:model',
+            JSON.stringify({ agentId: preferredAgent, modelId: '', reasoning: '', serviceTier: '' }),
+          );
+        }
+      }
+    } catch { /* ignore storage errors */ }
+    setAiOnboarded(true);
+    setShowAiOnboarding(false);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('signin')) {
+      url.searchParams.delete('signin');
+      window.history.replaceState(window.history.state, '', url);
+    }
+  }
+
   if (error) {
     return (
       <WorkspaceShell>
@@ -89,19 +134,50 @@ function CloudWorkspace({ project, invite }: { project: string | null; invite: s
       </main>
     );
   }
+  // Step 1: Email + Password Sign in / Create account
   if (!connection.session) return <SignIn auth={connection.auth} hasInvite={Boolean(invite)} />;
+
+  // Step 2: Choose AI Agent ("Use your own AI" via Local AI Bridge)
+  if (showAiOnboarding || (!project && !aiOnboarded)) {
+    return (
+      <LocalAiOnboarding
+        cloudMode
+        canGoBack={aiOnboarded}
+        onContinue={(agent) => finishAiOnboarding(agent)}
+        onBack={() => finishAiOnboarding(null)}
+      />
+    );
+  }
+
+  // Step 4: Project detail (Workbench) vs Step 3: Team Workspaces & Projects hub
   return project
-    ? <CloudProjectEntry key={connection.session.user.id + project} id={project} aiAvailable={connection.aiAvailable} />
-    : <ProjectList key={connection.session.user.id} connection={connection} invite={invite} />;
+    ? (
+      <CloudProjectEntry
+        key={connection.session.user.id + project}
+        id={project}
+        aiAvailable={connection.aiAvailable}
+        onOpenAiAccounts={() => setShowAiOnboarding(true)}
+      />
+    )
+    : (
+      <ProjectList
+        key={connection.session.user.id}
+        connection={connection}
+        invite={invite}
+        onOpenAiAccounts={() => setShowAiOnboarding(true)}
+      />
+    );
 }
 
 function WorkspaceShell({
   children,
   email,
+  onOpenAiAccounts,
   onSignOut,
 }: {
   children: React.ReactNode;
   email?: string;
+  onOpenAiAccounts?: () => void;
   onSignOut?: () => void;
 }) {
   return (
@@ -110,9 +186,15 @@ function WorkspaceShell({
         <a href="/" aria-label="proto.dsgn" className={styles.brandLink}>
           <ProtoWordmark size={19} fontSize={15} />
         </a>
-        {(email || onSignOut) && (
+        {(email || onOpenAiAccounts || onSignOut) && (
           <div className={styles.headerRight}>
             {email && <span className={styles.userEmail} title={email}>{email}</span>}
+            {onOpenAiAccounts && (
+              <button type="button" className={styles.ghostCta} onClick={onOpenAiAccounts}>
+                <UserCircle size={15} />
+                <span>AI accounts</span>
+              </button>
+            )}
             {onSignOut && (
               <button type="button" className={styles.ghostCta} onClick={onSignOut}>
                 <SignOut size={14} />
@@ -288,7 +370,15 @@ function SignIn({ auth, hasInvite }: { auth: SupabaseClient; hasInvite: boolean 
   );
 }
 
-function ProjectList({ connection, invite }: { connection: Connection; invite: string | null }) {
+function ProjectList({
+  connection,
+  invite,
+  onOpenAiAccounts,
+}: {
+  connection: Connection;
+  invite: string | null;
+  onOpenAiAccounts: () => void;
+}) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>();
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [projects, setProjects] = useState<Project[]>();
@@ -416,7 +506,7 @@ function ProjectList({ connection, invite }: { connection: Connection; invite: s
   const userEmail = connection.session?.user.email;
 
   return (
-    <WorkspaceShell email={userEmail} onSignOut={() => void signOut()}>
+    <WorkspaceShell email={userEmail} onOpenAiAccounts={onOpenAiAccounts} onSignOut={() => void signOut()}>
       <div className={styles.heading}>
         <div className={styles.headingMeta}>
           <h1 className={styles.headingTitle}>{activeWorkspace ? activeWorkspace.name : 'Team Workspace'}</h1>
@@ -565,7 +655,15 @@ function ProjectList({ connection, invite }: { connection: Connection; invite: s
   );
 }
 
-function CloudProjectEntry({ id, aiAvailable }: { id: string; aiAvailable: boolean }) {
+function CloudProjectEntry({
+  id,
+  aiAvailable,
+  onOpenAiAccounts,
+}: {
+  id: string;
+  aiAvailable: boolean;
+  onOpenAiAccounts: () => void;
+}) {
   const [source, setSource] = useState<WorkbenchSource>();
   const [error, setError] = useState('');
   useEffect(() => {
@@ -581,7 +679,7 @@ function CloudProjectEntry({ id, aiAvailable }: { id: string; aiAvailable: boole
     }).catch(cause => { if (active) setError(message(cause)); });
     return () => { active = false; };
   }, [id, aiAvailable]);
-  if (source) return <Workbench source={source} />;
+  if (source) return <Workbench source={source} onOpenAiAccounts={onOpenAiAccounts} />;
   return (
     <WorkspaceShell>
       {error ? (

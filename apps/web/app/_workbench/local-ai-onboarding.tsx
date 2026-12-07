@@ -10,6 +10,11 @@ import { ProtoWordmark } from '../../src/components/ProtoBrand';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { SvgParticles } from '../../src/components/SvgParticles';
 import { fetchAgents } from '../../src/providers/registry';
+import {
+  bridgeUrl,
+  LOCAL_BRIDGE_INSTALL_COMMAND,
+  probeLocalBridge,
+} from '../../src/runtime/local-ai-bridge';
 import { workbenchAgentStatus, type WorkbenchAgentId } from './agent-options';
 import styles from './local-ai-onboarding.module.css';
 
@@ -23,11 +28,22 @@ interface ProviderState {
 export interface LocalAiOnboardingProps {
   /** True when opened from inside the Workbench (shows "Back"); false on initial launch (shows "Skip for now"). */
   canGoBack?: boolean;
+  /** True when rendered on Cloud — connects to the teammate's local daemon at 127.0.0.1:29576. */
+  cloudMode?: boolean;
   onContinue: (preferredAgent: WorkbenchAgentId | null) => void;
   onBack: () => void;
 }
 
-export function LocalAiOnboarding({ canGoBack = false, onContinue, onBack }: LocalAiOnboardingProps) {
+export function LocalAiOnboarding({
+  canGoBack = false,
+  cloudMode = false,
+  onContinue,
+  onBack,
+}: LocalAiOnboardingProps) {
+  const [bridgeState, setBridgeState] = useState<'checking' | 'connected' | 'offline'>(
+    cloudMode ? 'checking' : 'connected',
+  );
+  const bridgeBaseRef = useRef<string>('');
   const [claude, setClaude] = useState<ProviderState>({ status: 'checking', installed: false });
   const [codex, setCodex] = useState<ProviderState>({ status: 'checking', installed: false });
   const [antigravity, setAntigravity] = useState<ProviderState>({ status: 'checking', installed: false });
@@ -44,20 +60,33 @@ export function LocalAiOnboarding({ canGoBack = false, onContinue, onBack }: Loc
 
   const checkProviders = useCallback(async () => {
     try {
+      const bridge = await probeLocalBridge({ cloudMode });
+      bridgeBaseRef.current = bridge.baseUrl;
+
+      if (cloudMode && !bridge.reachable) {
+        setBridgeState('offline');
+        setCodex({ installed: false, status: 'unavailable' });
+        setClaude({ installed: false, status: 'unavailable' });
+        setAntigravity({ installed: false, status: 'unavailable' });
+        return;
+      }
+
+      setBridgeState('connected');
+      const base = bridge.baseUrl;
       const [agents, codexRes, claudeRes, agyRes] = await Promise.all([
-        fetchAgents({ throwOnError: false }),
-        fetch('/api/workbench/codex-login', { cache: 'no-store' })
+        cloudMode ? Promise.resolve([]) : fetchAgents({ throwOnError: false }),
+        fetch(bridgeUrl('/api/workbench/codex-login', base), { cache: 'no-store' })
           .then(async (r) => (r.ok ? ((await r.json()) as { installed?: boolean; connected?: boolean }) : null))
           .catch(() => null),
-        fetch('/api/workbench/claude-login', { cache: 'no-store' })
+        fetch(bridgeUrl('/api/workbench/claude-login', base), { cache: 'no-store' })
           .then(async (r) => (r.ok ? ((await r.json()) as { installed?: boolean; connected?: boolean }) : null))
           .catch(() => null),
-        fetch('/api/workbench/antigravity-login', { cache: 'no-store' })
+        fetch(bridgeUrl('/api/workbench/antigravity-login', base), { cache: 'no-store' })
           .then(async (r) => (r.ok ? ((await r.json()) as { installed?: boolean; connected?: boolean }) : null))
           .catch(() => null),
       ]);
 
-      const codexAgentStatus = workbenchAgentStatus(agents, 'codex');
+      const codexAgentStatus = cloudMode ? 'unavailable' : workbenchAgentStatus(agents, 'codex');
       const codexConnected = codexRes?.connected === true || codexAgentStatus === 'ready';
       const codexInstalled = codexRes?.installed === true || codexAgentStatus !== 'unavailable';
       setCodex({
@@ -68,7 +97,7 @@ export function LocalAiOnboarding({ canGoBack = false, onContinue, onBack }: Loc
         setCodexAuthUrl(null);
       }
 
-      const claudeAgentStatus = workbenchAgentStatus(agents, 'claude');
+      const claudeAgentStatus = cloudMode ? 'unavailable' : workbenchAgentStatus(agents, 'claude');
       const claudeConnected = claudeRes?.connected === true || claudeAgentStatus === 'ready';
       const claudeInstalled = claudeRes?.installed === true || claudeAgentStatus !== 'unavailable';
       setClaude({
@@ -76,7 +105,7 @@ export function LocalAiOnboarding({ canGoBack = false, onContinue, onBack }: Loc
         status: claudeConnected ? 'ready' : claudeInstalled ? 'signed-out' : 'unavailable',
       });
 
-      const agyAgentStatus = workbenchAgentStatus(agents, 'antigravity');
+      const agyAgentStatus = cloudMode ? 'unavailable' : workbenchAgentStatus(agents, 'antigravity');
       const agyConnected = agyRes?.connected === true || agyAgentStatus === 'ready';
       const agyInstalled = agyRes?.installed === true || agyAgentStatus !== 'unavailable';
       setAntigravity({
@@ -84,11 +113,12 @@ export function LocalAiOnboarding({ canGoBack = false, onContinue, onBack }: Loc
         status: agyConnected ? 'ready' : agyInstalled ? 'signed-out' : 'unavailable',
       });
     } catch {
+      if (cloudMode) setBridgeState('offline');
       setCodex((prev) => (prev.status === 'checking' ? { installed: false, status: 'unavailable' } : prev));
       setClaude((prev) => (prev.status === 'checking' ? { installed: false, status: 'unavailable' } : prev));
       setAntigravity((prev) => (prev.status === 'checking' ? { installed: false, status: 'unavailable' } : prev));
     }
-  }, []);
+  }, [cloudMode]);
 
   useEffect(() => {
     void checkProviders();
@@ -121,11 +151,32 @@ export function LocalAiOnboarding({ canGoBack = false, onContinue, onBack }: Loc
     };
   }, [codexAuthUrl, codex.status, checkProviders]);
 
+  async function ensureBridgeReady(): Promise<string | null> {
+    if (!cloudMode) return '';
+    if (bridgeState === 'connected' && bridgeBaseRef.current) return bridgeBaseRef.current;
+    const bridge = await probeLocalBridge({ cloudMode: true });
+    bridgeBaseRef.current = bridge.baseUrl;
+    if (!bridge.reachable) {
+      setBridgeState('offline');
+      setHelper({
+        tone: 'info',
+        message:
+          'Start Proto Local Agent on your computer to connect your personal Claude, ChatGPT, or Antigravity subscription, then click Check connection.',
+        command: LOCAL_BRIDGE_INSTALL_COMMAND,
+      });
+      return null;
+    }
+    setBridgeState('connected');
+    return bridge.baseUrl;
+  }
+
   async function handleSignInCodex() {
     setSigningIn('codex');
     setHelper(null);
     try {
-      const response = await fetch('/api/workbench/codex-login', { method: 'POST' });
+      const base = await ensureBridgeReady();
+      if (base === null) return;
+      const response = await fetch(bridgeUrl('/api/workbench/codex-login', base), { method: 'POST' });
       const data = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
       if (!response.ok || !data.url) {
         setHelper({
@@ -158,7 +209,9 @@ export function LocalAiOnboarding({ canGoBack = false, onContinue, onBack }: Loc
     setSigningIn('claude');
     setHelper(null);
     try {
-      const response = await fetch('/api/workbench/claude-login', { method: 'POST' });
+      const base = await ensureBridgeReady();
+      if (base === null) return;
+      const response = await fetch(bridgeUrl('/api/workbench/claude-login', base), { method: 'POST' });
       const data = (await response.json().catch(() => ({}))) as {
         installed?: boolean;
         command?: string;
@@ -196,7 +249,9 @@ export function LocalAiOnboarding({ canGoBack = false, onContinue, onBack }: Loc
     setSigningIn('antigravity');
     setHelper(null);
     try {
-      const response = await fetch('/api/workbench/antigravity-login', { method: 'POST' });
+      const base = await ensureBridgeReady();
+      if (base === null) return;
+      const response = await fetch(bridgeUrl('/api/workbench/antigravity-login', base), { method: 'POST' });
       const data = (await response.json().catch(() => ({}))) as {
         installed?: boolean;
         command?: string;
@@ -270,7 +325,17 @@ export function LocalAiOnboarding({ canGoBack = false, onContinue, onBack }: Loc
           </div>
           <div className={styles.statusPill} role="status">
             <span className={styles.statusDot} data-connected={hasConnected} aria-hidden="true" />
-            <span>{hasConnected ? 'Subscription connected' : 'Local mode'}</span>
+            <span>
+              {hasConnected
+                ? 'Subscription connected'
+                : cloudMode
+                  ? bridgeState === 'offline'
+                    ? 'Local agent offline'
+                    : bridgeState === 'checking'
+                      ? 'Checking local agent…'
+                      : 'Local agent ready'
+                  : 'Local mode'}
+            </span>
           </div>
         </header>
 
@@ -383,50 +448,59 @@ export function LocalAiOnboarding({ canGoBack = false, onContinue, onBack }: Loc
             </div>
           </div>
 
-          {helper && (
-            <div
-              className={styles.helperBox}
-              data-tone={helper.tone}
-              role={helper.tone === 'error' ? 'alert' : 'status'}
-            >
-              <span>{helper.message}</span>
-              {helper.command && (
-                <div className={styles.commandRow}>
-                  <code>{helper.command}</code>
+          {(helper || (cloudMode && bridgeState === 'offline')) && (() => {
+            const activeHelper = helper ?? {
+              tone: 'info' as const,
+              message:
+                'Start Proto Local Agent on your computer to connect your personal Claude, ChatGPT, or Antigravity subscription — or click Skip for now to enter your Team Workspace.',
+              command: LOCAL_BRIDGE_INSTALL_COMMAND,
+            };
+            const isBridgeOffline = cloudMode && bridgeState === 'offline';
+            return (
+              <div
+                className={styles.helperBox}
+                data-tone={activeHelper.tone}
+                role={activeHelper.tone === 'error' ? 'alert' : 'status'}
+              >
+                <span>{activeHelper.message}</span>
+                {activeHelper.command && (
+                  <div className={styles.commandRow}>
+                    <code>{activeHelper.command}</code>
+                    <button
+                      type="button"
+                      className={styles.helperButton}
+                      aria-label="Copy terminal command"
+                      onClick={() => void copyCommand(activeHelper.command!)}
+                    >
+                      {copiedCmd ? <Check size={12} /> : <Copy size={12} />}
+                      <span>{copiedCmd ? 'Copied' : 'Copy'}</span>
+                    </button>
+                  </div>
+                )}
+                <div className={styles.helperActions}>
+                  {activeHelper.url && (
+                    <a
+                      href={activeHelper.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={styles.helperLink}
+                    >
+                      <span>Open sign-in page</span>
+                      <ArrowUpRight size={12} />
+                    </a>
+                  )}
                   <button
                     type="button"
                     className={styles.helperButton}
-                    aria-label="Copy terminal command"
-                    onClick={() => void copyCommand(helper.command!)}
+                    onClick={() => void checkProviders()}
                   >
-                    {copiedCmd ? <Check size={12} /> : <Copy size={12} />}
-                    <span>{copiedCmd ? 'Copied' : 'Copy'}</span>
+                    <RefreshCw size={12} />
+                    <span>{isBridgeOffline ? 'Check connection' : 'Check sign-in'}</span>
                   </button>
                 </div>
-              )}
-              <div className={styles.helperActions}>
-                {helper.url && (
-                  <a
-                    href={helper.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={styles.helperLink}
-                  >
-                    <span>Open sign-in page</span>
-                    <ArrowUpRight size={12} />
-                  </a>
-                )}
-                <button
-                  type="button"
-                  className={styles.helperButton}
-                  onClick={() => void checkProviders()}
-                >
-                  <RefreshCw size={12} />
-                  <span>Check sign-in</span>
-                </button>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
 
         <footer className={styles.footer}>

@@ -14,6 +14,7 @@ const mockedFetchAgents = vi.mocked(fetchAgents);
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  mockedFetchAgents.mockClear();
 });
 
 afterEach(() => {
@@ -122,6 +123,50 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
     expect(onContinue).toHaveBeenCalledWith('codex');
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('probes the Local AI Bridge in cloudMode and shows Connected when local daemon responds', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === 'http://127.0.0.1:29576/api/workbench/bridge-health') {
+        return new Response(JSON.stringify({ ok: true, bridge: 'proto-local', version: '0.25.1' }), { status: 200 });
+      }
+      if (url === 'http://127.0.0.1:29576/api/workbench/codex-login') {
+        return new Response(JSON.stringify({ installed: true, connected: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ installed: false, connected: false }), { status: 200 });
+    });
+
+    const onContinue = vi.fn();
+    const onBack = vi.fn();
+    render(<LocalAiOnboarding cloudMode onContinue={onContinue} onBack={onBack} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('codex-connected')).toHaveTextContent('Connected');
+    });
+    expect(mockedFetchAgents).not.toHaveBeenCalled();
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'http://127.0.0.1:29576/api/workbench/bridge-health',
+      expect.objectContaining({ cache: 'no-store' }),
+    );
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  });
+
+  it('shows Local agent offline helper and keeps Skip for now enabled in cloudMode when local daemon is unreachable', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
+
+    const onContinue = vi.fn();
+    const onBack = vi.fn();
+    render(<LocalAiOnboarding cloudMode onContinue={onContinue} onBack={onBack} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Local agent offline')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: /Check connection/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 });
