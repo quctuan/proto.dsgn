@@ -283,6 +283,27 @@ export function buildThinSensorScript(frameId: string): string {
           scheduleMeasure();
         }
         break;
+      case 'proto-canvas-v2:set-freeze': {
+        const STYLE_ID = 'od-annotation-freeze-style';
+        const existing = document.getElementById(STYLE_ID);
+        if (data.frozen) {
+          if (!existing) {
+            const style = document.createElement('style');
+            style.id = STYLE_ID;
+            style.textContent = '*, *::before, *::after { animation-play-state: paused !important; transition: none !important; scroll-behavior: auto !important; }';
+            (document.head || document.documentElement).appendChild(style);
+          }
+          document.querySelectorAll('video').forEach((v) => {
+            if (!v.paused) { v.dataset.odFrozenVideo = 'true'; try { v.pause(); } catch {} }
+          });
+        } else {
+          if (existing) existing.remove();
+          document.querySelectorAll('video[data-od-frozen-video="true"]').forEach((v) => {
+            delete v.dataset.odFrozenVideo; try { v.play(); } catch {}
+          });
+        }
+        break;
+      }
     }
   });
 

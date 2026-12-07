@@ -39,6 +39,8 @@ export interface ReactTailwindPreviewHandle {
   ) => void;
   clearOptimistic: (oid?: ElementOid) => void;
   startInlineText: (oid: ElementOid) => void;
+  setAnimationFreeze: (frozen: boolean) => void;
+  getIframeElement: () => HTMLIFrameElement | null;
 }
 
 export interface ReactTailwindPreviewFrameProps {
@@ -116,6 +118,12 @@ export const ReactTailwindPreviewFrame = forwardRef<
       },
       startInlineText(oid) {
         postToIframe({ type: 'proto-canvas-v2:start-inline-text', oid });
+      },
+      setAnimationFreeze(frozen) {
+        postToIframe({ type: 'proto-canvas-v2:set-freeze', frozen });
+      },
+      getIframeElement() {
+        return iframeRef.current;
       },
     }),
     [postToIframe],

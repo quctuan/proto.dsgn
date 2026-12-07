@@ -7,8 +7,8 @@ import type { Express, Request, Response } from 'express';
 import { requireLocalDaemonRequest } from '../http/local-daemon-request.js';
 
 const collections = new Map([
-  ['revisions', 'array'], ['comments', 'array'], ['board', 'object'],
-  ['flow', 'object'], ['agent', 'object'],
+  ['revisions', 'array'], ['comments', 'array'], ['annotations', 'array'],
+  ['board', 'object'], ['flow', 'object'], ['agent', 'object'],
 ]);
 
 async function readState(file: string) {

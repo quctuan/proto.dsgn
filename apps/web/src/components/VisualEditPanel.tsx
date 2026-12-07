@@ -25,7 +25,7 @@ import {
   AlignEndHorizontal, AlignEndVertical, AlignJustify, AlignLeft, AlignRight,
   AlignStartHorizontal, AlignStartVertical, ArrowDown, ArrowRight,
   ChevronDown, Eye, EyeOff, FlipHorizontal2, FlipVertical2, Grid2X2, Italic,
-  Layers2, LayoutGrid, Maximize2, Minus, Plus, RotateCw, Scan,
+  Layers2, LayoutGrid, Maximize2, MessageSquarePlus, Minus, Plus, RotateCw, Scan,
   Sparkles, SplitSquareHorizontal, Square, Strikethrough, Underline, WrapText,
 } from 'lucide-react';
 import { Icon } from './Icon';
@@ -103,9 +103,10 @@ function stripUnit(raw: string): string {
 export function VisualEditPanel({
   source, fileName, target, ancestry, candidates, busy, readOnly, error, previewError,
   preview, persist, pick, onClose, register, openAI, history, onClearSelection, uploadImage, onEditableTarget,
-  onOidRemap, themeTokens,
+  onOidRemap, themeTokens, onAnnotateTarget,
 }: {
   onEditableTarget?: (id: string | null) => void;
+  onAnnotateTarget?: (target: ManualEditTarget) => void;
   onOidRemap?: (remap: Record<ElementOid, ElementOid>) => void;
   themeTokens?: CustomThemeTokens;
   source: string | null;
@@ -870,6 +871,19 @@ export function VisualEditPanel({
               onClick={() => setPromptOpen((v) => !v)}
             >
               <Sparkles size={14} aria-hidden="true" />
+            </button>
+          )}
+          {target && onAnnotateTarget && !readOnly && (
+            <button
+              type="button"
+              className={styles.iconBtn}
+              aria-label="Create UI annotation"
+              data-tip="Annotate element"
+              data-tip-pos="bottom"
+              data-tip-align="end"
+              onClick={() => onAnnotateTarget(target)}
+            >
+              <MessageSquarePlus size={14} aria-hidden="true" />
             </button>
           )}
           {target && (

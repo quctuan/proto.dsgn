@@ -62,7 +62,8 @@
 .headerActions { flex-shrink: 0; gap: 7px; }
 .demoLabel { white-space: nowrap; font-size: 11px; color: var(--muted); margin-right: 7px; }
 .shell .button, .shell .iconButton, .shell .primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none; min-height: 32px; border: 1px solid var(--stroke); border-radius: 7px; background: var(--raised); padding: 0 9px; white-space: nowrap; }
-.shell .iconButton { width: 32px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
+.shell .iconButton { position: relative; width: 32px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
+.iconBadge { position: absolute; top: 2px; right: 2px; min-width: 14px; height: 14px; padding: 0 3px; border-radius: 999px; background: #6366f1; color: #fff; font-size: 9px; font-weight: 700; line-height: 14px; text-align: center; pointer-events: none; }
 .iconButton svg, .button svg, .tabs svg, .quickActions svg, .artifact > svg { width: 15px; height: 15px; }
 .shell .button:hover:not(:disabled), .shell .iconButton:hover:not(:disabled) { background: var(--hover); }
 .shell .iconButton[aria-pressed="true"] { color: var(--accent); background: var(--accent-surface); }

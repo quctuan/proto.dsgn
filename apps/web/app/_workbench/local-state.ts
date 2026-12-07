@@ -1,4 +1,4 @@
-type LocalKey = 'agent' | 'board' | 'comments' | 'flow' | 'revisions';
+type LocalKey = 'agent' | 'annotations' | 'board' | 'comments' | 'flow' | 'revisions';
 type Snapshot = { version: string | null; data: unknown };
 
 const snapshots = new Map<string, Snapshot>();

@@ -97,7 +97,8 @@ export type HostToSensorMessage =
         attrs?: Record<string, string | null>;
       };
     }
-  | { type: 'proto-canvas-v2:clear-optimistic'; frameId: string; oid?: string };
+  | { type: 'proto-canvas-v2:clear-optimistic'; frameId: string; oid?: string }
+  | { type: 'proto-canvas-v2:set-freeze'; frameId: string; frozen: boolean };
 
 export function isSensorToHostMessage(data: unknown): data is SensorToHostMessage {
   return (
