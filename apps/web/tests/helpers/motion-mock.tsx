@@ -1,4 +1,15 @@
-import { forwardRef, type ComponentProps, type ElementType } from 'react';
+import { forwardRef, useRef, type ComponentProps, type ElementType } from 'react';
+
+interface MockMotionValue<T> {
+  __isMotionValue: true;
+  get(): T;
+  set(next: T): void;
+  jump(next: T): void;
+}
+
+function isMockMotionValue(value: unknown): value is MockMotionValue<unknown> {
+  return typeof value === 'object' && value !== null && '__isMotionValue' in value;
+}
 
 function AnimatePresence({ children }: { children?: React.ReactNode }) {
   return <>{children}</>;
@@ -41,10 +52,19 @@ const motionHandler: ProxyHandler<object> = {
         transition: _transition,
         layout: _layout,
         layoutId: _layoutId,
+        custom: _custom,
+        style,
         ...rest
       } = props as Record<string, unknown>;
+      let resolvedStyle: Record<string, unknown> | undefined;
+      if (style && typeof style === 'object') {
+        resolvedStyle = {};
+        for (const [k, v] of Object.entries(style as Record<string, unknown>)) {
+          resolvedStyle[k] = isMockMotionValue(v) ? v.get() : v;
+        }
+      }
       const Tag = prop as ElementType;
-      return <Tag ref={ref} {...rest} />;
+      return <Tag ref={ref} style={resolvedStyle} {...rest} />;
     });
     Component.displayName = `motion.${prop}`;
     componentCache.set(prop, Component);
@@ -60,4 +80,38 @@ function useReducedMotion(): boolean {
   return false;
 }
 
-export { AnimatePresence, MotionConfig, motion, useReducedMotion };
+function useIsPresent(): boolean {
+  return true;
+}
+
+function useMotionValue<T>(initial: T): MockMotionValue<T> {
+  const ref = useRef<MockMotionValue<T> | null>(null);
+  if (!ref.current) {
+    let current = initial;
+    ref.current = {
+      __isMotionValue: true,
+      get: () => current,
+      set: (next: T) => {
+        current = next;
+      },
+      jump: (next: T) => {
+        current = next;
+      },
+    };
+  }
+  return ref.current;
+}
+
+function animate<T>(
+  target: MockMotionValue<T> | unknown,
+  next: T,
+  options?: { onComplete?: () => void },
+) {
+  if (isMockMotionValue(target)) {
+    target.set(next);
+  }
+  options?.onComplete?.();
+  return { stop() {} };
+}
+
+export { AnimatePresence, MotionConfig, animate, motion, useIsPresent, useMotionValue, useReducedMotion };

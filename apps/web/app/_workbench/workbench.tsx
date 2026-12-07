@@ -1,15 +1,11 @@
 'use client';
 
-import { DownloadSimpleIcon as ArrowDownToLine } from '@phosphor-icons/react/dist/ssr/DownloadSimple';
 import { ArrowRightIcon as ArrowRight } from '@phosphor-icons/react/dist/ssr/ArrowRight';
 import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
-import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
-import { CaretDownIcon as ChevronDown } from '@phosphor-icons/react/dist/ssr/CaretDown';
 import { CodeIcon as Code2 } from '@phosphor-icons/react/dist/ssr/Code';
 import { EyeIcon as Eye } from '@phosphor-icons/react/dist/ssr/Eye';
 import { FileCodeIcon as FileCode } from '@phosphor-icons/react/dist/ssr/FileCode';
 import { GitBranchIcon as GitBranch } from '@phosphor-icons/react/dist/ssr/GitBranch';
-import { ClockCounterClockwiseIcon as History } from '@phosphor-icons/react/dist/ssr/ClockCounterClockwise';
 import { StackIcon as Layers } from '@phosphor-icons/react/dist/ssr/Stack';
 import { ChatCircleIcon as MessageSquare } from '@phosphor-icons/react/dist/ssr/ChatCircle';
 import { ChatTextIcon as MessageSquareCode } from '@phosphor-icons/react/dist/ssr/ChatText';
@@ -61,6 +57,8 @@ import { Button as ArcButton } from './arc/button';
 import { AgentComposer, type ComposerOptions, type ElementMention } from './agent-composer';
 import { ScreensBoard, type PinAnchor } from './screens-board';
 import { ViewportPicker, viewportPreset, type ViewportId } from './viewport-picker';
+import { ExportMenu } from './export-menu';
+import { VersionHistoryMenu, type Revision } from './version-history';
 import { UserFlow } from './user-flow';
 import type { CommentThread, CommentActions } from './comment-thread';
 import {
@@ -101,7 +99,7 @@ const panelTabs = [
 ] as const;
 type Panel = typeof panelTabs[number]['title'];
 
-type Revision = { id: number; label: string; files: Files };
+
 type Turn = Omit<WorkbenchTurnRequest, 'options'> & {
   options: Omit<ComposerOptions, 'files'> & { files: { name: string }[] };
   response: string;
@@ -111,7 +109,10 @@ type AgentState = { project: WorkbenchProject | null; history: ChatMessage[]; tu
 
 function isRevisionHistory(saved: Revision[], starterFiles: Files) {
   return Array.isArray(saved) && saved.length > 0 && saved.every(item => item && typeof item.id === 'number'
-    && typeof item.label === 'string' && Object.keys(starterFiles).every(name => typeof item.files?.[name as FileName] === 'string'));
+    && typeof item.label === 'string'
+    && (item.createdAt === undefined || typeof item.createdAt === 'number')
+    && (item.bookmarked === undefined || typeof item.bookmarked === 'boolean')
+    && Object.keys(starterFiles).every(name => typeof item.files?.[name as FileName] === 'string'));
 }
 
 function IconButton({ children, label, active, onClick }: { children: ReactNode; label: string; active?: boolean; onClick: () => void }) {
@@ -146,9 +147,10 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   const [collapsed, setCollapsed] = useState(false);
   const [screen, setScreen] = useState<Screen>(startScreen);
   const [device, setDevice] = useState<ViewportId>('responsive');
-  const [revisions, setRevisions] = useState<Revision[]>([{ id: 1, label: projectTitle, files: starterFiles }]);
+  const [revisions, setRevisions] = useState<Revision[]>(() => [{ id: 1, label: projectTitle, files: starterFiles, createdAt: Date.now() }]);
   const [revisionId, setRevisionId] = useState(1);
-  const [revisionMenu, setRevisionMenu] = useState(false);
+  const revisionsRef = useRef(revisions);
+  revisionsRef.current = revisions;
   const [frameEpoch, setFrameEpoch] = useState(0);
   const [codeFile, setCodeFile] = useState<FileName>(screenFile(startScreen));
   const [codeDrafts, setCodeDrafts] = useState<Partial<Record<FileName, string>>>({});
@@ -216,8 +218,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   const attached = useRef<(() => void) | undefined>();
   const conversationRef = useRef<HTMLDivElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
-  const historyRef = useRef<HTMLDivElement>(null);
-  const historyTrigger = useRef<HTMLButtonElement>(null);
+
   const revision = revisions.find(item => item.id === revisionId) ?? revisions[0]!;
   const latest = revisions[revisions.length - 1]!;
   const latestRevision = useRef(latest.id);
@@ -436,24 +437,6 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  useEffect(() => {
-    if (!revisionMenu) return;
-    function closeOutside(event: PointerEvent) {
-      if (event.target instanceof Node && !historyRef.current?.contains(event.target)) setRevisionMenu(false);
-    }
-    function closeOnEscape(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return;
-      setRevisionMenu(false);
-      historyTrigger.current?.focus();
-    }
-    document.addEventListener('pointerdown', closeOutside);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOutside);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [revisionMenu]);
-
   function afterVisualEdit(action: () => void, onStay?: () => void) {
     const controls = visualControls.current;
     if (!controls) { action(); return; }
@@ -571,7 +554,6 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       setRevisionId(id);
       setMentions([]);
       setPickingForChat(false);
-      setRevisionMenu(false);
       setCodeDrafts({});
       setCurrentScreen(screen);
     });
@@ -583,6 +565,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     try {
       await saveLocalState('revisions', history, source?.id);
       latestRevision.current = history[history.length - 1]!.id;
+      revisionsRef.current = history;
       setRevisions(history);
     } finally {
       savingRevision.current = false;
@@ -590,22 +573,93 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   }
 
   async function commit(next: Files, label: string) {
-    if (latestRevision.current !== latest.id) {
+    const currentList = revisionsRef.current;
+    const head = currentList[currentList.length - 1]!;
+    if (latestRevision.current !== head.id) {
       setNotice('The canvas changed. Try again on the latest version.');
       return;
     }
-    const id = latest.id + 1;
-    const nextHistory = [...revisions, { id, label, files: next }];
+    const id = head.id + 1;
+    const nextHistory: Revision[] = [...currentList, { id, label, files: next, createdAt: Date.now() }];
     try { await persistRevisions(nextHistory); } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not save the local revision.');
       return;
     }
     setRevisionId(id);
-    setRevisionMenu(false);
     clearSelection();
     setMentions([]);
     setPickingForChat(false);
     return id;
+  }
+
+  async function updateRevisionMetadata(
+    id: number,
+    updater: (item: Revision) => Revision,
+    successNotice?: string,
+  ) {
+    const previous = revisionsRef.current;
+    const nextHistory = previous.map((item) => (item.id === id ? updater(item) : item));
+    revisionsRef.current = nextHistory;
+    setRevisions(nextHistory);
+    try {
+      await saveLocalState('revisions', nextHistory, source?.id);
+      if (successNotice) setNotice(successNotice);
+    } catch (error) {
+      revisionsRef.current = previous;
+      setRevisions(previous);
+      setNotice(error instanceof Error ? error.message : 'Could not update version history.');
+    }
+  }
+
+  async function renameRevision(id: number, nextLabel: string) {
+    const trimmed = nextLabel.trim();
+    if (!trimmed) return;
+    await updateRevisionMetadata(id, (item) => ({ ...item, label: trimmed }), `Renamed v${id}`);
+  }
+
+  async function toggleBookmarkRevision(id: number) {
+    const target = revisionsRef.current.find((item) => item.id === id);
+    if (!target) return;
+    const nextBookmarked = !target.bookmarked;
+    await updateRevisionMetadata(
+      id,
+      (item) => ({ ...item, bookmarked: nextBookmarked }),
+      nextBookmarked ? `Bookmarked v${id}` : `Removed bookmark on v${id}`,
+    );
+  }
+
+  function returnRevision(targetId: number) {
+    if (runState !== 'idle') return;
+    afterVisualEdit(() => {
+      if (Object.keys(codeDrafts).length && !window.confirm('Discard unsaved code changes?')) return;
+      const target = revisionsRef.current.find((item) => item.id === targetId);
+      if (!target) return;
+      void (async () => {
+        if (source) {
+          const headFiles = revisionsRef.current[revisionsRef.current.length - 1]!.files;
+          for (const [fileName, nextContent] of Object.entries(target.files)) {
+            if (headFiles[fileName as FileName] === nextContent) continue;
+            const result = await writeProjectTextFileDetailed(source.id, fileName, nextContent, {
+              versionSource: 'manual',
+              versionLabel: `Returned to v${target.id}`,
+            });
+            if (!result.ok) {
+              setNotice(result.message);
+              return;
+            }
+            if (projectRef.current?.id === source.id) {
+              projectRef.current.synced[fileName as FileName] = nextContent;
+            }
+          }
+        }
+        const newId = await commit({ ...target.files }, `Returned to v${target.id}`);
+        if (newId !== undefined) {
+          setCodeDrafts({});
+          setCurrentScreen(screen);
+          setNotice(`Returned to v${target.id} (saved as v${newId})`);
+        }
+      })();
+    });
   }
 
   function attachPreview() {
@@ -946,7 +1000,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       if (!result.ok) { setVisualError(result.message); return false; }
       if (projectRef.current?.id === source.id) projectRef.current.synced[file] = next;
     }
-    const saved = { id: latest.id + 1, label: 'Visual Edit', files: { ...files, [file]: next } };
+    const saved: Revision = { id: latest.id + 1, label: `Visual edits to ${file}`, files: { ...files, [file]: next }, createdAt: Date.now() };
     const history = [...revisions, saved];
     try {
       await persistRevisions(history);
@@ -1108,16 +1162,6 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     onResolve: (id, replyId) => updateComment(id, replyId, item => ({ resolved: !item.resolved })),
     onAddToChat: addContext,
   };
-
-  function exportHtml() {
-    const url = URL.createObjectURL(new Blob([doc.replaceAll('src="/workbench-demo/', `src="${window.location.origin}/workbench-demo/`)], { type: 'text/html' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = screenFile(screen);
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setNotice('Downloaded current screen HTML');
-  }
 
   const getActivePreviewIframe = useCallback(
     () => (isReactScreen ? (reactPreviewRef.current?.getIframeElement() ?? null) : iframeRef.current),
@@ -1343,11 +1387,27 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
               <button type="button" disabled={loginPending} onClick={() => void startLogin()}>{loginPending ? 'Opening sign-in…' : 'Sign in with ChatGPT'}</button>}
           </span>
           {agentProject && agentProject.id !== source?.id && <a className={styles.agentProjectLink} href={`/workbench-demo?project=${encodeURIComponent(agentProject.id)}`}>Agent project</a>}
-          <ArcButton variant="secondary" size="sm" className={styles.button} aria-label="Export HTML" onClick={exportHtml}><ArrowDownToLine /> <span className={styles.exportLabel}>Export HTML</span></ArcButton>
-          <div ref={historyRef} className={styles.versionControl}>
-            <ArcButton ref={historyTrigger} variant="secondary" size="sm" className={styles.button} aria-expanded={revisionMenu} onClick={() => setRevisionMenu(!revisionMenu)}><History /> v{revisionId} <ChevronDown /></ArcButton>
-            {revisionMenu && <div className={styles.versionMenu}><strong>Version history</strong>{[...revisions].reverse().map(item => <button key={item.id} onClick={() => viewRevision(item.id)}><b>v{item.id}</b>{item.label}{item.id === revisionId && <Check size={13} />}</button>)}{readOnly && <button disabled={runState !== 'idle'} onClick={() => commit(files, `Restored from v${revisionId}`)}>Restore this version</button>}</div>}
-          </div>
+          <ExportMenu
+            projectTitle={projectTitle}
+            revisionId={revisionId}
+            revisionLabel={revision.label}
+            screenName={screenName(screen)}
+            activeFile={tab === 'Code' ? codeFile : currentFile}
+            files={files}
+            previewHtml={doc}
+            viewportSize={device === 'responsive' ? { w: 1280, h: 860 } : { w: nextDevice.w, h: nextDevice.h }}
+            getActivePreviewIframe={getActivePreviewIframe}
+            onNotice={setNotice}
+          />
+          <VersionHistoryMenu
+            revisions={revisions}
+            activeRevisionId={revisionId}
+            busy={runState !== 'idle'}
+            onSelect={viewRevision}
+            onReturn={returnRevision}
+            onRename={renameRevision}
+            onToggleBookmark={toggleBookmarkRevision}
+          />
           <IconButton label={collapsed ? 'Show right panel' : 'Hide right panel'} active={!collapsed} onClick={() => afterVisualEdit(() => { clearSelection(); setCollapsed(!collapsed); })}><PanelRight /></IconButton>
         </div>
       </header>

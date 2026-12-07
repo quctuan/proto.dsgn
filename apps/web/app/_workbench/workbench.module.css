@@ -68,13 +68,8 @@
 .shell .iconButton[aria-pressed="true"] { color: var(--accent); background: var(--accent-surface); }
 .shell .primary { background: var(--action); color: white; border-color: transparent; border-radius: 999px; font-weight: 600; }
 @media (hover: hover) { .shell .primary:hover:not(:disabled) { background: var(--action-hover); } }
-.versionControl { position: relative; }
-.versionMenu { position: absolute; z-index: 8; right: 0; top: calc(100% + 8px); width: 230px; padding: 5px; background: var(--raised); border: 1px solid var(--stroke); border-radius: 9px; box-shadow: 0 12px 30px #0007; }
-.versionMenu strong { display: block; font-size: 11px; color: var(--muted); padding: 6px 7px; }
-.versionMenu button, .layers button, .fileTree button { display: flex; align-items: center; gap: 8px; text-align: left; width: 100%; padding: 7px; border: 0; border-radius: 6px; background: transparent; }
-.versionMenu button:hover, .layers button:hover, .fileTree button:hover:hover { background: var(--hover); }
-.versionMenu b { color: var(--accent); }
-.versionMenu svg { margin-left: auto; }
+.layers button, .fileTree button { display: flex; align-items: center; gap: 8px; text-align: left; width: 100%; padding: 7px; border: 0; border-radius: 6px; background: transparent; }
+.layers button:hover, .fileTree button:hover { background: var(--hover); }
 .workspace { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,1fr) clamp(320px, 28vw, 410px); gap: 12px; }
 .workspace[data-collapsed="true"] { grid-template-columns: minmax(0,1fr); }
 .workbench, .panel { display: flex; min-width: 0; min-height: 0; flex-direction: column; background: var(--surface); border: 1px solid var(--stroke); border-radius: 13px; overflow: hidden; }
@@ -204,7 +199,7 @@
   .workbench { overflow: visible; }
   .toolbar { border-radius: 10px 10px 0 0; background: var(--surface); }
 }
-@media (max-width: 560px) { .shell { padding-inline: 5px; } .header { height: 52px; } .breadcrumb { gap: 5px; } .demoLabel, .exportLabel { display: none; } .toolbar { padding-inline: 3px; gap: 2px; } .tabs svg { display: none; } .tools { gap: 0; } .shell .tools select { width: 70px; } .shell .tools .routePicker { width: 63px; } .shell .tools .iconButton { width: 26px; } }
+@media (max-width: 560px) { .shell { padding-inline: 5px; } .header { height: 52px; } .breadcrumb { gap: 5px; } .demoLabel { display: none; } .toolbar { padding-inline: 3px; gap: 2px; } .tabs svg { display: none; } .tools { gap: 0; } .shell .tools select { width: 70px; } .shell .tools .routePicker { width: 63px; } .shell .tools .iconButton { width: 26px; } }
 
 .artifact img { outline: 1px solid #ffffff19; outline-offset: -1px; }
 .agentMessage p { text-wrap: pretty; }
