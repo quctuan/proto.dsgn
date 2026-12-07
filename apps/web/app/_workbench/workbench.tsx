@@ -1481,7 +1481,7 @@ export function Workbench({
           {cloud && <SharePreview project={projectKey} revision={revisionId} entry={currentFile}
             disabled={!localLoaded || runState !== 'idle'} />}
           <ExportMenu
-            canExportFigma={!cloud}
+            canExportFigma={true}
             projectTitle={projectTitle}
             revisionId={revisionId}
             revisionLabel={revision.label}
@@ -1618,7 +1618,7 @@ export function Workbench({
                     selectedOid={selection?.id ?? null}
                     hoverOid={reactHoverOid}
                     altPressed={reactAltPressed}
-                    isolated={Boolean(cloud)}
+                    isolated={false}
                     editEnabled={!collapsed && (panel === 'Visual Edit' || (Boolean(cloud) && pickingForChat))}
                     title={`Preview · ${screenName(screen)}`}
                     onSelectOid={oid => {
@@ -1766,7 +1766,7 @@ export function Workbench({
             {source && flowOpened && <UserFlowWorkspace active={tab === 'User Flow'} projectId={projectKey} files={source.catalog} screens={flowScreens}
               renderThumbnail={renderFlowScreen} openScreen={openFlowScreen} />}
             <div className={styles.boardHost} hidden={tab !== 'Screens'}>
-              <ScreensBoard isolated={Boolean(cloud)} onStorageError={reportStorageError} active={tab === 'Screens'} files={files} screens={screens} projectKey={projectKey} groupName={source ? projectTitle : 'Field guide'} baseHref={source?.previewBase} revision={revisionId} screen={screen} onSelect={navigate} onPreview={key => {
+              <ScreensBoard isolated={false} onStorageError={reportStorageError} active={tab === 'Screens'} files={files} screens={screens} projectKey={projectKey} groupName={source ? projectTitle : 'Field guide'} baseHref={source?.previewBase} revision={revisionId} screen={screen} onSelect={navigate} onPreview={key => {
                 navigate(key);
                 setTab('Preview');
               }} annotationRequest={annotationRequest}
@@ -1856,7 +1856,7 @@ export function Workbench({
                   <div className={styles.userMessage}>Design a field guide for alpine trails. Give it a quiet editorial style and a page for the first trail.</div>
                   <div className={styles.agentMessage}><span className={styles.agentGlyph}>✦</span><div><b>Studio Agent</b><p>Atlas is ready. Open the guide to try the flow, or select an element to make a change.</p></div></div>
                 </>}
-                <button className={styles.artifact} onClick={() => { viewRevision(1); navigate(startScreen); changeTab('Preview'); }}><span className={styles.artifactThumbnail}>{source ? <Layers size={18} /> : <img src="/workbench-demo/atlas-mountains.jpg" alt="" />}</span><span><strong>{projectTitle}</strong><small>v1 · {screens.length} screens</small></span><ArrowUpRight /></button>
+                <button className={styles.artifact} onClick={() => { viewRevision(1); navigate(startScreen); changeTab('Preview'); }}><span className={styles.artifactThumbnail}>{source ? <Layers size={18} /> : <img src="/workbench-demo/atlas-mountains.jpg" alt="" />}</span><span><strong>{projectTitle}</strong><small>v1 · {screens.length} {screens.length === 1 ? 'screen' : 'screens'}</small></span><ArrowUpRight /></button>
                 {turns.map(turn => <div key={turn.id} className={styles.turn}><div className={styles.userMessage}>{turn.message}
                   {(turn.mentions.length > 0 || turn.context.length > 0 || turn.options.files.length > 0 || turn.options.skill || turn.options.model.id || turn.options.mode !== 'Build') &&
                     <div className={styles.turnContext}>

@@ -66,7 +66,7 @@ export function SharePreview({ project, revision, entry, disabled }: {
   }
 
   return <>
-    <Button ref={trigger} disabled={disabled} aria-haspopup="dialog" className={shell.button} onClick={() => void open()}>Share</Button>
+    <Button ref={trigger} variant="secondary" disabled={disabled} aria-haspopup="dialog" className={shell.button} onClick={() => void open()}>Share</Button>
     <dialog ref={dialog} className={styles.shareDialog} aria-label="Share preview" onClose={() => trigger.current?.focus()}>
       <h2>Share preview</h2>
       <p>Anyone with the link can view the published screen. Publishing another version or screen replaces the previous link.</p>
