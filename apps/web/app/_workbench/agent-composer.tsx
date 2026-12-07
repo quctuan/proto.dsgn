@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowUpRight, Check, ChevronDown, Command, FileText, MessageCircle, Mic, Plus, Scan, Slash, X } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronDown, Command, FileText, MessageCircle, MessageSquareCode, Mic, Plus, Scan, Slash, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { fetchAgents, fetchSkills } from '../../src/providers/registry';
 import type { FileName } from './fixture';
@@ -215,7 +215,7 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
   }}>
     <div className={styles.suggestionLabel}>Suggestion</div>
     <div className={styles.quickActions}>
-      <button type="button" onClick={onComment}><MessageCircle /> Add a comment</button>
+      <button type="button" onClick={onComment}><MessageSquareCode /> Annotate UI</button>
       <button type="button" aria-pressed={picking} onClick={onPick}><Scan /> {picking ? 'Done selecting' : 'Select elements'}</button>
       <button type="button" onClick={() => {
         onChange(mentions.length ? 'Simplify the selected elements and make their spacing more consistent.' : 'Change the heading to "The mountain is calling."');

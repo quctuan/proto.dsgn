@@ -58,6 +58,7 @@ import {
   setDocumentAnimationFreeze,
   toAgentAnnotationPayload,
   type AnnotationCaptureMode,
+  type AnnotationOutputDetail,
   type AnnotationStatus,
   type UIAnnotation,
   type UIAnnotationTarget,
@@ -156,6 +157,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   const [activeAnnotationId, setActiveAnnotationId] = useState<string | null>(null);
   const [annotationMode, setAnnotationMode] = useState<AnnotationCaptureMode>('element');
   const [annotationFrozen, setAnnotationFrozen] = useState(false);
+  const [annotationOutputDetail, setAnnotationOutputDetail] = useState<AnnotationOutputDetail>('standard');
   const [pendingAnnotationDraft, setPendingAnnotationDraft] = useState<{
     target: UIAnnotationTarget;
     pinPx: { x: number; y: number };
@@ -1123,11 +1125,23 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     [screen, revisionId],
   );
 
+  const updateAnnotationNote = useCallback((id: string, nextNote: string) => {
+    setAnnotations((previous) =>
+      previous.map((item) => (item.id === id ? { ...item, note: nextNote } : item)),
+    );
+  }, []);
+
   const updateAnnotationStatus = useCallback((id: string, status: AnnotationStatus) => {
     setAnnotations((previous) =>
       previous.map((item) => (item.id === id ? { ...item, status } : item)),
     );
   }, []);
+
+  const clearScreenAnnotations = useCallback(() => {
+    setAnnotations((previous) => previous.filter((item) => item.target.filePath !== currentFile));
+    setActiveAnnotationId(null);
+    setNotice('Cleared screen annotations');
+  }, [currentFile]);
 
   const deleteAnnotation = useCallback((id: string) => {
     setAnnotations((previous) => previous.filter((item) => item.id !== id));
@@ -1160,8 +1174,8 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       );
       const markdown =
         items.length === 1
-          ? formatAnnotationMarkdown(items[0]!)
-          : formatAnnotationBatchMarkdown(items);
+          ? formatAnnotationMarkdown(items[0]!, 1, annotationOutputDetail)
+          : formatAnnotationBatchMarkdown(items, { detail: annotationOutputDetail });
       for await (const _event of localCliDriver.runEditTask({
         projectId: projectKey,
         prompt: markdown,
@@ -1175,7 +1189,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
           : `${items.length} annotations handed off to AI Chat`,
       );
     },
-    [localCliDriver, projectKey],
+    [annotationOutputDetail, localCliDriver, projectKey],
   );
 
   const annotateVisualTarget = useCallback(
@@ -1258,6 +1272,11 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       if ((event.target as Element).closest('input, textarea, select, [contenteditable], [role="dialog"]')) return;
       if (event.metaKey || event.ctrlKey) {
         const key = event.key.toLowerCase();
+        if (event.shiftKey && key === 'f') {
+          event.preventDefault();
+          openPanel(panel === 'Annotations' && !collapsed ? 'Agent' : 'Annotations');
+          return;
+        }
         if (panel === 'Visual Edit' && (key === 'z' || key === 'enter')) {
           event.preventDefault();
           if (key === 'z') visualControls.current?.undo(event.shiftKey); else visualControls.current?.save();
@@ -1513,9 +1532,11 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                 {!collapsed && panel === 'Visual Edit' && activeRect && <div className={styles.outline} style={{ left: activeRect.x, top: activeRect.y - scrollTop, width: activeRect.width, height: activeRect.height }}><span>{selection?.tagName}</span></div>}
                 </>
                 )}
-                {!collapsed && panel === 'Annotations' && (
+                {!pickingForChat && (collapsed || panel !== 'Visual Edit') && (
                   <AnnotationCanvasOverlay
                     key={`${currentFile}-${device}-${frameEpoch}`}
+                    active={!collapsed && panel === 'Annotations'}
+                    onActivate={() => openPanel('Annotations')}
                     getIframe={getActivePreviewIframe}
                     filePath={currentFile}
                     source={files[currentFile] ?? ''}
@@ -1524,15 +1545,20 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                     activeId={activeAnnotationId}
                     captureMode={annotationMode}
                     frozen={annotationFrozen}
+                    outputDetail={annotationOutputDetail}
+                    onOutputDetailChange={setAnnotationOutputDetail}
                     pendingDraft={pendingAnnotationDraft}
                     onConsumePendingDraft={() => setPendingAnnotationDraft(null)}
                     onCaptureModeChange={setAnnotationMode}
                     onToggleFreeze={setAnnotationFrozen}
                     onSelectAnnotation={setActiveAnnotationId}
                     onCreateAnnotation={createAnnotation}
+                    onUpdateNote={updateAnnotationNote}
                     onUpdateStatus={updateAnnotationStatus}
                     onDeleteAnnotation={deleteAnnotation}
+                    onClearAll={clearScreenAnnotations}
                     onSendToAI={(item) => void dispatchAnnotationsToAI([item])}
+                    onSendBatchToAI={(items) => void dispatchAnnotationsToAI(items)}
                     onClose={() => openPanel('Agent')}
                   />
                 )}
@@ -1562,6 +1588,10 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                   setCurrentThread(id);
                   openPanel('Annotations');
                 }}
+                annotations={annotations}
+                activeAnnotationId={activeAnnotationId}
+                onSelectAnnotation={setActiveAnnotationId}
+                onCreateAnnotation={createAnnotation}
                 onComment={(key, point, viewport, body) => addThread(key, point, body, viewport, viewport ? undefined : point)} />
             </div>
 
@@ -1671,6 +1701,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
             <AnnotationsPanel
               annotations={annotations}
               activeId={activeAnnotationId}
+              outputDetail={annotationOutputDetail}
               recentlyUpdatedFiles={recentlyUpdatedFiles}
               onSelect={(item) => {
                 const targetScreen = screens.find((candidate) => screenFile(candidate) === item.target.filePath);

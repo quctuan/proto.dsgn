@@ -4,6 +4,8 @@ export type AnnotationCaptureMode = 'element' | 'area' | 'text';
 
 export type AnnotationStatus = 'open' | 'in_progress' | 'resolved';
 
+export type AnnotationOutputDetail = 'compact' | 'standard' | 'detailed' | 'forensic';
+
 export interface AnnotationComputedStyles {
   fontSize: string;
   color: string;
@@ -32,8 +34,12 @@ export interface UIAnnotationTarget {
   filePath: string;
   lineRange?: [number, number];
   componentName?: string;
+  /** Human-readable smart identifier (e.g. `button "Get Started"`, `h1 "Alpine Trails"`). */
+  elementLabel?: string;
   cssSelector: string;
   tailwindClasses: string[];
+  /** Elements captured inside a multi-select / area marquee drag. */
+  containedElements?: string[];
   selectedText?: string;
   computedStyles: AnnotationComputedStyles;
   boundingBox: AnnotationBoundingBox;

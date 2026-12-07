@@ -7,6 +7,7 @@ import {
   AnnotationCanvasOverlay,
   AnnotationsPanel,
   buildCssSelector,
+  describeElementSmart,
   extractElementAnnotationTarget,
   formatAnnotationBatchMarkdown,
   formatAnnotationMarkdown,
@@ -333,5 +334,110 @@ describe('Sprint 4 — AnnotationCanvasOverlay & AnnotationsPanel', () => {
     const annotateBtn = screen.getByRole('button', { name: 'Create UI annotation' });
     fireEvent.click(annotateBtn);
     expect(onAnnotateTarget).toHaveBeenCalledWith(target);
+  });
+});
+
+
+describe("Sprint 4 — Agentation.com Canvas Behavior (FAB, Settings, Computed Styles, Inline Edit)", () => {
+  it("renders collapsed bottom-right Annotate FAB when inactive and activates on click", () => {
+    const onActivate = vi.fn();
+    const ann = makeSampleAnnotation();
+    render(
+      <AnnotationCanvasOverlay
+        active={false}
+        onActivate={onActivate}
+        getIframe={() => null}
+        filePath="src/App.tsx"
+        annotations={[ann]}
+        activeId={null}
+        captureMode="element"
+        frozen={false}
+        onCaptureModeChange={vi.fn()}
+        onToggleFreeze={vi.fn()}
+        onSelectAnnotation={vi.fn()}
+        onCreateAnnotation={vi.fn()}
+        onUpdateStatus={vi.fn()}
+        onDeleteAnnotation={vi.fn()}
+        onSendToAI={vi.fn()}
+      />,
+    );
+
+    const fab = screen.getByRole("button", { name: "Open Agentation UI Annotations" });
+    expect(fab).toHaveTextContent("Annotate");
+    expect(fab).toHaveTextContent("1");
+    fireEvent.click(fab);
+    expect(onActivate).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports Smart Identification, Compact/Forensic formats, Settings, Hide Markers, Computed Styles, and Inline Edit", () => {
+    const btn = document.createElement("button");
+    btn.textContent = "Get Started";
+    expect(describeElementSmart(btn)).toBe('button "Get Started"');
+
+    const ann = makeSampleAnnotation({
+      target: {
+        ...makeSampleAnnotation().target,
+        elementLabel: 'button "Get Started"',
+      },
+    });
+    const compactMd = formatAnnotationMarkdown(ann, 1, "compact");
+    expect(compactMd).toContain('button "Get Started"');
+    expect(compactMd).not.toContain("**Computed:**");
+
+    const forensicMd = formatAnnotationMarkdown(ann, 1, "forensic");
+    expect(forensicMd).toContain("**Bounding Box:**");
+    expect(forensicMd).toContain("**Computed:**");
+
+    const onUpdateNote = vi.fn();
+    const onOutputDetailChange = vi.fn();
+    const onClearAll = vi.fn();
+
+    render(
+      <AnnotationCanvasOverlay
+        active={true}
+        getIframe={() => null}
+        filePath="src/App.tsx"
+        annotations={[ann]}
+        activeId={ann.id}
+        captureMode="element"
+        frozen={false}
+        outputDetail="standard"
+        onOutputDetailChange={onOutputDetailChange}
+        onCaptureModeChange={vi.fn()}
+        onToggleFreeze={vi.fn()}
+        onSelectAnnotation={vi.fn()}
+        onCreateAnnotation={vi.fn()}
+        onUpdateNote={onUpdateNote}
+        onUpdateStatus={vi.fn()}
+        onDeleteAnnotation={vi.fn()}
+        onClearAll={onClearAll}
+        onSendToAI={vi.fn()}
+      />,
+    );
+
+    // Collapsible Computed Styles inside popover
+    const computedToggle = screen.getByRole("button", { name: /Computed styles/i });
+    fireEvent.click(computedToggle);
+    expect(screen.getByText("inline-flex")).toBeInTheDocument();
+
+    // Inline Edit note right in the canvas popover
+    fireEvent.click(screen.getByRole("button", { name: "Edit annotation note" }));
+    const editBox = screen.getByLabelText("Edit annotation note");
+    fireEvent.change(editBox, { target: { value: "Use rounded-full pill style" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onUpdateNote).toHaveBeenCalledWith(ann.id, "Use rounded-full pill style");
+
+    // Settings popover -> switch to Forensic output
+    fireEvent.click(screen.getByRole("button", { name: "Annotation settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Forensic" }));
+    expect(onOutputDetailChange).toHaveBeenCalledWith("forensic");
+
+    // Hide/Show markers
+    fireEvent.click(screen.getByRole("button", { name: "Hide annotation markers" }));
+    expect(screen.queryByRole("button", { name: /UI Annotation #1/i })).not.toBeInTheDocument();
+
+    // Clear all
+    fireEvent.click(screen.getByRole("button", { name: "Clear all annotations" }));
+    expect(onClearAll).toHaveBeenCalledTimes(1);
   });
 });

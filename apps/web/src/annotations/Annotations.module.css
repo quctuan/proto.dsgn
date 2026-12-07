@@ -58,9 +58,9 @@
 .marqueeBox {
   position: absolute;
   box-sizing: border-box;
-  border: 1.5px dashed #3b82f6;
-  background: rgba(59, 130, 246, 0.12);
-  border-radius: 4px;
+  border: 1.5px dashed #10b981;
+  background: rgba(16, 185, 129, 0.12);
+  border-radius: 5px;
   pointer-events: none;
 }
 
@@ -80,9 +80,9 @@
 .savedAreaBox {
   position: absolute;
   box-sizing: border-box;
-  border: 1.5px dashed rgba(59, 130, 246, 0.65);
-  background: rgba(59, 130, 246, 0.06);
-  border-radius: 4px;
+  border: 1.5px dashed rgba(16, 185, 129, 0.72);
+  background: rgba(16, 185, 129, 0.07);
+  border-radius: 5px;
   pointer-events: none;
 }
 
@@ -116,7 +116,7 @@
   padding: 0 !important;
   border-radius: 9999px !important;
   border: 2px solid #ffffff !important;
-  background: #2563eb !important;
+  background: var(--ann-marker-color, #2563eb) !important;
   color: #ffffff !important;
   font-size: 11px !important;
   font-weight: 700 !important;
@@ -711,4 +711,359 @@
   font-size: 10.5px;
   color: var(--muted, #a1a1aa);
   text-align: center;
+}
+
+
+/* Agentation marker types: Multi-select / Area is always green */
+.pin[data-mode=area] {
+  background: #10b981 !important;
+}
+
+.pin[data-mode=area][data-status=resolved] {
+  background: #059669 !important;
+}
+
+/* Hover Pin Preview Tooltip */
+.pinWrap {
+  position: relative;
+}
+
+.pinTooltip {
+  position: absolute;
+  z-index: 16;
+  transform: translate(-50%, calc(-100% - 18px));
+  max-width: 240px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(15, 15, 18, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+  color: #f4f4f5;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pinTooltipTitle {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #93c5fd;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pinTooltipTitle[data-mode=area] {
+  color: #6ee7b7;
+}
+
+.pinTooltipNote {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #e4e4e7;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Collapsible Computed Styles section inside Popover */
+.computedToggle {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  width: 100%;
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 8px !important;
+  margin-top: 2px;
+  border-radius: 6px !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background: rgba(255, 255, 255, 0.03) !important;
+  color: var(--muted, #a1a1aa) !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  cursor: pointer;
+}
+
+.computedToggle:hover {
+  background: rgba(255, 255, 255, 0.07) !important;
+  color: var(--text, #f4f4f5) !important;
+}
+
+.computedGrid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 10px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+}
+
+.computedKey {
+  color: #71717a;
+}
+
+.computedVal {
+  color: #e4e4e7;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.areaElementsList {
+  margin: 6px 10px 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  font-size: 10.5px;
+  color: #a7f3d0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.areaElementChip {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(16, 185, 129, 0.16);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+}
+
+.modePill[data-mode=area] {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(52, 211, 153, 0.42);
+  color: #6ee7b7;
+}
+
+/* Always-accessible Bottom-Right Agentation FAB (Collapsed) */
+.fab {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 16;
+  pointer-events: auto;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  min-width: 38px !important;
+  padding: 0 12px !important;
+  border-radius: 9999px !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  background: rgba(18, 18, 22, 0.94) !important;
+  color: #f4f4f5 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.1) !important;
+  backdrop-filter: blur(12px);
+  cursor: pointer;
+  transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.fab:hover {
+  transform: translateY(-1px);
+  border-color: rgba(99, 102, 241, 0.65) !important;
+  background: rgba(24, 24, 30, 0.98) !important;
+}
+
+.fabCount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  background: #6366f1;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Bottom-Right Expanded Agentation Pill Toolbar */
+.dockBottomRight {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 16;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 5px;
+  border-radius: 9999px;
+  background: rgba(18, 18, 22, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(14px);
+}
+
+.dockIconBtn {
+  position: relative;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  min-width: 30px !important;
+  padding: 0 8px !important;
+  border-radius: 9999px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: #a1a1aa !important;
+  font-size: 11.5px !important;
+  font-weight: 550 !important;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+
+.dockIconBtn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08) !important;
+  color: #ffffff !important;
+}
+
+.dockIconBtn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.dockIconBtn[aria-pressed=true] {
+  background: rgba(99, 102, 241, 0.26) !important;
+  border-color: rgba(129, 140, 248, 0.5) !important;
+  color: #ffffff !important;
+}
+
+.dockIconBtnFreeze[aria-pressed=true] {
+  background: rgba(245, 158, 11, 0.24) !important;
+  border-color: rgba(251, 191, 36, 0.52) !important;
+  color: #fde68a !important;
+}
+
+.dockIconBtnSuccess {
+  background: rgba(16, 185, 129, 0.24) !important;
+  border-color: rgba(52, 211, 153, 0.5) !important;
+  color: #6ee7b7 !important;
+}
+
+.dockIconBtnPrimary {
+  background: linear-gradient(135deg, #6366f1, #4f46e5) !important;
+  border-color: rgba(165, 180, 252, 0.4) !important;
+  color: #ffffff !important;
+  padding: 0 11px !important;
+}
+
+.dockIconBtnPrimary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+/* Settings Popover above bottom-right pill */
+.settingsPopover {
+  position: absolute;
+  right: 16px;
+  bottom: 62px;
+  z-index: 18;
+  width: 248px;
+  padding: 10px 11px;
+  border-radius: 11px;
+  pointer-events: auto;
+  background: rgba(18, 18, 22, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.56);
+  color: #f4f4f5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settingsSection {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.settingsLabel {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #a1a1aa;
+}
+
+.formatGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.formatBtn {
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 8px !important;
+  border-radius: 6px !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  background: rgba(255, 255, 255, 0.03) !important;
+  color: #a1a1aa !important;
+  font-size: 11px !important;
+  font-weight: 500 !important;
+  cursor: pointer;
+}
+
+.formatBtn[aria-pressed=true] {
+  background: rgba(99, 102, 241, 0.24) !important;
+  border-color: rgba(129, 140, 248, 0.52) !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+}
+
+.colorSwatches {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.colorSwatch {
+  width: 20px !important;
+  height: 20px !important;
+  min-height: 20px !important;
+  padding: 0 !important;
+  border-radius: 9999px !important;
+  border: 2px solid transparent !important;
+  cursor: pointer;
+}
+
+.colorSwatch[aria-pressed=true] {
+  border-color: #ffffff !important;
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.55);
+}
+
+.shortcutLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 10px;
+  color: #71717a;
+}
+
+.shortcutLegend kbd {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #d4d4d8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9.5px;
 }

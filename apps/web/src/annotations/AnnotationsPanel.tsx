@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { formatAnnotationBatchMarkdown, formatAnnotationMarkdown } from './format-handoff';
-import type { AnnotationStatus, UIAnnotation } from './types';
+import type { AnnotationOutputDetail, AnnotationStatus, UIAnnotation } from './types';
 import styles from './Annotations.module.css';
 
 type FilterTab = 'open' | 'in_progress' | 'resolved' | 'all';
@@ -20,6 +20,7 @@ type FilterTab = 'open' | 'in_progress' | 'resolved' | 'all';
 export interface AnnotationsPanelProps {
   annotations: readonly UIAnnotation[];
   activeId: string | null;
+  outputDetail?: AnnotationOutputDetail;
   /** Optional list of file paths recently modified by an AI agent run (enables 1-click resolve banner). */
   recentlyUpdatedFiles?: readonly string[];
   onSelect: (annotation: UIAnnotation) => void;
@@ -33,6 +34,7 @@ export interface AnnotationsPanelProps {
 export function AnnotationsPanel({
   annotations,
   activeId,
+  outputDetail = 'standard',
   recentlyUpdatedFiles = [],
   onSelect,
   onUpdateStatus,
@@ -89,7 +91,7 @@ export function AnnotationsPanel({
 
   async function copySingle(annotation: UIAnnotation, number: number) {
     try {
-      await navigator.clipboard.writeText(formatAnnotationMarkdown(annotation, number));
+      await navigator.clipboard.writeText(formatAnnotationMarkdown(annotation, number, outputDetail));
       setCopiedId(annotation.id);
       window.setTimeout(() => setCopiedId((cur) => (cur === annotation.id ? null : cur)), 1500);
     } catch {
@@ -99,7 +101,7 @@ export function AnnotationsPanel({
 
   async function copyBatch() {
     const targetList = openList.length > 0 ? openList : annotations;
-    const md = formatAnnotationBatchMarkdown(targetList);
+    const md = formatAnnotationBatchMarkdown(targetList, { detail: outputDetail });
     if (!md) return;
     try {
       await navigator.clipboard.writeText(md);

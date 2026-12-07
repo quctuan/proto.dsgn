@@ -100,6 +100,74 @@ export function buildCssSelector(el: Element): string {
   return parts.join(' > ') || el.tagName.toLowerCase();
 }
 
+/**
+ * Smart semantic identification (Agentation-style):
+ * names buttons, links, headings, inputs, and React components in a grep-friendly way.
+ */
+export function describeElementSmart(el: Element): string {
+  const tag = el.tagName.toLowerCase();
+  const oidEl = el.closest('[data-oid]') ?? el;
+  const componentName = oidEl.getAttribute('data-component');
+  const ariaLabel = el.getAttribute('aria-label')?.trim();
+  const rawText = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+  const shortText = rawText.length > 34 ? `${rawText.slice(0, 31)}…` : rawText;
+
+  let base = tag;
+  if (el.id) {
+    base = `${tag}#${el.id}`;
+  } else if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+    const type = el.getAttribute('type');
+    const placeholder = el.getAttribute('placeholder')?.trim();
+    const label = ariaLabel || placeholder || el.getAttribute('name');
+    base = `${tag}${type ? `[${type}]` : ''}${label ? ` "${label.slice(0, 26)}"` : ''}`;
+  } else if (/^(button|a|h[1-6]|label|li|summary|figcaption|th|td|p|span)$/.test(tag)) {
+    const label = ariaLabel || shortText;
+    base = label ? `${tag} "${label}"` : tag;
+  } else if (tag === 'img') {
+    const alt = el.getAttribute('alt')?.trim();
+    base = alt ? `img "${alt.slice(0, 28)}"` : 'img';
+  } else {
+    const classAttr = typeof el.className === 'string' ? el.className : el.getAttribute('class') ?? '';
+    const classes = classAttr.split(/\s+/).filter(Boolean).slice(0, 2);
+    if (classes.length > 0) base = `${tag}.${classes.join('.')}`;
+    else if (ariaLabel) base = `${tag} "${ariaLabel.slice(0, 28)}"`;
+  }
+
+  return componentName ? `<${componentName}> · ${base}` : base;
+}
+
+/**
+ * Finds meaningful interactive/content elements intersecting a dragged area box in iframe viewport coordinates.
+ */
+export function extractElementsInArea(
+  doc: Document,
+  area: { left: number; top: number; width: number; height: number },
+  limit = 8,
+): string[] {
+  const right = area.left + area.width;
+  const bottom = area.top + area.height;
+  const candidates = Array.from(
+    doc.querySelectorAll('h1, h2, h3, h4, p, a, button, input, select, textarea, img, [data-oid], section, article, li'),
+  );
+  const labels: string[] = [];
+  const seen = new Set<string>();
+
+  for (const el of candidates) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) continue;
+    const intersects = r.right >= area.left && r.left <= right && r.bottom >= area.top && r.top <= bottom;
+    if (!intersects) continue;
+    // Skip huge page wrappers that swallow the entire selection
+    if (r.width > area.width * 2.2 && r.height > area.height * 2.2) continue;
+    const label = describeElementSmart(el);
+    if (seen.has(label)) continue;
+    seen.add(label);
+    labels.push(label);
+    if (labels.length >= limit) break;
+  }
+  return labels;
+}
+
 export function readComputedSummary(doc: Document, el: Element): AnnotationComputedStyles {
   const win = doc.defaultView;
   if (!win) {
@@ -130,15 +198,14 @@ export function extractElementAnnotationTarget(
   const rect = el.getBoundingClientRect();
   const classAttr = typeof el.className === 'string' ? el.className : el.getAttribute('class') ?? '';
   const tailwindClasses = classAttr.split(/\s+/).filter(Boolean);
-  const componentName =
-    oidEl.getAttribute('data-component') ??
-    (el.tagName.toLowerCase() !== el.tagName ? undefined : undefined);
+  const componentName = oidEl.getAttribute('data-component') ?? undefined;
 
   return {
     ...(oid ? { oid } : {}),
     filePath: opts.filePath,
     ...(lineRangeFromOid(oid, opts.source) ? { lineRange: lineRangeFromOid(oid, opts.source) } : {}),
     ...(componentName ? { componentName } : {}),
+    elementLabel: describeElementSmart(el),
     cssSelector: buildCssSelector(el),
     tailwindClasses,
     computedStyles: readComputedSummary(doc, el),

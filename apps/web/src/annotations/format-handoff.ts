@@ -1,4 +1,4 @@
-import type { UIAnnotation } from './types';
+import type { AnnotationOutputDetail, UIAnnotation } from './types';
 
 function formatSourceLocation(annotation: UIAnnotation): string {
   const { filePath, lineRange, componentName } = annotation.target;
@@ -33,12 +33,29 @@ function formatComputedSummary(annotation: UIAnnotation): string {
 
 /**
  * Formats a single UIAnnotation into the deterministic Agentation Markdown block
- * specified in TECH-ARCH-v1 §6.3.
+ * supporting Compact / Standard / Detailed / Forensic output levels (agentation.com/output).
  */
-export function formatAnnotationMarkdown(annotation: UIAnnotation, index = 1): string {
+export function formatAnnotationMarkdown(
+  annotation: UIAnnotation,
+  index = 1,
+  detail: AnnotationOutputDetail = 'standard',
+): string {
   const lines: string[] = [];
   lines.push(`### UI Annotation #${index} [${annotation.status}] (${annotation.mode})`);
   lines.push(`- **Note:** ${annotation.note.trim()}`);
+
+  if (detail === 'compact') {
+    const label = annotation.target.elementLabel || annotation.target.cssSelector;
+    lines.push(`- **Element:** \`${label}\` in \`${annotation.target.filePath}\``);
+    if (annotation.target.selectedText) {
+      lines.push(`- **Selected Text:** "${annotation.target.selectedText.trim()}"`);
+    }
+    return lines.join('\n');
+  }
+
+  if (annotation.target.elementLabel) {
+    lines.push(`- **Element:** ${annotation.target.elementLabel}`);
+  }
   lines.push(`- **Source:** ${formatSourceLocation(annotation)}`);
   if (annotation.target.oid) {
     lines.push(`- **OID:** \`${annotation.target.oid}\``);
@@ -49,8 +66,15 @@ export function formatAnnotationMarkdown(annotation: UIAnnotation, index = 1): s
   if (annotation.target.tailwindClasses.length > 0) {
     lines.push(`- **Classes:** \`${annotation.target.tailwindClasses.join(' ')}\``);
   }
+  if (annotation.target.containedElements && annotation.target.containedElements.length > 0) {
+    lines.push(`- **Elements in area:** ${annotation.target.containedElements.map((item) => `\`${item}\``).join(', ')}`);
+  }
   if (annotation.target.selectedText) {
     lines.push(`- **Selected Text:** "${annotation.target.selectedText.trim()}"`);
+  }
+  if (detail === 'detailed' || detail === 'forensic') {
+    const { x, y, width, height } = annotation.target.boundingBox;
+    lines.push(`- **Bounding Box:** \`x:${Math.round(x)}, y:${Math.round(y)}, ${Math.round(width)}×${Math.round(height)}px\``);
   }
   lines.push(`- **Computed:** \`${formatComputedSummary(annotation)}\``);
   lines.push(
@@ -65,7 +89,7 @@ export function formatAnnotationMarkdown(annotation: UIAnnotation, index = 1): s
  */
 export function formatAnnotationBatchMarkdown(
   annotations: readonly UIAnnotation[],
-  options?: { onlyOpen?: boolean },
+  options?: { onlyOpen?: boolean; detail?: AnnotationOutputDetail },
 ): string {
   const list = options?.onlyOpen
     ? annotations.filter((item) => item.status === 'open')
@@ -73,12 +97,13 @@ export function formatAnnotationBatchMarkdown(
 
   if (list.length === 0) return '';
 
+  const detail = options?.detail ?? 'standard';
   const header = [
     `## UI Annotation Batch (${list.length} ${list.length === 1 ? 'item' : 'items'})`,
     'Apply each annotation accurately in the referenced source file. Prefer clean Tailwind utility classes over inline styles, and preserve unrelated elements and interactions.',
     '',
   ].join('\n');
 
-  const body = list.map((item, idx) => formatAnnotationMarkdown(item, idx + 1)).join('\n\n');
+  const body = list.map((item, idx) => formatAnnotationMarkdown(item, idx + 1, detail)).join('\n\n');
   return `${header}\n${body}`;
 }
