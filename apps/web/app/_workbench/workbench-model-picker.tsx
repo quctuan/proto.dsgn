@@ -101,7 +101,7 @@ export function WorkbenchModelPicker({ id, trigger, agents, value, onChange, onC
         <div className={styles.models}>
           <label className={styles.search}>
             <MagnifyingGlassIcon size={16} aria-hidden="true" />
-            <input type="search" ref={search} aria-label="Search models" placeholder="Search models…" value={query}
+            <input type="search" ref={search} data-focus-surface="parent" aria-label="Search models" placeholder="Search models…" value={query}
               onChange={event => setQuery(event.target.value)} />
           </label>
           <div className={styles.modelList} role="group" aria-label={`${workbenchAgents[agentId]} models`}>

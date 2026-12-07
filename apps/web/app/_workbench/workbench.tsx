@@ -934,6 +934,46 @@ export function Workbench({
       }
       return;
     }
+    const reactFile = screenFile(key);
+    if (isReactScreenFile(reactFile)) {
+      const oidEl = element.closest('[data-oid]');
+      const oid = oidEl?.getAttribute('data-oid');
+      if (!oid || !oidEl) { clearSelection(); return; }
+      const pickReact = () => {
+        if (key !== screen) setCurrentScreen(key);
+        visualFrame.current = frame;
+        highlightWorkbenchTarget(frame, oidEl, 'selected');
+        highlightWorkbenchTarget(frame, null, 'hover');
+        const computed = child.defaultView?.getComputedStyle(oidEl);
+        const summary = computed ? {
+          display: computed.display,
+          position: computed.position,
+          color: computed.color,
+          backgroundColor: computed.backgroundColor,
+          fontFamily: computed.fontFamily,
+          fontSize: computed.fontSize,
+          fontWeight: computed.fontWeight,
+          lineHeight: computed.lineHeight,
+          padding: computed.padding,
+          margin: computed.margin,
+          letterSpacing: computed.letterSpacing,
+          borderColor: computed.borderColor,
+          borderRadius: computed.borderRadius,
+        } : null;
+        const src = files[reactFile] ?? '';
+        const inspected = inspectJsxNode(src, oid);
+        selectedStructuralPathRef.current = inspected?.structuralPath ?? null;
+        const target = jsxNodeToManualEditTarget(src, oid, summary);
+        if (!target) return;
+        addMention(key, target, false);
+        setSelection(target);
+        setAncestry([]);
+        setCandidates([]);
+        setVisualError(null);
+      };
+      if (key === screen) pickReact(); else afterVisualEdit(pickReact);
+      return;
+    }
     const pick = () => {
       if (key !== screen) setCurrentScreen(key);
       selectElement(frame, element, elements.slice(0, 12), key);
