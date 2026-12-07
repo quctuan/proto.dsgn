@@ -218,3 +218,23 @@ export function extractElementAnnotationTarget(
     viewport: opts.viewport,
   };
 }
+
+export function extractTextAnnotationTarget(
+  doc: Document,
+  options: Parameters<typeof extractElementAnnotationTarget>[2],
+): UIAnnotationTarget | null {
+  const selection = doc.getSelection();
+  const selectedText = selection?.toString().trim().slice(0, 512);
+  if (!selection || !selectedText || selection.rangeCount === 0) return null;
+  const range = selection.getRangeAt(0);
+  const container = range.commonAncestorContainer;
+  const element = container.nodeType === 1 ? container as Element : container.parentElement;
+  if (!element || !doc.body.contains(element)) return null;
+
+  const { x, y, width, height } = range.getBoundingClientRect();
+  return {
+    ...extractElementAnnotationTarget(doc, element, options),
+    selectedText,
+    boundingBox: { x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height) },
+  };
+}

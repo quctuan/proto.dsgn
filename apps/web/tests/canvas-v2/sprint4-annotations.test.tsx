@@ -419,7 +419,7 @@ describe("Sprint 4 — Annotation tools and inline editing", () => {
 
     const toolbar = screen.getByRole('group', { name: 'Annotation tools' });
     expect(Array.from(toolbar.querySelectorAll('button'), (button) => button.getAttribute('aria-label'))).toEqual([
-      'Freeze animations', 'Hide annotation markers', 'Copy annotations as Markdown',
+      'Select text to annotate', 'Freeze animations', 'Hide annotation markers', 'Copy annotations as Markdown',
       'Clear all annotations', 'Annotation settings', 'Exit UI annotation mode',
     ]);
 

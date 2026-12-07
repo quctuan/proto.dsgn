@@ -60,7 +60,6 @@
 .brand span { width: 19px; height: 19px; border-radius: 6px; background: var(--accent); box-shadow: inset -5px -5px 0 #7377a8; }
 .slash { color: #777b90; }
 .headerActions { flex-shrink: 0; gap: 7px; }
-.demoLabel { white-space: nowrap; font-size: 11px; color: var(--muted); margin-right: 7px; }
 .shell .button, .shell .iconButton, .shell .primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none; min-height: 32px; border: 1px solid var(--stroke); border-radius: 7px; background: var(--raised); padding: 0 9px; white-space: nowrap; }
 .shell .iconButton { position: relative; width: 32px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
 .iconButton svg, .button svg, .tabs svg, .panelTabs svg, .quickActions svg, .artifact > svg { width: 15px; height: 15px; }
@@ -124,7 +123,6 @@
 .shell .previewPicker { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; background: transparent; cursor: crosshair; }
 .outline { pointer-events: none; position: absolute; border: 2px solid #7caaf9; background: #538ff514; }
 .outline span { position: absolute; top: -21px; left: -2px; color: white; background: #275193; border-radius: 3px 3px 0 0; padding: 0 5px; font: 11px/20px ui-monospace,monospace; }
-.demoLabel i { display: inline-block; width: 6px; height: 6px; background: #9fd7bd; border-radius: 50%; margin-right: 4px; vertical-align: 1px; }
 .boardHost { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .boardHost[hidden] { display: none; }
 .code { display: flex; flex: 1; min-width: 0; }
@@ -177,7 +175,8 @@
 .shell .composerContext button { display: flex; align-items: center; min-width: 0; max-width: 100%; min-height: 24px; gap: 6px; padding: 2px 8px; border-radius: 999px; background: var(--accent-surface); color: var(--accent); font-size: 11px; }
 .composerContext button span, .composerModel span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composerEnd { margin-left: auto; display: flex; align-items: center; min-width: 0; gap: 2px; }
-.shell .composerModel { display: flex; align-items: center; gap: 4px; max-width: 112px; min-width: 0; padding: 4px 5px; color: var(--muted); font-size: 11px; border-radius: 7px; }
+.shell .composerModel { display: flex; align-items: center; gap: 4px; max-width: 158px; min-width: 0; padding: 4px 5px; color: var(--muted); font-size: 11px; border-radius: 7px; }
+.composerModel :is(svg, img) { flex: none; }
 .composerModel:hover, .composerModel[aria-expanded=true] { background: var(--hover); color: var(--text); }
 .composerMenu { position: absolute; inset-inline: 4px; bottom: calc(100% + 5px); z-index: 6; display: grid; max-height: min(280px, 35dvh); overflow: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--control-stroke); border-radius: 12px; background: var(--raised); box-shadow: 0 8px 24px #0006; }
 .shell .composerMenu button { display: flex; align-items: center; text-align: left; gap: 8px; min-width: 0; padding: 7px 8px; border-radius: 7px; }
@@ -199,7 +198,7 @@
   .workbench { overflow: visible; }
   .toolbar { border-radius: 10px 10px 0 0; background: var(--surface); }
 }
-@media (max-width: 560px) { .shell { padding-inline: 5px; } .header { height: 52px; } .breadcrumb { gap: 5px; } .demoLabel { display: none; } .toolbar { padding-inline: 3px; gap: 2px; } .tabs svg { display: none; } .tools { gap: 0; } .shell .tools select { width: 70px; } .shell .tools .routePicker { width: 63px; } .shell .tools .iconButton { width: 26px; } }
+@media (max-width: 560px) { .shell { padding-inline: 5px; } .header { height: 52px; } .breadcrumb { gap: 5px; } .toolbar { padding-inline: 3px; gap: 2px; } .tabs svg { display: none; } .tools { gap: 0; } .shell .tools select { width: 70px; } .shell .tools .routePicker { width: 63px; } .shell .tools .iconButton { width: 26px; } }
 
 .artifact img { outline: 1px solid #ffffff19; outline-offset: -1px; }
 .agentMessage p { text-wrap: pretty; }
@@ -243,4 +242,3 @@
 }
 
 .localError { margin: 0 0 8px; padding: 8px 12px; color: #ffcf9f; background: #29211d; border-radius: 6px; font-size: 12px; }
-.demoLabel a, .demoLabel button { color: var(--accent, #9db9ff); }

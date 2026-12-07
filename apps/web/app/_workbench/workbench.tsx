@@ -40,9 +40,9 @@ import {
 import type { ManualEditTarget } from '../../src/edit-mode/types';
 import { isVisualEditAttribute, visualEditCssName, type VisualEditChange } from '../../src/edit-mode/visual-edit';
 import type { ProjectFile } from '../../src/types';
-import type { ChatMessage } from '@open-design/contracts';
-import { writeProjectTextFileDetailed } from '../../src/providers/registry';
-import { createWorkbenchProject, readWorkbenchFiles, runWorkbenchAgent, syncWorkbenchFiles, workbenchAgentId, type WorkbenchProject, type WorkbenchTurnRequest } from './agent-run';
+import type { AgentInfo, ChatMessage } from '@open-design/contracts';
+import { fetchAgents, writeProjectTextFileDetailed } from '../../src/providers/registry';
+import { createWorkbenchProject, readWorkbenchFiles, runWorkbenchAgent, syncWorkbenchFiles, type WorkbenchProject, type WorkbenchTurnRequest } from './agent-run';
 import { atlasScreens, initialFiles, renderScreen, screenFile, screenName, type FileName, type Files, type Screen } from './fixture';
 import {
   findOidByStructuralPath,
@@ -55,15 +55,17 @@ import styles from './workbench.module.css';
 import { loadLocalState, saveLocalState } from './local-state';
 import { Button as ArcButton } from './arc/button';
 import { AgentComposer, type ComposerOptions, type ElementMention } from './agent-composer';
-import { ScreensBoard, type PinAnchor } from './screens-board';
+import { loadWorkbenchBoard, ScreensBoard } from './screens-board';
+import { defaultWorkbenchAgent, defaultWorkbenchModel, isWorkbenchAgent, workbenchAgents, workbenchAgentStatus, type WorkbenchAgentId, type WorkbenchModelChoice } from './agent-options';
+import { loadWorkbenchAnnotations } from './workbench-annotations';
 import { ViewportPicker, viewportPreset, type ViewportId } from './viewport-picker';
 import { ExportMenu } from './export-menu';
 import { VersionHistoryMenu, type Revision } from './version-history';
 import { UserFlow } from './user-flow';
-import type { CommentThread, CommentActions } from './comment-thread';
 import {
   AnnotationCanvasOverlay,
   AnnotationsPanel,
+  extractElementAnnotationTarget,
   formatAnnotationBatchMarkdown,
   formatAnnotationMarkdown,
   lineRangeFromOid,
@@ -101,7 +103,7 @@ type Panel = typeof panelTabs[number]['title'];
 
 
 type Turn = Omit<WorkbenchTurnRequest, 'options'> & {
-  options: Omit<ComposerOptions, 'files'> & { files: { name: string }[] };
+  options: Omit<ComposerOptions, 'agentId' | 'files'> & { agentId?: WorkbenchAgentId; files: { name: string }[] };
   response: string;
   revision?: number;
 };
@@ -137,8 +139,6 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   const projectTitle = source?.title ?? 'Atlas Field Guide';
   const starterFiles: Files = source?.files ?? initialFiles;
   const startScreen = source?.entry ?? 'home';
-  const commentStorageKey = `proto.dsgn:${projectKey}:comments:v1`;
-  const annotationStorageKey = `proto.dsgn:${projectKey}:annotations:v1`;
   const visualStorageKey = `proto.dsgn:${projectKey}:visual-revisions:v1`;
   const [tab, setTab] = useState<Tab>(initialTab);
   const [flowOpened, setFlowOpened] = useState(initialTab === 'User Flow');
@@ -166,7 +166,12 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   const registerVisual = useCallback((controls: VisualEditControls | null) => { visualControls.current = controls; }, []);
   const [prompt, setPrompt] = useState('');
   const [mentions, setMentions] = useState<ElementMention[]>([]);
-  const [agentConnection, setAgentConnection] = useState<'checking' | 'ready' | 'unavailable'>('checking');
+  const [modelChoice, setModelChoice] = useState(() => defaultWorkbenchModel());
+  const { agentId } = modelChoice;
+  const [agents, setAgents] = useState<AgentInfo[] | null>(null);
+  const [agentCheckFailed, setAgentCheckFailed] = useState(false);
+  const agentCheck = useRef<Promise<void> | null>(null);
+  const agentConnection = workbenchAgentStatus(agents, agentId);
   const [runState, setRunState] = useState<'idle' | 'preparing' | 'running'>('idle');
   const projectRef = useRef<WorkbenchProject | null>(source?.conversationId ? {
     id: source.id, conversationId: source.conversationId, synced: { ...source.files },
@@ -178,9 +183,6 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   const [pickingForChat, setPickingForChat] = useState(false);
   const [context, setContext] = useState<string[]>([]);
   const [turns, setTurns] = useState<Turn[]>([]);
-  const [pinAnchors, setPinAnchors] = useState<Partial<Record<number, PinAnchor>>>({});
-  const [previewPinMove, setPreviewPinMove] = useState<{ id: number; anchor: PinAnchor } | null>(null);
-  const [threads, setThreads] = useState<CommentThread[]>([]);
   const [annotations, setAnnotations] = useState<UIAnnotation[]>([]);
   const [activeAnnotationId, setActiveAnnotationId] = useState<string | null>(null);
   const [previewAnnotating, setPreviewAnnotating] = useState(false);
@@ -198,10 +200,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   const [loginUrl, setLoginUrl] = useState('');
   const [loginPending, setLoginPending] = useState(false);
   const savingRevision = useRef(false);
-  const [currentThread, setCurrentThread] = useState<number | null>(null);
-  const [showResolved, setShowResolved] = useState(false);
-  const [commentRequest, setCommentRequest] = useState<{ tool: 'select' | 'comment' } | null>(null);
-  const nextCommentId = useRef(0);
+  const [annotationRequest, setAnnotationRequest] = useState<{ tool: 'select' | 'comment' } | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [activeRect, setActiveRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const [previewLayers, setPreviewLayers] = useState<VisualLayerNode[]>([]);
@@ -255,8 +254,6 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     const key = screens.find(candidate => screenFile(candidate) === item.id);
     return key ? renderScreen(files, key, source?.previewBase, true) : '';
   }, [files, screens, source?.previewBase]);
-  const revisionThreads = threads.filter(item => item.revision === revisionId);
-  const visibleThreads = revisionThreads.filter(item => item.resolved === showResolved);
   const nextDevice = viewportPreset(device);
   const fixedViewport = device !== 'responsive';
   const previewPick = useRef(pickAt);
@@ -272,15 +269,39 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     });
   }, []);
 
-  function checkConnection() {
-    setAgentConnection('checking');
-    void fetch('/api/workbench/codex-login', { cache: 'no-store' })
-      .then(async response => response.ok && (await response.json()).connected === true)
-      .catch(() => false)
-      .then(ready => {
-        setAgentConnection(ready ? 'ready' : 'unavailable');
-        if (ready) setLoginUrl('');
-      });
+  const checkConnection = useCallback(() => {
+    if (agentCheck.current) return;
+    setAgentCheckFailed(false);
+    agentCheck.current = fetchAgents({ throwOnError: true }).then(next => {
+      setAgents(next);
+      if (workbenchAgentStatus(next, 'codex') === 'ready') setLoginUrl('');
+    }).catch(() => {
+      setAgents([]);
+      setAgentCheckFailed(true);
+    }).finally(() => { agentCheck.current = null; });
+  }, []);
+
+  function changeModel(choice: WorkbenchModelChoice) {
+    if (pendingRun.current) return;
+    setModelChoice(choice);
+    try { localStorage.setItem('proto.dsgn:model', JSON.stringify(choice)); } catch { /* Session choice still works. */ }
+  }
+
+  function renderAgentConnection(id: WorkbenchAgentId) {
+    const status = workbenchAgentStatus(agents, id);
+    return <p role="status">
+      {agentCheckFailed ? 'Could not check local agents.'
+        : status === 'checking' ? 'Checking connection…'
+        : status === 'signed-out' ? 'Sign in to use this agent.'
+        : 'Install this CLI to connect.'}
+      {' '}
+      {id === 'codex' && loginUrl ? <>
+        <a href={loginUrl} target="_blank" rel="noreferrer">Continue to ChatGPT ↗</a>
+        {' '}<button type="button" onClick={checkConnection}>Check sign-in</button>
+      </> : id === 'codex' && status === 'signed-out'
+        ? <button type="button" disabled={loginPending} onClick={() => void startLogin()}>{loginPending ? 'Opening sign-in…' : 'Sign in with ChatGPT'}</button>
+        : status !== 'checking' && <button type="button" onClick={checkConnection}>Check again</button>}
+    </p>;
   }
 
   async function startLogin() {
@@ -298,18 +319,28 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   }
 
   useEffect(() => {
-    if (!loginUrl) return;
-    window.addEventListener('focus', checkConnection);
-    return () => window.removeEventListener('focus', checkConnection);
-  }, [loginUrl]);
-
-  useEffect(() => {
     const view = new URLSearchParams(window.location.search).get('view');
     if (view === 'screens') setTab('Screens');
     if (view === 'flow' || view === 'user-flow') updateTab('User Flow');
+    try {
+      const stored = JSON.parse(localStorage.getItem('proto.dsgn:model') ?? 'null');
+      const storedAgent = stored?.agentId ?? localStorage.getItem('proto.dsgn:agent');
+      if (isWorkbenchAgent(storedAgent)) {
+        setModelChoice({
+          agentId: storedAgent,
+          modelId: typeof stored?.modelId === 'string' ? stored.modelId : '',
+          reasoning: typeof stored?.reasoning === 'string' ? stored.reasoning : '',
+          serviceTier: typeof stored?.serviceTier === 'string' ? stored.serviceTier : '',
+        });
+      }
+    } catch { /* Storage access is optional for this preference. */ }
     checkConnection();
-    return () => pendingRun.current?.stream.abort();
-  }, []);
+    window.addEventListener('focus', checkConnection);
+    return () => {
+      window.removeEventListener('focus', checkConnection);
+      pendingRun.current?.stream.abort();
+    };
+  }, [checkConnection]);
 
   function paintMentions(frame: HTMLIFrameElement, key: Screen) {
     const document = frame.contentDocument;
@@ -319,41 +350,44 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     if (!matching.length) return;
     highlightWorkbenchTarget(frame, null, 'hover');
     for (const mention of matching) {
-      const target = targetInDocument(document, mention.id);
-      if (target?.localName === mention.tag) target.setAttribute('data-proto-chat-target', '');
+      const target = isReactScreenFile(mention.file)
+        ? document.querySelector(`[data-oid="${CSS.escape(mention.id)}"]`)
+        : targetInDocument(document, mention.id);
+      if (target && (isReactScreenFile(mention.file) || target.localName === mention.tag)) {
+        target.setAttribute('data-proto-chat-target', '');
+      }
     }
   }
 
   useEffect(() => {
-    if (iframeRef.current) repaintMentions.current(iframeRef.current, screen);
+    const preview = isReactScreen ? reactPreviewRef.current?.getIframeElement() : iframeRef.current;
+    if (preview) repaintMentions.current(preview, screen);
     for (const key of screens) {
       const frame = workbenchRef.current?.querySelector<HTMLIFrameElement>(`[data-screen="${CSS.escape(key)}"] iframe`);
       if (frame) repaintMentions.current(frame, key);
     }
-  }, [mentions, screen, doc, tab, revisionId]);
+  }, [mentions, screen, doc, tab, revisionId, isReactScreen]);
 
-  const currentThreads = useRef(threads);
-  currentThreads.current = threads;
+  const currentAnnotations = useRef(annotations);
+  currentAnnotations.current = annotations;
   useEffect(() => {
     let active = true;
-    function restoreLink(saved: CommentThread[]) {
-      const match = /^#comment-(\d+)(?:-reply-(\d+))?$/.exec(window.location.hash);
-      const target = match && saved.find(item => item.id === Number(match[1]));
-      if (!target) return;
+    function restoreLegacyLink(saved: UIAnnotation[]) {
+      const match = /^#comment-(\d+)(?:-reply-\d+)?$/.exec(window.location.hash);
+      const target = match && saved.find(item => item.id === 'legacy-comment-' + match[1]);
+      if (!target?.screen) return;
       setScreen(target.screen);
-      setRevisionId(target.revision);
+      if (target.revision !== undefined) setRevisionId(target.revision);
       setTab('Screens');
       setPanel('Annotations');
       setCollapsed(false);
-      setShowResolved(target.resolved);
-      setCurrentThread(target.id);
+      setActiveAnnotationId(target.id);
     }
     void Promise.all([
       loadLocalState<Revision[]>('revisions', visualStorageKey, saved => isRevisionHistory(saved, starterFiles), source?.id),
-      loadLocalState<CommentThread[]>('comments', commentStorageKey, Array.isArray, source?.id),
-      loadLocalState<UIAnnotation[]>('annotations', annotationStorageKey, Array.isArray, source?.id),
+      loadWorkbenchAnnotations(projectKey, source?.id, () => loadWorkbenchBoard(projectKey)),
       loadLocalState<AgentState>('agent', undefined, saved => Array.isArray(saved.turns) && Array.isArray(saved.history), source?.id),
-    ]).then(([history, comments, savedAnnotations, agent]) => {
+    ]).then(([history, savedAnnotations, agent]) => {
       if (!active) return;
       if (history) {
         setRevisions(history);
@@ -365,18 +399,12 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
         chatHistory.current = agent.history;
         setTurns(agent.turns);
       }
-      if (comments) {
-        setThreads(comments);
-        nextCommentId.current = Math.max(0, ...comments.map(thread => thread.id));
-        restoreLink(comments);
-      }
-      if (savedAnnotations) {
-        setAnnotations(savedAnnotations);
-      }
+      setAnnotations(savedAnnotations);
+      restoreLegacyLink(savedAnnotations);
       setLocalLoaded(true);
     }).catch(error => { if (active) setLoadError(error.message); });
 
-    const onHashChange = () => restoreLink(currentThreads.current);
+    const onHashChange = () => restoreLegacyLink(currentAnnotations.current);
     window.addEventListener('hashchange', onHashChange);
     return () => {
       active = false;
@@ -386,15 +414,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
 
   useEffect(() => {
     if (!localLoaded) return;
-    void saveLocalState('comments', threads, source?.id).then(
-      () => reportStorageError('Comments'),
-      error => reportStorageError('Comments', error),
-    );
-  }, [threads, localLoaded, reportStorageError]);
-
-  useEffect(() => {
-    if (!localLoaded) return;
-    void saveLocalState('annotations', annotations, source?.id).then(
+    void saveLocalState('annotations', { items: annotations }, source?.id).then(
       () => reportStorageError('Annotations'),
       error => reportStorageError('Annotations', error),
     );
@@ -478,7 +498,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       setPickingForChat(false);
       setPreviewAnnotating(false);
       setAnnotationFrozen(false);
-      if (tab === 'Screens') setCommentRequest({ tool: 'select' });
+      if (tab === 'Screens') setAnnotationRequest({ tool: 'select' });
       updateTab(next);
       if (next === 'User Flow') setPanel('Agent');
       if (next === 'Code') { setCodeFile(screenFile(screen)); setPanel('Agent'); }
@@ -491,7 +511,6 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     setCollapsed(false);
     if ((next === 'Visual Edit' || next === 'Annotations') && (tab === 'Code' || tab === 'User Flow')) updateTab('Preview');
     if (next !== 'Annotations') {
-      setCurrentThread(null);
       setActiveAnnotationId(null);
     }
     if (next === 'Visual Edit') {
@@ -519,7 +538,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     afterVisualEdit(() => {
       if (panel === 'Visual Edit' && !collapsed) showPanel('Agent');
       setPickingForChat(false);
-      if (tab === 'Screens') setCommentRequest({ tool: 'comment' });
+      if (tab === 'Screens') setAnnotationRequest({ tool: 'comment' });
       else {
         if (tab !== 'Preview') updateTab('Preview');
         setPreviewAnnotationMode(true);
@@ -531,7 +550,6 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     setScreen(next);
     clearSelection();
     setScrollTop(0);
-    setCurrentThread(null);
     setActiveAnnotationId(null);
   }
   function navigate(next: Screen) {
@@ -701,8 +719,6 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
         navigate(link.dataset.route);
       } else if (link) {
         followDocument(link.getAttribute('href') ?? '');
-      } else if (action === 'Comments') {
-        setCurrentThread(null);
       }
     }
     function onScroll() { setScrollTop(browser?.scrollY ?? 0); }
@@ -837,7 +853,14 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     }
     if (!element) { clearSelection(); return; }
     if (pickingForChat) {
-      addMention(key, workbenchTarget(element), true);
+      const reactFile = screenFile(key);
+      if (isReactScreenFile(reactFile)) {
+        const oid = element.closest('[data-oid]')?.getAttribute('data-oid');
+        const target = oid && jsxNodeToManualEditTarget(files[reactFile] ?? '', oid);
+        if (target) addMention(key, target, true);
+      } else {
+        addMention(key, workbenchTarget(element), true);
+      }
       return;
     }
     const pick = () => {
@@ -1048,10 +1071,11 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
 
   async function submitPrompt(message: string, options: ComposerOptions) {
     if (!message || pendingRun.current || readOnly) return false;
-    if (agentConnection !== 'ready') {
-      setNotice('Sign in with ChatGPT to connect Codex.');
+    if (workbenchAgentStatus(agents, options.agentId) !== 'ready') {
+      setNotice('Check the agent connection in the model picker.');
       return false;
     }
+    const runAgentName = workbenchAgents[options.agentId];
     const controls = visualControls.current;
     if (controls) {
       if (visualTransition.current) return false;
@@ -1082,7 +1106,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       await syncWorkbenchFiles(project, files);
       await saveLocalState('agent', {
         project, history: chatHistory.current,
-        turns: [...turns, { ...savedTurn, response: 'The conversation was interrupted before Codex returned a response.' }],
+        turns: [...turns, { ...savedTurn, response: `The conversation was interrupted before ${runAgentName} returned a response.` }],
       }, source?.id);
       reportStorageError('Agent');
     } catch (error) {
@@ -1104,25 +1128,25 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       try {
         const result = await runWorkbenchAgent(project, turn, chatHistory.current, active.stream.signal, active.cancel.signal,
           response => updateTurn({ response }));
-        const reply = result.error?.message || result.text || (result.status === 'canceled' ? 'Stopped.' : 'Codex returned no message.');
+        const reply = result.error?.message || result.text || (result.status === 'canceled' ? 'Stopped.' : `${runAgentName} returned no message.`);
         updateTurn({ response: reply });
         if (result.status === 'succeeded') {
           chatHistory.current = [...chatHistory.current, { id: turn.id, role: 'user', content: message },
-            { id: crypto.randomUUID(), role: 'assistant', content: reply, agentId: workbenchAgentId }];
+            { id: crypto.randomUUID(), role: 'assistant', content: reply, agentId: options.agentId }];
         }
         const next = await readWorkbenchFiles(project, Object.keys(files));
         project.synced = next;
         const changedFiles = Object.keys(next).filter(key => next[key as FileName] !== files[key as FileName]);
         if (options.mode === 'Build' && changedFiles.length > 0) {
           if (latestRevision.current === latest.id) {
-            updateTurn({ revision: await commit(next, 'Codex edit') });
+            updateTurn({ revision: await commit(next, `${runAgentName} edit`) });
             setRecentlyUpdatedFiles(previous => Array.from(new Set([...previous, ...changedFiles])));
           } else {
             setNotice('The canvas changed during the run. Open the agent project to review the files.');
           }
         }
       } catch (error) {
-        updateTurn({ response: error instanceof Error ? error.message : 'Could not complete the Codex run.' });
+        updateTurn({ response: error instanceof Error ? error.message : `Could not complete the ${runAgentName} run.` });
       } finally {
         pendingRun.current = null;
         setRunState('idle');
@@ -1130,38 +1154,6 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     })();
     return true;
   }
-
-  function updateComment(id: number, replyId: number | undefined, edit: (message: { body: string; liked?: boolean; resolved?: boolean }) => { body?: string; liked?: boolean; resolved?: boolean }) {
-    setThreads(previous => previous.map(item => {
-      if (item.id !== id) return item;
-      if (replyId === undefined) {
-        const { body = item.body, liked = item.liked, resolved = item.resolved } = edit(item);
-        return { ...item, body, liked, resolved };
-      }
-      return { ...item, replies: item.replies.map(reply => reply.id === replyId ? { ...reply, ...edit(reply) } : reply) };
-    }));
-  }
-
-  const commentActions: CommentActions = {
-    onEdit: (id, body, replyId) => updateComment(id, replyId, () => ({ body })),
-    onDelete: (id, replyId) => {
-      if (replyId !== undefined) {
-        setThreads(previous => previous.map(item => item.id === id ? { ...item, replies: item.replies.filter(reply => reply.id !== replyId) } : item));
-        return;
-      }
-      setThreads(previous => previous.filter(item => item.id !== id));
-      setCurrentThread(current => current === id ? null : current);
-    },
-    onReact: (id, replyId) => updateComment(id, replyId, item => ({ liked: !item.liked })),
-    onReply: (id, body) => {
-      const createdAt = Date.now();
-      const replyId = Math.max(createdAt, nextCommentId.current + 1);
-      nextCommentId.current = replyId;
-      setThreads(previous => previous.map(item => item.id === id ? { ...item, replies: [...item.replies, { id: replyId, body, createdAt }] } : item));
-    },
-    onResolve: (id, replyId) => updateComment(id, replyId, item => ({ resolved: !item.resolved })),
-    onAddToChat: addContext,
-  };
 
   const getActivePreviewIframe = useCallback(
     () => (isReactScreen ? (reactPreviewRef.current?.getIframeElement() ?? null) : iframeRef.current),
@@ -1179,9 +1171,9 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
             requestAnimationFrame(() => promptRef.current?.focus());
           },
         },
-        'codex',
+        agentId,
       ),
-    [],
+    [agentId],
   );
 
   const createAnnotation = useCallback(
@@ -1283,39 +1275,50 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   const annotateVisualTarget = useCallback(
     (target: ManualEditTarget) => {
       const iframe = getActivePreviewIframe();
-      const vw = iframe?.clientWidth || Math.max(target.rect.x + target.rect.width, 390);
-      const vh = iframe?.clientHeight || Math.max(target.rect.y + target.rect.height, 640);
-      const pinX = Math.max(16, Math.min(vw - 16, target.rect.x + target.rect.width / 2));
-      const pinY = Math.max(16, Math.min(vh - 16, target.rect.y + Math.min(target.rect.height / 2, 24)));
+      const doc = iframe?.contentDocument;
+      const element = doc && (isReactScreen
+        ? doc.querySelector(`[data-oid="${CSS.escape(target.id)}"]`)
+        : targetInDocument(doc, target.id));
+      const rect = element?.getBoundingClientRect() ?? target.rect;
+      const vw = iframe?.clientWidth || Math.max(rect.x + rect.width, 390);
+      const vh = iframe?.clientHeight || Math.max(rect.y + rect.height, 640);
+      const previewScroll = iframe?.contentWindow?.scrollY ?? 0;
+      const docHeight = Math.max(vh, doc?.documentElement.scrollHeight ?? 0);
+      const pinX = Math.max(16, Math.min(vw - 16, rect.x + rect.width / 2));
+      const pinY = previewScroll + Math.max(16, Math.min(vh - 16, rect.y + Math.min(rect.height / 2, 24)));
+      const viewport = { width: Math.round(vw), height: Math.round(vh), route: `/${screen}` };
       const classes = target.className ? target.className.split(/\s+/).filter(Boolean) : [];
-      const annotationTarget: UIAnnotationTarget = {
-        oid: isReactScreen ? target.id : undefined,
-        filePath: currentFile,
-        lineRange: isReactScreen ? lineRangeFromOid(target.id, files[currentFile]) : undefined,
-        cssSelector: classes.length > 0 ? `${target.tagName}.${classes.slice(0, 2).join('.')}` : target.tagName,
-        tailwindClasses: classes,
-        computedStyles: {
-          color: target.computedSummary?.color ?? '',
-          backgroundColor: target.computedSummary?.backgroundColor ?? '',
-          fontSize: target.computedSummary?.fontSize ?? '',
-          padding: target.computedSummary?.padding ?? '',
-          margin: target.computedSummary?.margin ?? '',
-          display: target.computedSummary?.display ?? '',
-        },
-        boundingBox: {
-          x: Math.round(target.rect.x),
-          y: Math.round(target.rect.y),
-          width: Math.round(target.rect.width),
-          height: Math.round(target.rect.height),
-        },
-        viewport: { width: Math.round(vw), height: Math.round(vh), route: `/${screen}` },
-      };
+      const annotationTarget: UIAnnotationTarget = doc && element
+        ? extractElementAnnotationTarget(doc, element, { filePath: currentFile, source: files[currentFile], viewport })
+        : {
+          oid: isReactScreen ? target.id : undefined,
+          filePath: currentFile,
+          lineRange: isReactScreen ? lineRangeFromOid(target.id, files[currentFile]) : undefined,
+          cssSelector: classes.length > 0 ? `${target.tagName}.${classes.slice(0, 2).join('.')}` : target.tagName,
+          tailwindClasses: classes,
+          computedStyles: {
+            color: target.computedSummary?.color ?? '',
+            backgroundColor: target.computedSummary?.backgroundColor ?? '',
+            fontSize: target.computedSummary?.fontSize ?? '',
+            padding: target.computedSummary?.padding ?? '',
+            margin: target.computedSummary?.margin ?? '',
+            display: target.computedSummary?.display ?? '',
+          },
+          boundingBox: {
+            x: Math.round(rect.x),
+            y: Math.round(rect.y),
+            width: Math.round(rect.width),
+            height: Math.round(rect.height),
+          },
+          viewport,
+        };
       afterVisualEdit(() => {
+        setScrollTop(previewScroll);
         setPreviewAnnotationMode(true);
         setPendingAnnotationDraft({
           target: annotationTarget,
           pinPx: { x: pinX, y: pinY },
-          pinNorm: { x: pinX / Math.max(1, vw), y: pinY / Math.max(1, vh) },
+          pinNorm: { x: pinX / Math.max(1, vw), y: pinY / Math.max(1, docHeight) },
         });
         showPanel('Annotations');
       });
@@ -1328,13 +1331,6 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     [annotations],
   );
 
-  const positionedThreads = revisionThreads.map(thread => {
-    const anchor = pinAnchors[thread.id];
-    if (!anchor) return thread;
-    return 'screen' in anchor
-      ? { ...thread, screen: anchor.screen, viewport: anchor.viewport, canvasPoint: undefined }
-      : { ...thread, viewport: undefined, canvasPoint: anchor.point };
-  });
   const codeValue = codeDrafts[codeFile] ?? files[codeFile] ?? '';
 
   if (!localLoaded) return (
@@ -1380,12 +1376,6 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       <header className={styles.header}>
         <div className={styles.breadcrumb}><a href="/" aria-label="Dashboard" className={styles.brand}><span />proto.dsgn</a><span className={styles.slash}>/</span><strong>{projectTitle}</strong></div>
         <div className={styles.headerActions}>
-          <span className={styles.demoLabel}>
-            {agentConnection === 'ready' ? 'Codex connected' : loginUrl ?
-              <><a href={loginUrl} target="_blank" rel="noreferrer">Continue to ChatGPT ↗</a> · <button type="button" onClick={checkConnection}>Check sign-in</button></> :
-              agentConnection === 'checking' ? 'Checking Codex…' :
-              <button type="button" disabled={loginPending} onClick={() => void startLogin()}>{loginPending ? 'Opening sign-in…' : 'Sign in with ChatGPT'}</button>}
-          </span>
           {agentProject && agentProject.id !== source?.id && <a className={styles.agentProjectLink} href={`/workbench-demo?project=${encodeURIComponent(agentProject.id)}`}>Agent project</a>}
           <ExportMenu
             projectTitle={projectTitle}
@@ -1605,9 +1595,12 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                     </span>
                   );
                 })}
+                {!collapsed && panel === 'Visual Edit' && activeRect && <div className={styles.outline} style={{ left: activeRect.x, top: activeRect.y - scrollTop, width: activeRect.width, height: activeRect.height }}><span>{selection?.tagName}</span></div>}
+                </>
+                )}
                 {!collapsed && pickingForChat && <button type="button" className={styles.previewPicker} aria-label="Pick an element in preview"
                   onClick={event => {
-                    const frame = iframeRef.current;
+                    const frame = getActivePreviewIframe();
                     if (!frame) return;
                     const rect = frame.getBoundingClientRect();
                     const x = event.detail ? event.clientX - rect.left : rect.width / 2;
@@ -1615,17 +1608,17 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                     pickAt(frame, screen, x, y, event.shiftKey);
                   }}
                   onPointerMove={event => {
-                    const frame = iframeRef.current;
+                    const frame = getActivePreviewIframe();
                     const doc = frame?.contentDocument;
                     if (!frame || !doc) return;
                     const rect = frame.getBoundingClientRect();
                     const target = doc.elementFromPoint(event.clientX - rect.left, event.clientY - rect.top);
                     highlightWorkbenchTarget(frame, target && target !== doc.body && doc.body.contains(target) ? target : null, 'hover');
                   }}
-                  onPointerLeave={() => { if (iframeRef.current) highlightWorkbenchTarget(iframeRef.current, null, 'hover'); }} />}
-                {!collapsed && panel === 'Visual Edit' && activeRect && <div className={styles.outline} style={{ left: activeRect.x, top: activeRect.y - scrollTop, width: activeRect.width, height: activeRect.height }}><span>{selection?.tagName}</span></div>}
-                </>
-                )}
+                  onPointerLeave={() => {
+                    const frame = getActivePreviewIframe();
+                    if (frame) highlightWorkbenchTarget(frame, null, 'hover');
+                  }} />}
                 {!pickingForChat && (collapsed || panel !== 'Visual Edit') && (
                   <AnnotationCanvasOverlay
                     key={`${currentFile}-${device}-${frameEpoch}`}
@@ -1663,23 +1656,18 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
               <ScreensBoard onStorageError={reportStorageError} active={tab === 'Screens'} files={files} screens={screens} projectKey={projectKey} groupName={source ? projectTitle : 'Field guide'} baseHref={source?.previewBase} revision={revisionId} screen={screen} onSelect={navigate} onPreview={key => {
                 navigate(key);
                 setTab('Preview');
-              }} pins={visibleThreads} activePin={panel === 'Annotations' ? currentThread : null} commentRequest={commentRequest}
+              }} annotationRequest={annotationRequest}
                 visualEdit={tab === 'Screens' && panel === 'Visual Edit' && !collapsed}
                 onVisualTool={enabled => openPanel(enabled ? 'Visual Edit' : 'Agent')}
-                onVisualToolExit={(next, action) => afterVisualEdit(() => { showPanel(next === 'Comments' ? 'Annotations' : next); action(); })}
+                onVisualToolExit={action => afterVisualEdit(() => { showPanel('Agent'); action(); })}
                 onVisualPick={pickAt}
                 onVisualHover={(frame, x, y) => {
                   const doc = frame.contentDocument;
                   const el = doc?.elementFromPoint(x, y);
                   highlightWorkbenchTarget(frame, el && doc?.body.contains(el) && el !== doc.body ? el : null, 'hover');
                 }}
-                commentActions={commentActions} previewPinMove={previewPinMove} onPinAnchorsChange={setPinAnchors} onClosePin={() => setCurrentThread(null)}
                 onOpenAnnotations={() => openPanel('Annotations')}
                 annotationOutputDetail={annotationOutputDetail}
-                onOpenPin={id => {
-                  setCurrentThread(id);
-                  openPanel('Annotations');
-                }}
                 annotations={annotations}
                 activeAnnotationId={activeAnnotationId}
                 onSelectAnnotation={setActiveAnnotationId}
@@ -1766,13 +1754,14 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                       {turn.options.model.id && <span>{turn.options.model.label}</span>}
                       {turn.options.mode !== 'Build' && <span>{turn.options.mode}</span>}
                     </div>}
-                </div><div className={styles.agentMessage}><span className={styles.agentGlyph}>✦</span><div><b>Codex</b><p aria-live="polite">{turn.response || "Working…"}</p>{turn.revision && <button className={styles.button} onClick={() => { viewRevision(turn.revision!); changeTab('Preview'); }}>Open v{turn.revision} <ArrowRight size={14} /></button>}</div></div></div>)}
+                </div><div className={styles.agentMessage}><span className={styles.agentGlyph}>✦</span><div><b>{workbenchAgents[turn.options.agentId ?? defaultWorkbenchAgent]}</b><p aria-live="polite">{turn.response || "Working…"}</p>{turn.revision && <button className={styles.button} onClick={() => { viewRevision(turn.revision!); changeTab('Preview'); }}>Open v{turn.revision} <ArrowRight size={14} /></button>}</div></div></div>)}
               </div>
             )}
 
             {panel === 'Agent' && <AgentComposer
               inputRef={promptRef} value={prompt} onChange={setPrompt} onSubmit={submitPrompt}
               mentions={mentions} onRemoveMention={removeMention}
+              choice={modelChoice} agents={agents} onChoiceChange={changeModel} renderConnection={renderAgentConnection}
               ready={agentConnection === 'ready'} runState={runState} onStop={() => pendingRun.current?.cancel.abort()}
               picking={pickingForChat} onPick={toggleChatPicker} readOnly={readOnly}
               context={context} onRemoveContext={item => setContext(current => current.filter(entry => entry !== item))}

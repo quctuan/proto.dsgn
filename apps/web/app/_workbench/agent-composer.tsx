@@ -12,17 +12,21 @@ import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
 import { ScanIcon as Scan } from '@phosphor-icons/react/dist/ssr/Scan';
 import { LineSegmentIcon as Slash } from '@phosphor-icons/react/dist/ssr/LineSegment';
 import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
-import { useEffect, useId, useRef, useState, type RefObject } from 'react';
-import { fetchAgents, fetchSkills } from '../../src/providers/registry';
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import type { AgentInfo } from '@open-design/contracts';
+import { fetchSkills } from '../../src/providers/registry';
+import { getWorkbenchModelOptions, workbenchAgents, type WorkbenchAgentId, type WorkbenchModelChoice } from './agent-options';
 import type { FileName } from './fixture';
 import { PromptBox } from './prompt-box';
+import { WorkbenchModelPicker } from './workbench-model-picker';
+import { AgentIcon } from '../../src/components/AgentIcon';
 import styles from './workbench.module.css';
 
 export type ElementMention = { file: FileName; id: string; tag: string; label: string; revision: number };
 export type ComposerMode = 'Build' | 'Ask' | 'Plan';
 type Skill = Awaited<ReturnType<typeof fetchSkills>>[number];
 type Model = { id: string; label: string; detail: string };
-export type ComposerOptions = { mode: ComposerMode; model: Model; skill: Skill | null; files: File[] };
+export type ComposerOptions = { agentId: WorkbenchAgentId; mode: ComposerMode; model: Model; reasoning?: string; serviceTier?: string; skill: Skill | null; files: File[] };
 
 type SpeechInput = {
   lang: string;
@@ -45,7 +49,7 @@ const modes = [
 const slashQuery = /^\/([^\s/]*)$/;
 
 export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, picking, onComment, mentions,
-  onRemoveMention, context, onRemoveContext, readOnly, ready, runState, onStop }: {
+  onRemoveMention, context, onRemoveContext, readOnly, ready, runState, onStop, agents, choice, onChoiceChange, renderConnection }: {
   inputRef: RefObject<HTMLTextAreaElement>;
   value: string;
   onChange: (value: string) => void;
@@ -61,6 +65,10 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
   ready: boolean;
   runState: 'idle' | 'preparing' | 'running';
   onStop: () => void;
+  agents: AgentInfo[] | null;
+  choice: WorkbenchModelChoice;
+  onChoiceChange: (choice: WorkbenchModelChoice) => void;
+  renderConnection: (id: WorkbenchAgentId) => ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -73,9 +81,17 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
   const menuId = useId();
   const [menu, setMenu] = useState<'actions' | 'models' | null>(null);
   const [skills, setSkills] = useState<Skill[] | null>(null);
-  const [models, setModels] = useState<Model[] | null>(null);
   const [mode, setMode] = useState<ComposerMode>('Build');
-  const [model, setModel] = useState<Model>(autoModel);
+  const { agentId } = choice;
+  const modelPickerId = useId();
+  const options = getWorkbenchModelOptions(agents, choice);
+  const model = options.model ? {
+    id: options.model.id, label: options.model.label, detail: workbenchAgents[agentId],
+  } : autoModel;
+  const reasoning = options.reasoning.find(item => item.id === choice.reasoning);
+  const serviceTier = options.serviceTiers.find(item => item.id === choice.serviceTier);
+  const modelLabel = [model.id ? model.label : workbenchAgents[agentId] + ' · Auto', reasoning?.label]
+    .filter(Boolean).join(' · ');
   const [skill, setSkill] = useState<Skill | null>(null);
   const [files, setFiles] = useState<{ id: number; file: File }[]>([]);
   const [listening, setListening] = useState(false);
@@ -89,21 +105,7 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
   }, [menu, skills]);
 
   useEffect(() => {
-    if (menu !== 'models' || models !== null) return;
-    let current = true;
-    void fetchAgents().then(agents => {
-      if (!current) return;
-      setModels(agents.filter(agent => agent.id === 'codex' && agent.available && agent.authStatus !== 'missing').flatMap(agent =>
-        (agent.models ?? []).filter(item => item.enabled !== false).map(item => ({
-          id: item.id, label: item.label || item.id, detail: agent.name,
-        })),
-      ));
-    });
-    return () => { current = false; };
-  }, [menu, models]);
-
-  useEffect(() => {
-    if (!menu) return;
+    if (menu !== 'actions') return;
     const close = (event: PointerEvent) => {
       if (event.target instanceof Node && !root.current?.contains(event.target)) setMenu(null);
     };
@@ -181,9 +183,8 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
   const visibleSkills = skills?.filter(item => [item.name, item.displayName?.en, item.id].some(label => label?.toLowerCase().includes(query))) ?? [];
   const hasContext = mentions.length || context.length || skill || mode !== 'Build' || files.length;
 
-  const commands = menu && <div ref={popup} id={menuId} className={styles.composerMenu} role="group"
-    aria-label={menu === 'actions' ? 'Chat commands' : 'Models'}>
-    {menu === 'actions' ? <>
+  const commands = menu === 'actions' && <div ref={popup} id={menuId} className={styles.composerMenu} role="group"
+    aria-label="Chat commands">
       {visibleModes.length > 0 && <div className={styles.menuHeading}>Chat mode</div>}
       {visibleModes.map(item => <button type="button" key={item.id} aria-pressed={mode === item.id}
         onClick={() => { setMode(item.id); closeCommands(); }}>
@@ -196,25 +197,16 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
         {item.id === skill?.id && <Check size={14} />}
       </button>)}
       {visibleSkills.length === 0 && <p>{skills === null ? 'Loading skills…' : query ? 'No matching skills' : 'No skills available'}</p>}
-    </> : <>
-      <div className={styles.menuHeading}>Model</div>
-      {[autoModel, ...(models ?? [])].map(item => <button type="button" key={item.id} aria-pressed={model.id === item.id}
-        onClick={() => { setModel(item); setMenu(null); modelButton.current?.focus(); }}>
-        <span><strong>{item.label}</strong><small>{item.detail}</small></span>{model.id === item.id && <Check size={14} />}
-      </button>)}
-      {models === null && <p>Loading models…</p>}
-      {models?.length === 0 && <p>No connected models</p>}
-    </>}
   </div>;
 
   return <div ref={root} className={styles.agentBottom} onKeyDown={event => {
-    if (!menu || event.nativeEvent.isComposing) return;
+    if (menu !== 'actions' || event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       if (menu === 'actions' && slashQuery.test(value.trimStart())) onChange('');
       setMenu(null);
-      (menu === 'actions' ? slashButton : modelButton).current?.focus();
+      slashButton.current?.focus();
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       const buttons = Array.from(popup.current?.querySelectorAll('button') ?? []);
       if (!buttons.length) return;
@@ -237,7 +229,7 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
     <PromptBox inputRef={inputRef} value={value} onValueChange={changeValue}
       onSubmit={async message => {
         if (menu === 'actions' && slashQuery.test(message)) return false;
-        if (!(await onSubmit(message, { mode, model, skill, files: files.map(item => item.file) }))) return false;
+        if (!(await onSubmit(message, { agentId, mode, model, reasoning: reasoning?.id, serviceTier: serviceTier?.id, skill, files: files.map(item => item.file) }))) return false;
         setFiles([]);
         setSkill(null);
         setMenu(null);
@@ -285,15 +277,21 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
         <button className={styles.iconButton} type="button" aria-label={picking ? 'Done selecting elements' : 'Select elements in the preview'} title={picking ? 'Done selecting' : 'Select elements'}
           aria-pressed={picking} onClick={() => { setMenu(null); onPick(); }}><Scan /></button>
         <div className={styles.composerEnd}>
-          <button ref={modelButton} className={styles.composerModel} type="button" title={model.label} aria-label={'Choose model: ' + model.label}
-            aria-expanded={menu === 'models'} aria-controls={menu === 'models' ? menuId : undefined}
-            onClick={() => setMenu(current => current === 'models' ? null : 'models')}><span>{model.label}</span><ChevronDown size={13} /></button>
+          <button ref={modelButton} className={styles.composerModel} type="button" title={modelLabel} aria-label={'Choose model: ' + modelLabel}
+            disabled={runState !== 'idle'} aria-haspopup="dialog"
+            aria-expanded={menu === 'models'} aria-controls={menu === 'models' ? modelPickerId : undefined}
+            onClick={() => setMenu(current => current === 'models' ? null : 'models')}>
+            <AgentIcon id={agentId} size={14} /><span>{modelLabel}</span><ChevronDown size={13} aria-hidden="true" />
+          </button>
           <button className={styles.iconButton} type="button" aria-label={listening ? 'Stop voice input' : 'Start voice input'}
             title={listening ? 'Stop voice input' : 'Voice input'} aria-pressed={listening} onClick={toggleVoice}><Mic /></button>
         </div>
         {commands}
       </>}
     />
+    {!ready && menu !== 'models' && <p className={styles.voiceStatus} role="status">Open the model picker to check your agent connection.</p>}
+    {menu === 'models' && <WorkbenchModelPicker id={modelPickerId} trigger={modelButton} agents={agents} value={choice}
+      onChange={onChoiceChange} onClose={() => setMenu(null)} renderConnection={renderConnection} />}
     {voiceStatus && <p className={styles.voiceStatus} role="status">{voiceStatus}</p>}
   </div>;
 }

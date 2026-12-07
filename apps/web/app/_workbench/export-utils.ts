@@ -1,3 +1,5 @@
+import { getShadcnVirtualFiles } from '@open-design/tailwind-ast-engine';
+
 export type ExportFiles = Record<string, string>;
 
 const CRC_TABLE = (() => {
@@ -149,6 +151,13 @@ export function slugifyFileName(raw: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
   return cleaned || 'proto-dsgn-project';
+}
+
+export function includePreviewUiFiles(files: ExportFiles): ExportFiles {
+  const referencesKit = Object.entries(files).some(([name, content]) =>
+    /\.[cm]?[jt]sx?$/.test(name) && /['"]@\/(?:components\/ui(?:\/|['"])|lib\/utils['"])/.test(content)
+  );
+  return referencesKit ? { ...getShadcnVirtualFiles(), ...files } : files;
 }
 
 export function downloadCodeZip(files: ExportFiles, zipName: string): number {

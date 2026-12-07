@@ -950,3 +950,19 @@
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 9.5px;
 }
+
+.textCaptureHint {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: calc(100% + 8px);
+  width: max-content;
+  max-width: min(260px, 72vw);
+  padding: 6px 9px;
+  border: 1px solid var(--control-stroke);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.dockBottomRight .textCaptureAction[aria-pressed="true"] { display: inline-flex; gap: 5px; width: auto; padding-inline: 8px; white-space: nowrap; }

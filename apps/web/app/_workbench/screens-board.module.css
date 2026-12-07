@@ -10,9 +10,6 @@
   cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M6 1v10M1 6h10' stroke='%23121213' stroke-width='3'/%3E%3Cpath d='M6 1v10M1 6h10' stroke='white' stroke-width='1.2'/%3E%3Crect x='12' y='12' width='12' height='10' rx='1.5' fill='%23171718' stroke='white' stroke-dasharray='2 1.5'/%3E%3C/svg%3E") 6 6, crosshair;
 }
 .canvas[data-tool="comment"] { cursor: crosshair; }
-.previewComments .commentPlacement {
-  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M4 24V13a9.5 9.5 0 1 1 9.5 9.5H7L4 24Z' fill='%23276de8' stroke='white' stroke-width='1.5'/%3E%3Cpath d='M10 13h7m-3.5-3.5v7' stroke='white' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") 4 24, crosshair;
-}
 .world { display: grid; place-items: center; width: 100%; height: 100%; grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: 36px 32px 100px; pointer-events: none; }
 .group { position: relative; width: max-content; padding: 14px 16px 15px; }
 .groupBackdrop { position: absolute; inset: 0; border: 1px solid var(--stroke); border-radius: 10px; background: color-mix(in srgb, var(--surface) 86%, transparent); pointer-events: auto; }
@@ -24,7 +21,7 @@
 .frames { display: flex; align-items: flex-start; gap: 18px; }
 .frame { position: relative; z-index: 2; min-width: 0; pointer-events: auto; }
 .frame[data-selected="true"] { z-index: 3; }
-.canvas[data-tool="select"] :is(.frameOverlay, .groupBackdrop, .sectionBox, .frameTitle, .pin) { cursor: move; }
+.canvas[data-tool="select"] :is(.frameOverlay, .groupBackdrop, .sectionBox, .frameTitle) { cursor: move; }
 .canvas[data-moving="true"] { cursor: grabbing; user-select: none; }
 .frameHeader { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-height: 34px; }
 .frameTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; border: 0; padding: 3px 0; font-weight: 600; text-align: left; }
@@ -109,7 +106,6 @@
   background: rgba(59, 130, 246, 0.42);
 }
 .root .nameInput { width: min(165px, 100%); min-width: 0; padding: 2px 4px; border: 1px solid var(--accent); border-radius: 4px; background: var(--canvas); color: var(--text); }
-.root .group > .pin { z-index: 4; pointer-events: auto; }
 .note { position: absolute; pointer-events: auto; z-index: 2; width: max-content; max-width: min(480px, 60vw); line-height: 1.25; }
 .note[data-editing="true"], .note[data-selected="true"] { z-index: 4; }
 .root .note > :is(button, textarea) {
@@ -158,14 +154,6 @@
   .sectionBox:not([data-selected="true"]):hover { border-color: rgba(59, 130, 246, 0.75); }
   .sectionLabel:hover { background: rgba(59, 130, 246, 0.22); border-color: rgba(59, 130, 246, 0.45); }
 }
-.root .pin, .previewComments .pin { position: absolute; z-index: 2; transform: translate(-2px, calc(-100% + 2px)); display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid #cbd0fb7a; border-radius: 50% 50% 50% 4px; color: var(--accent); background: var(--surface); box-shadow: 0 4px 10px #0008; }
-.root .pin[aria-expanded="true"], .previewComments .pin[aria-expanded="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
-.root .pin[data-draft], .previewComments .pin[data-draft] { background: var(--action); color: white; pointer-events: none; }
-.pinHint { display: none; position: absolute; top: -2px; left: calc(100% + 7px); width: max-content; max-width: min(220px, 40vw); text-align: left; white-space: normal; overflow-wrap: anywhere; padding: 7px 11px; color: var(--text); background: var(--surface); border: 1px solid var(--stroke); border-radius: 4px 12px 12px 12px; box-shadow: 0 4px 12px #0008; pointer-events: none; }
-.pinHint strong { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 500; }
-.pinHint small { display: block; color: var(--muted); }
-.pin:not([aria-expanded="true"]):focus-visible .pinHint { display: block; }
-@media (hover: hover) { .pin:not([aria-expanded="true"]):hover .pinHint { display: block; } }
 .layersDock { position: absolute; top: 12px; left: 12px; display: flex; align-items: flex-start; gap: 8px; }
 .layersDock > button, .layers, .toolbar, .selectedTools, .zoom, .deviceMenu, .addForm {
   background: var(--surface);
@@ -275,9 +263,6 @@
 .layerGlyph[data-kind="note"] {
   color: #fbbf24;
 }
-.layerGlyph[data-kind="comment"] {
-  color: #34d399;
-}
 .layers .layerRow[aria-selected="true"] .layerGlyph {
   color: #93c5fd;
 }
@@ -381,7 +366,6 @@
 }
 .exportDialog [role="status"]:not(:empty) { margin-top: 12px; }
 @media (hover: hover) {
-  .root .pin:hover { border-color: var(--accent); }
   .layers .layerRow:not([aria-selected="true"]):hover { background: rgba(255, 255, 255, 0.06) !important; }
   .frame:not([data-selected="true"]) .frameOverlay:hover { outline: 1px solid var(--muted); }
 }
@@ -418,15 +402,6 @@
 .root .resizeHandle[data-corner="ne"] { top: 0; right: 0; translate: 50% -50%; cursor: nesw-resize; }
 .root .resizeHandle[data-corner="sw"] { bottom: 0; left: 0; translate: -50% 50%; cursor: nesw-resize; }
 .root .resizeHandle[data-corner="se"] { bottom: 0; right: 0; translate: 50% 50%; cursor: nwse-resize; }
-
-.previewComments { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
-.previewComments > :is(.commentPlacement, button.pin, .addForm, section) { pointer-events: auto; }
-.previewComments .commentPlacement { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; padding: 0; border: 0; background: transparent; }
-.previewComments button.pin { cursor: grab; touch-action: none; }
-.previewComments button.pin[data-moving="true"] { cursor: grabbing; z-index: 4; }
-.previewComments .addForm input { flex: 1; width: 0; }
-.previewComments .addForm button { flex: none; }
-.previewComments .addForm button[aria-label="Cancel comment"] { display: grid; place-items: center; width: 27px; height: 27px; padding: 0; color: var(--muted); }
 
 /* Agentation UI Annotation overlays inside ScreensBoard frames */
 .annHoverBox {
@@ -543,3 +518,32 @@
   box-shadow: 0 4px 12px #0006;
 }
 .root .annotationToggle { min-height: 32px; }
+
+.frameBody[data-select-text] iframe { pointer-events: auto; }
+.frameBody[data-select-text] .frameOverlay { display: none; }
+.annotationTools .annotationTextButton {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+}
+.annotationTextButton[aria-pressed="true"], .annotationTextButton:hover { background: var(--hover); }
+.textCaptureHint {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: calc(100% + 8px);
+  width: max-content;
+  max-width: min(260px, 72vw);
+  padding: 6px 9px;
+  border: 1px solid var(--control-stroke);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.annotationTools .annotationTextButton[aria-pressed="true"] { display: inline-flex; gap: 5px; align-items: center; width: auto; padding-inline: 8px; white-space: nowrap; }

@@ -164,6 +164,7 @@ export function tailwindClassesToStyleMap(classes: readonly string[]): Record<st
 
     if (cls.startsWith('text-')) {
       const rest = cls.slice(5);
+      if (['wrap', 'nowrap', 'balance', 'pretty'].includes(rest)) continue;
       if (['left', 'center', 'right', 'justify', 'start', 'end'].includes(rest)) {
         out.textAlign = rest;
       } else if (TOKEN_TO_FONT_SIZE_PX[rest]) {

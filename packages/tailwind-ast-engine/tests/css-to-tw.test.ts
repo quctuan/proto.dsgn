@@ -155,6 +155,12 @@ describe('CSS <-> Tailwind v4 bi-directional mapper', () => {
     expect(next).toBe('flex text-sm');
   });
 
+  it('preserves text wrapping utilities when reading or clearing text color', () => {
+    const classes = 'text-2xl text-red-500 text-balance';
+    expect(tailwindClassesToStyleMap(classes.split(' ')).color).toBe('red-500');
+    expect(mergeStyleDelta(classes, cssStylesToTailwindDelta({ color: null }))).toBe('text-2xl text-balance');
+  });
+
   it('reverse-parses Tailwind utility classes back into inspector CSS map', () => {
     const map = tailwindClassesToStyleMap([
       'relative',

@@ -5,7 +5,6 @@ import { CaretRightIcon as ChevronRight } from '@phosphor-icons/react/dist/ssr/C
 import { FolderIcon as Folder } from '@phosphor-icons/react/dist/ssr/Folder';
 import { FolderOpenIcon as FolderOpen } from '@phosphor-icons/react/dist/ssr/FolderOpen';
 import { FrameCornersIcon as Frame } from '@phosphor-icons/react/dist/ssr/FrameCorners';
-import { ChatCircleIcon as MessageCircle } from '@phosphor-icons/react/dist/ssr/ChatCircle';
 import { TextTIcon as Type } from '@phosphor-icons/react/dist/ssr/TextT';
 import { useRef, useState } from 'react';
 import styles from './screens-board.module.css';
@@ -13,7 +12,7 @@ import styles from './screens-board.module.css';
 export type Layer = {
   id: string;
   name: string;
-  kind: 'section' | 'frame' | 'note' | 'comment';
+  kind: 'section' | 'frame' | 'note';
   children?: Layer[];
   select: () => void;
 };
@@ -63,9 +62,7 @@ export function CanvasLayerTree({ items, selected }: { items: Layer[]; selected:
               : Folder
             : item.kind === 'frame'
               ? Frame
-              : item.kind === 'note'
-                ? Type
-                : MessageCircle;
+              : Type;
 
         return (
           <button

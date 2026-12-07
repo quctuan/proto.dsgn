@@ -15,6 +15,7 @@ import { FigmaMark } from './figma-mark';
 import {
   copyTextToClipboard,
   downloadCodeZip,
+  includePreviewUiFiles,
   formatCodeAsPrompt,
   slugifyFileName,
   type ExportFiles,
@@ -198,7 +199,7 @@ export function ExportMenu({
   function handleDownloadZip() {
     setOpen(false);
     const zipName = `${slugifyFileName(projectTitle)}-v${revisionId}.zip`;
-    const count = downloadCodeZip(files, zipName);
+    const count = downloadCodeZip(includePreviewUiFiles(files), zipName);
     onNotice(`Downloaded ${zipName} (${count} ${count === 1 ? 'file' : 'files'})`);
   }
 

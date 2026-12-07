@@ -6,6 +6,7 @@ import { ExportMenu } from '../../app/_workbench/export-menu';
 import {
   buildZipArchive,
   formatCodeAsPrompt,
+  includePreviewUiFiles,
   slugifyFileName,
 } from '../../app/_workbench/export-utils';
 import {
@@ -55,6 +56,17 @@ describe('export-utils', () => {
     expect(decoded).toContain('src/App.tsx');
     expect(decoded).toContain('Xin chào');
     expect(decoded).toContain('export const x = 42;');
+  });
+
+  it('includes the preview UI library in React exports and preserves project overrides', () => {
+    const files = {
+      'src/App.tsx': "import { Button } from '@/components/ui/button';",
+      'src/components/ui/button.tsx': 'export const Button = CustomButton;',
+    };
+
+    expect(includePreviewUiFiles(files)).toMatchObject(files);
+    expect(includePreviewUiFiles(files)['src/lib/utils.ts']).toContain('function cn');
+    expect(includePreviewUiFiles(sampleFiles)).toBe(sampleFiles);
   });
 
   it('formats code as a structured prompt with active file first', () => {

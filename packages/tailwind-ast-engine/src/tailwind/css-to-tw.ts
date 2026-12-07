@@ -179,7 +179,7 @@ const REMOVAL_REGEX_BY_PROP: Record<string, RegExp> = {
   textAlign: /^text-(left|center|right|justify|start|end)$/,
   fontStyle: /^(italic|not-italic)$/,
   textDecorationLine: /^(underline|overline|line-through|no-underline)$/,
-  color: /^text-(?!xs$|sm$|base$|lg$|xl$|[2-9]xl$|left$|center$|right$|justify$|start$|end$|\[[\d.]+(?:px|rem|em)\]$)/,
+  color: /^text-(?!xs$|sm$|base$|lg$|xl$|[2-9]xl$|left$|center$|right$|justify$|start$|end$|wrap$|nowrap$|balance$|pretty$|\[[\d.]+(?:px|rem|em)\]$)/,
   backgroundColor: /^bg-/,
   opacity: /^opacity-/,
   borderWidth: /^border($|-0$|-2$|-4$|-8$|-\[\d)/,

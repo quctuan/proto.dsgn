@@ -17,8 +17,7 @@ export function SharedLayoutBg({ children, className, id, label }: {
   const [active, setActive] = useState<number | null>(null);
 
   return (
-    <motion.div
-      layoutRoot
+    <div
       className={className}
       id={id}
       role="group"
@@ -52,6 +51,6 @@ export function SharedLayoutBg({ children, className, id, label }: {
           {child.props.children}
         </>);
       })}
-    </motion.div>
+    </div>
   );
 }

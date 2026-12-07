@@ -134,9 +134,11 @@ export function registerWorkbenchLocalRoutes(app: Express, dataDir: string) {
     const file = fileFor(req, res);
     if (!file) return;
     const { version, data } = req.body ?? {};
-    const arrayExpected = collections.get(String(req.params.key)) === 'array';
-    if ((version !== null && (typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version)))
-      || !data || typeof data !== 'object' || Array.isArray(data) !== arrayExpected) {
+    const key = String(req.params.key);
+    const arrayExpected = collections.get(key) === 'array';
+    const validShape = data && typeof data === 'object'
+      && (Array.isArray(data) === arrayExpected || (key === 'annotations' && Array.isArray(data.items)));
+    if ((version !== null && (typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version))) || !validShape) {
       return res.status(400).json({ error: 'Invalid Workbench data.' });
     }
 

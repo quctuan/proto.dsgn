@@ -41,7 +41,7 @@ export function AnnotationsPanel({
   onSendBatchToAI,
   onResolveMatchingFiles,
 }: AnnotationsPanelProps) {
-  const [filter, setFilter] = useState<FilterTab>('open');
+  const [filter, setFilter] = useState<FilterTab>(() => annotations.find(item => item.id === activeId)?.status ?? 'open');
   const [search, setSearch] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedBatch, setCopiedBatch] = useState(false);

@@ -11,6 +11,7 @@ export {
   describeElementSmart,
   extractElementAnnotationTarget,
   extractElementsInArea,
+  extractTextAnnotationTarget,
   lineRangeFromOid,
   readComputedSummary,
   setDocumentAnimationFreeze,
