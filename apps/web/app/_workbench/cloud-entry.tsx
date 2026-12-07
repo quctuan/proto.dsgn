@@ -1,19 +1,23 @@
 'use client';
 
+import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
+import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
+import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
+import { SignOutIcon as SignOut } from '@phosphor-icons/react/dist/ssr/SignOut';
+import { UserPlusIcon as UserPlus } from '@phosphor-icons/react/dist/ssr/UserPlus';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { STARTER_APP_TSX, STARTER_GLOBAL_CSS, STARTER_MAIN_TSX } from '../../src/canvas-v2/starter-template';
 import { ProtoWordmark } from '../../src/components/ProtoBrand';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
+import { SvgParticles } from '../../src/components/SvgParticles';
 import { cloudConnection, cloudEndpoint, cloudError, cloudJson, cloudRequest } from '../../src/runtime/workbench-cloud';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { collaboratorColor, collaboratorInitials } from '../../src/runtime/cloud-realtime';
-import { Button } from './arc/button';
 import { loadLocalState, resetWorkbenchSnapshots } from './local-state';
 import type { Revision } from './version-history';
 import { Workbench, type WorkbenchSource } from './workbench';
 import styles from './cloud-entry.module.css';
-import shell from './workbench.module.css';
 
 type Project = { id: string; title: string; entry_file: string; workspace_id?: string | null; updated_at: string };
 type WorkspaceMember = { user_id: string; email: string; role: string };
@@ -29,6 +33,12 @@ const starter = {
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Could not open the cloud workspace.';
+}
+
+function formatUpdatedAt(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 export function CloudWorkbenchEntry({
@@ -64,19 +74,57 @@ function CloudWorkspace({ project, invite }: { project: string | null; invite: s
     return () => { active = false; unsubscribe?.(); };
   }, []);
 
-  if (error) return <WorkspaceShell><p role="alert">{error}</p><a href="/">Retry</a></WorkspaceShell>;
-  if (!connection) return <WorkspaceShell><ProtoLoadingOverlay variant="fullscreen" label="Opening your workspace…" /></WorkspaceShell>;
+  if (error) {
+    return (
+      <WorkspaceShell>
+        <p className={styles.alertBox} role="alert">{error}</p>
+        <a href="/" className={styles.textLink}>Retry</a>
+      </WorkspaceShell>
+    );
+  }
+  if (!connection) {
+    return (
+      <main className={styles.workspace}>
+        <ProtoLoadingOverlay variant="fullscreen" label="Opening your workspace…" />
+      </main>
+    );
+  }
   if (!connection.session) return <SignIn auth={connection.auth} hasInvite={Boolean(invite)} />;
   return project
     ? <CloudProjectEntry key={connection.session.user.id + project} id={project} aiAvailable={connection.aiAvailable} />
     : <ProjectList key={connection.session.user.id} connection={connection} invite={invite} />;
 }
 
-function WorkspaceShell({ children }: { children: React.ReactNode }) {
-  return <main className={`${shell.shell} ${styles.workspace}`}>
-    <header className={styles.header}><a href="/" aria-label="proto.dsgn"><ProtoWordmark size={18} fontSize={15} /></a></header>
-    <div className={styles.content}>{children}</div>
-  </main>;
+function WorkspaceShell({
+  children,
+  email,
+  onSignOut,
+}: {
+  children: React.ReactNode;
+  email?: string;
+  onSignOut?: () => void;
+}) {
+  return (
+    <main className={styles.workspace}>
+      <header className={styles.header}>
+        <a href="/" aria-label="proto.dsgn" className={styles.brandLink}>
+          <ProtoWordmark size={19} fontSize={15} />
+        </a>
+        {(email || onSignOut) && (
+          <div className={styles.headerRight}>
+            {email && <span className={styles.userEmail} title={email}>{email}</span>}
+            {onSignOut && (
+              <button type="button" className={styles.ghostCta} onClick={onSignOut}>
+                <SignOut size={14} />
+                <span>Sign out</span>
+              </button>
+            )}
+          </div>
+        )}
+      </header>
+      <div className={styles.content}>{children}</div>
+    </main>
+  );
 }
 
 function SignIn({ auth, hasInvite }: { auth: SupabaseClient; hasInvite: boolean }) {
@@ -101,7 +149,7 @@ function SignIn({ auth, hasInvite }: { auth: SupabaseClient; hasInvite: boolean 
         });
         if (problem) throw problem;
         if (!data.session) {
-          setStatus('Account created. Check your email or ask your admin to disable email confirmation in Supabase Auth.');
+          setStatus('Account created. Sign in with your email and password to continue.');
         }
       } else {
         const { error: problem } = await auth.auth.signInWithPassword({
@@ -117,62 +165,127 @@ function SignIn({ auth, hasInvite }: { auth: SupabaseClient; hasInvite: boolean 
     }
   }
 
-  return <WorkspaceShell>
-    <h1>{mode === 'signin' ? 'Sign in to your team workspace' : 'Create your proto.dsgn account'}</h1>
-    {hasInvite && (
-      <p className={styles.inviteBanner} role="status">
-        You were invited to collaborate on a shared workspace. Sign in or create an account to join.
-      </p>
-    )}
-    <div className={styles.authTabs} role="tablist" aria-label="Authentication mode">
-      <button
-        type="button"
-        role="tab"
-        aria-selected={mode === 'signin'}
-        className={styles.authTab}
-        onClick={() => { setMode('signin'); setError(''); setStatus(''); }}
-      >
-        Sign in
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={mode === 'signup'}
-        className={styles.authTab}
-        onClick={() => { setMode('signup'); setError(''); setStatus(''); }}
-      >
-        Create account
-      </button>
-    </div>
-    <form className={styles.form} onSubmit={event => void submit(event)}>
-      <label htmlFor="workbench-email">Email address</label>
-      <input
-        id="workbench-email"
-        type="email"
-        autoComplete="email"
-        required
-        value={email}
-        aria-describedby={error ? 'workbench-sign-in-error' : undefined}
-        onChange={event => setEmail(event.target.value)}
-      />
-      <label htmlFor="workbench-password">Password</label>
-      <input
-        id="workbench-password"
-        type="password"
-        autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-        minLength={6}
-        required
-        value={password}
-        aria-describedby={error ? 'workbench-sign-in-error' : undefined}
-        onChange={event => setPassword(event.target.value)}
-      />
-      <Button type="submit" disabled={busy}>
-        {busy ? (mode === 'signup' ? 'Creating…' : 'Signing in…') : (mode === 'signup' ? 'Create account' : 'Sign in')}
-      </Button>
-      {error && <p id="workbench-sign-in-error" role="alert">{error}</p>}
-      {status && <p role="status">{status}</p>}
-    </form>
-  </WorkspaceShell>;
+  return (
+    <main className={styles.authPage}>
+      {busy && (
+        <ProtoLoadingOverlay
+          variant="fullscreen"
+          label={mode === 'signup' ? 'Creating your account…' : 'Signing in to your workspace…'}
+        />
+      )}
+      <section className={styles.authLeft} aria-label="Sign in to proto.dsgn">
+        <header className={styles.topBar}>
+          <a href="/" aria-label="proto.dsgn" className={styles.brandLink}>
+            <ProtoWordmark size={20} fontSize={15} />
+          </a>
+          <div className={styles.statusPill} role="status">
+            <span className={styles.statusDot} aria-hidden="true" />
+            <span>{hasInvite ? 'Workspace invite' : 'Team Cloud'}</span>
+          </div>
+        </header>
+
+        <div className={styles.authMain}>
+          <div className={styles.headingBlock}>
+            <h1 className={styles.title}>
+              {mode === 'signin' ? 'Sign in to your workspace' : 'Create your account'}
+            </h1>
+            <p className={styles.subtitle}>
+              Collaborate on live React &amp; Tailwind prototypes, annotations, and versions in one shared team workspace.
+            </p>
+          </div>
+
+          {hasInvite && (
+            <p className={styles.inviteBanner} role="status">
+              <span className={styles.statusDot} aria-hidden="true" />
+              <span>You were invited to a shared workspace. Sign in or create an account to join automatically.</span>
+            </p>
+          )}
+
+          <div className={styles.authCard}>
+            <div className={styles.authTabs} role="tablist" aria-label="Authentication mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'signin'}
+                className={styles.authTab}
+                onClick={() => { setMode('signin'); setError(''); setStatus(''); }}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'signup'}
+                className={styles.authTab}
+                onClick={() => { setMode('signup'); setError(''); setStatus(''); }}
+              >
+                Create account
+              </button>
+            </div>
+
+            <form className={styles.authForm} onSubmit={event => void submit(event)}>
+              <div className={styles.fieldGroup}>
+                <label htmlFor="workbench-email" className={styles.fieldLabel}>Email address</label>
+                <input
+                  id="workbench-email"
+                  className={styles.input}
+                  type="email"
+                  autoComplete="email"
+                  placeholder="you@team.com"
+                  required
+                  value={email}
+                  aria-describedby={error ? 'workbench-sign-in-error' : undefined}
+                  onChange={event => setEmail(event.target.value)}
+                />
+              </div>
+
+              <div className={styles.fieldGroup}>
+                <label htmlFor="workbench-password" className={styles.fieldLabel}>Password</label>
+                <input
+                  id="workbench-password"
+                  className={styles.input}
+                  type="password"
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  placeholder="At least 6 characters"
+                  minLength={6}
+                  required
+                  value={password}
+                  aria-describedby={error ? 'workbench-sign-in-error' : undefined}
+                  onChange={event => setPassword(event.target.value)}
+                />
+              </div>
+
+              <button type="submit" className={styles.primaryCta} disabled={busy}>
+                {busy
+                  ? (mode === 'signup' ? 'Creating account…' : 'Signing in…')
+                  : (mode === 'signup' ? 'Create account' : 'Sign in')}
+              </button>
+
+              {error && <p id="workbench-sign-in-error" className={styles.alertBox} role="alert">{error}</p>}
+              {status && <p className={styles.statusBox} role="status">{status}</p>}
+            </form>
+          </div>
+        </div>
+
+        <footer className={styles.authFooter}>
+          proto.dsgn · Shared interactive prototypes for design &amp; engineering teams
+        </footer>
+      </section>
+
+      <aside className={styles.authRight} aria-label="Proto.dsgn interactive brand canvas">
+        <div className={styles.showcaseFrame} data-testid="cloud-showcase-frame">
+          <div className={styles.showcaseMesh} aria-hidden="true">
+            <span className={styles.meshOrbA} />
+            <span className={styles.meshOrbB} />
+            <span className={styles.meshOrbC} />
+          </div>
+          <div className={styles.showcaseGlass}>
+            <SvgParticles />
+          </div>
+        </div>
+      </aside>
+    </main>
+  );
 }
 
 function ProjectList({ connection, invite }: { connection: Connection; invite: string | null }) {
@@ -183,6 +296,7 @@ function ProjectList({ connection, invite }: { connection: Connection; invite: s
   const [newWorkspaceName, setNewWorkspaceName] = useState('');
   const [creatingWorkspace, setCreatingWorkspace] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
   const [inviteStatus, setInviteStatus] = useState('');
   const [error, setError] = useState('');
 
@@ -261,7 +375,9 @@ function ProjectList({ connection, invite }: { connection: Connection; invite: s
       const link = `${window.location.origin}/?invite=${encodeURIComponent(res.token)}`;
       try {
         await navigator.clipboard.writeText(link);
-        setInviteStatus('Invite link copied to clipboard.');
+        setCopiedInvite(true);
+        setInviteStatus('Invite link copied to clipboard. Send it to any teammate to join this workspace.');
+        window.setTimeout(() => setCopiedInvite(false), 2200);
       } catch {
         setInviteStatus(`Share invite link: ${link}`);
       }
@@ -297,98 +413,156 @@ function ProjectList({ connection, invite }: { connection: Connection; invite: s
   const visibleProjects = projects && activeWorkspaceId
     ? projects.filter(p => !p.workspace_id || p.workspace_id === activeWorkspaceId)
     : projects;
+  const userEmail = connection.session?.user.email;
 
-  return <WorkspaceShell>
-    <div className={styles.heading}>
-      <h1>{activeWorkspace ? activeWorkspace.name : 'Projects'}</h1>
-      <div className={styles.headingActions}>
-        {activeWorkspace && (
-          <Button variant="ghost" onClick={() => void copyInviteLink()}>
-            Invite teammate
-          </Button>
-        )}
-        <Button variant="ghost" onClick={() => void signOut()}>Sign out</Button>
-      </div>
-    </div>
-
-    {workspaces && (
-      <div className={styles.workspaceBar}>
-        <div className={styles.workspacePills} role="tablist" aria-label="Team workspaces">
-          {workspaces.map(ws => (
-            <button
-              key={ws.id}
-              type="button"
-              role="tab"
-              aria-selected={ws.id === activeWorkspaceId}
-              className={styles.workspacePill}
-              onClick={() => { setActiveWorkspaceId(ws.id); setInviteStatus(''); }}
-            >
-              {ws.name}
+  return (
+    <WorkspaceShell email={userEmail} onSignOut={() => void signOut()}>
+      <div className={styles.heading}>
+        <div className={styles.headingMeta}>
+          <h1 className={styles.headingTitle}>{activeWorkspace ? activeWorkspace.name : 'Team Workspace'}</h1>
+          {activeWorkspace && activeWorkspace.members.length > 0 && (
+            <div className={styles.memberStrip} aria-label="Workspace members">
+              <div className={styles.memberAvatars}>
+                {activeWorkspace.members.slice(0, 6).map(m => (
+                  <span
+                    key={m.user_id}
+                    className={styles.memberAvatar}
+                    style={{ backgroundColor: collaboratorColor(m.user_id) }}
+                    title={`${m.email || 'Member'} (${m.role})`}
+                  >
+                    {collaboratorInitials(m.email || m.user_id)}
+                  </span>
+                ))}
+              </div>
+              <span className={styles.memberCount}>
+                {activeWorkspace.members.length} {activeWorkspace.members.length === 1 ? 'member' : 'members'}
+              </span>
+            </div>
+          )}
+        </div>
+        <div className={styles.headingActions}>
+          {activeWorkspace && (
+            <button type="button" className={styles.secondaryCta} onClick={() => void copyInviteLink()}>
+              {copiedInvite ? <Check size={14} /> : <UserPlus size={14} />}
+              <span>{copiedInvite ? 'Invite copied' : 'Invite teammate'}</span>
             </button>
-          ))}
-          <button
-            type="button"
-            className={styles.workspacePill}
-            onClick={() => setCreatingWorkspace(v => !v)}
-          >
-            + New workspace
+          )}
+        </div>
+      </div>
+
+      {workspaces && (
+        <div className={styles.workspaceBar}>
+          <div className={styles.workspacePills} role="tablist" aria-label="Team workspaces">
+            {workspaces.map(ws => (
+              <button
+                key={ws.id}
+                type="button"
+                role="tab"
+                aria-selected={ws.id === activeWorkspaceId}
+                className={styles.workspacePill}
+                onClick={() => { setActiveWorkspaceId(ws.id); setInviteStatus(''); }}
+              >
+                {ws.name}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={styles.workspacePill}
+              onClick={() => setCreatingWorkspace(v => !v)}
+            >
+              <Plus size={13} />
+              <span>New workspace</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {creatingWorkspace && (
+        <form className={styles.createCard} onSubmit={event => void createWorkspace(event)}>
+          <label htmlFor="workbench-workspace-name" className={styles.fieldLabel}>Team workspace name</label>
+          <div className={styles.createRow}>
+            <input
+              id="workbench-workspace-name"
+              className={styles.input}
+              required
+              maxLength={80}
+              placeholder="e.g. Product Design Team"
+              value={newWorkspaceName}
+              onChange={event => setNewWorkspaceName(event.target.value)}
+            />
+            <button type="submit" className={styles.primaryCta} disabled={busy}>
+              Create workspace
+            </button>
+          </div>
+        </form>
+      )}
+
+      {inviteStatus && <p className={styles.statusBox} role="status">{inviteStatus}</p>}
+      {error && (
+        <p className={styles.alertBox} role="alert">
+          {error}{' '}
+          {!projects && (
+            <button type="button" className={styles.ghostCta} onClick={() => void loadAll()}>
+              Retry
+            </button>
+          )}
+        </p>
+      )}
+
+      <form className={styles.createCard} onSubmit={event => void create(event)}>
+        <label htmlFor="workbench-project-title" className={styles.fieldLabel}>
+          New prototype in {activeWorkspace?.name ?? 'workspace'}
+        </label>
+        <div className={styles.createRow}>
+          <input
+            id="workbench-project-title"
+            className={styles.input}
+            required
+            maxLength={100}
+            placeholder="e.g. Onboarding Flow v2"
+            value={title}
+            onChange={event => setTitle(event.target.value)}
+          />
+          <button type="submit" className={styles.primaryCta} disabled={busy}>
+            <Plus size={15} />
+            <span>{busy ? 'Creating…' : 'Create project'}</span>
           </button>
         </div>
-
-        {activeWorkspace && activeWorkspace.members.length > 0 && (
-          <div className={styles.memberStrip} aria-label="Workspace members">
-            {activeWorkspace.members.slice(0, 6).map(m => (
-              <span
-                key={m.user_id}
-                className={styles.memberAvatar}
-                style={{ backgroundColor: collaboratorColor(m.user_id) }}
-                title={`${m.email || 'Member'} (${m.role})`}
-              >
-                {collaboratorInitials(m.email || m.user_id)}
-              </span>
-            ))}
-            <span className={styles.memberCount}>
-              {activeWorkspace.members.length} {activeWorkspace.members.length === 1 ? 'member' : 'members'}
-            </span>
-          </div>
-        )}
-      </div>
-    )}
-
-    {creatingWorkspace && (
-      <form className={styles.create} onSubmit={event => void createWorkspace(event)}>
-        <label htmlFor="workbench-workspace-name">Team workspace name</label>
-        <div>
-          <input
-            id="workbench-workspace-name"
-            required
-            maxLength={80}
-            placeholder="e.g. Design Team"
-            value={newWorkspaceName}
-            onChange={event => setNewWorkspaceName(event.target.value)}
-          />
-          <Button type="submit" disabled={busy}>Create workspace</Button>
-        </div>
       </form>
-    )}
 
-    {inviteStatus && <p className={styles.inviteBanner} role="status">{inviteStatus}</p>}
+      {!visibleProjects && !error && (
+        <div className={styles.emptyCard} role="status">
+          <strong>Loading projects…</strong>
+        </div>
+      )}
 
-    <form className={styles.create} onSubmit={event => void create(event)}>
-      <label htmlFor="workbench-project-title">New project in {activeWorkspace?.name ?? 'workspace'}</label>
-      <div>
-        <input id="workbench-project-title" required maxLength={100} value={title} onChange={event => setTitle(event.target.value)} />
-        <Button type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create project'}</Button>
-      </div>
-    </form>
+      {visibleProjects?.length === 0 && (
+        <div className={styles.emptyCard}>
+          <strong>No prototypes yet</strong>
+          <span>Create your first React &amp; Tailwind project above to start collaborating with your team.</span>
+        </div>
+      )}
 
-    {error && <p role="alert">{error} {!projects && <button type="button" onClick={() => void loadAll()}>Retry</button>}</p>}
-    {!visibleProjects && !error && <p role="status">Loading projects…</p>}
-    {visibleProjects?.length === 0 && <p>Create a project to start with a React and Tailwind prototype.</p>}
-    {!!visibleProjects?.length && <ul className={styles.projects}>{visibleProjects.map(project =>
-      <li key={project.id}><a href={`/?project=${encodeURIComponent(project.id)}`}>{project.title}</a></li>
-    )}</ul>}
-  </WorkspaceShell>;
+      {!!visibleProjects?.length && (
+        <ul className={styles.projectsGrid}>
+          {visibleProjects.map(project => (
+            <li key={project.id}>
+              <a href={`/?project=${encodeURIComponent(project.id)}`} className={styles.projectCard}>
+                <div className={styles.projectCardTop}>
+                  <span className={styles.projectTitle}>{project.title}</span>
+                  <ArrowUpRight size={16} className={styles.projectArrow} />
+                </div>
+                <div className={styles.projectMeta}>
+                  <span className={styles.projectEntryTag}>{project.entry_file}</span>
+                  <span>{formatUpdatedAt(project.updated_at)}</span>
+                </div>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </WorkspaceShell>
+  );
 }
 
 function CloudProjectEntry({ id, aiAvailable }: { id: string; aiAvailable: boolean }) {
@@ -408,8 +582,18 @@ function CloudProjectEntry({ id, aiAvailable }: { id: string; aiAvailable: boole
     return () => { active = false; };
   }, [id, aiAvailable]);
   if (source) return <Workbench source={source} />;
-  return <WorkspaceShell>{error ? <><p role="alert">{error}</p><a href="/">Back to projects</a></> :
-    <ProtoLoadingOverlay variant="fullscreen" label="Opening project…" />}</WorkspaceShell>;
+  return (
+    <WorkspaceShell>
+      {error ? (
+        <>
+          <p className={styles.alertBox} role="alert">{error}</p>
+          <a href="/" className={styles.textLink}>Back to projects</a>
+        </>
+      ) : (
+        <ProtoLoadingOverlay variant="fullscreen" label="Opening project…" />
+      )}
+    </WorkspaceShell>
+  );
 }
 
 function SharedPreview({ token }: { token: string }) {
@@ -428,9 +612,22 @@ function SharedPreview({ token }: { token: string }) {
     void load().catch(cause => { if (!controller.signal.aborted) setError(message(cause)); });
     return () => controller.abort();
   }, [token]);
-  if (!state) return <WorkspaceShell>{error ? <p role="alert">{error}</p> : <ProtoLoadingOverlay variant="fullscreen" label="Loading preview…" />}</WorkspaceShell>;
-  return <main className={styles.shared}>
-    <header className={styles.header}><a href="/" aria-label="proto.dsgn"><ProtoWordmark size={18} fontSize={15} /></a><h1>{state.title}</h1></header>
-    <iframe title={state.title} srcDoc={state.html} sandbox={state.react ? 'allow-scripts' : ''} referrerPolicy="no-referrer" />
-  </main>;
+  if (!state) {
+    return (
+      <WorkspaceShell>
+        {error ? <p className={styles.alertBox} role="alert">{error}</p> : <ProtoLoadingOverlay variant="fullscreen" label="Loading preview…" />}
+      </WorkspaceShell>
+    );
+  }
+  return (
+    <main className={styles.shared}>
+      <header className={styles.header}>
+        <a href="/" aria-label="proto.dsgn" className={styles.brandLink}>
+          <ProtoWordmark size={18} fontSize={15} />
+        </a>
+        <h1>{state.title}</h1>
+      </header>
+      <iframe title={state.title} srcDoc={state.html} sandbox={state.react ? 'allow-scripts' : ''} referrerPolicy="no-referrer" />
+    </main>
+  );
 }

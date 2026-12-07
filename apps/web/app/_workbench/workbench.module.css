@@ -48,7 +48,7 @@
 }
 .shell * { scrollbar-width: none; }
 .shell *::-webkit-scrollbar { display: none; }
-.shell button, .shell select, .shell input, .shell textarea { color: inherit; font: inherit; }
+:where(.shell button, .shell select, .shell input, .shell textarea) { color: inherit; font: inherit; }
 .shell button { cursor: pointer; }
 .shell button:disabled { cursor: default; opacity: .48; }
 .shell :is(button,a,input,textarea,select):not([data-focus-surface="parent"]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
