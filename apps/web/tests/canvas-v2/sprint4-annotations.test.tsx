@@ -419,7 +419,7 @@ describe("Sprint 4 — Annotation tools and inline editing", () => {
 
     const toolbar = screen.getByRole('group', { name: 'Annotation tools' });
     expect(Array.from(toolbar.querySelectorAll('button'), (button) => button.getAttribute('aria-label'))).toEqual([
-      'Select text to annotate', 'Freeze animations', 'Hide annotation markers', 'Copy annotations as Markdown',
+      'Freeze animations', 'Hide annotation markers', 'Copy annotations as Markdown',
       'Clear all annotations', 'Annotation settings', 'Exit UI annotation mode',
     ]);
 
@@ -430,9 +430,11 @@ describe("Sprint 4 — Annotation tools and inline editing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(onUpdateNote).toHaveBeenCalledWith(ann.id, "Use rounded-full pill style");
 
-    // Settings explain the selected detail level and allow switching formats.
+    // Settings explain the selected detail level and allow switching formats (without shortcut legend).
     fireEvent.click(screen.getByRole("button", { name: "Annotation settings" }));
-    expect(screen.getByRole('dialog', { name: 'Annotation settings' })).not.toHaveTextContent('Annotate text');
+    const settingsDialog = screen.getByRole('dialog', { name: 'Annotation settings' });
+    expect(settingsDialog).not.toHaveTextContent('Annotate text');
+    expect(settingsDialog).not.toHaveTextContent('Pause');
     expect(screen.getByText(/Adds selectors, classes, computed styles/)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Detailed" }));
     expect(onOutputDetailChange).toHaveBeenCalledWith("detailed");

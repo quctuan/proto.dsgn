@@ -10,7 +10,6 @@ import { PencilSimpleIcon as Pencil } from '@phosphor-icons/react/dist/ssr/Penci
 import { PlayIcon as Play } from '@phosphor-icons/react/dist/ssr/Play';
 import { PaperPlaneTiltIcon as Send } from '@phosphor-icons/react/dist/ssr/PaperPlaneTilt';
 import { SlidersHorizontalIcon as Settings2 } from '@phosphor-icons/react/dist/ssr/SlidersHorizontal';
-import { TextTIcon } from '@phosphor-icons/react/dist/ssr/TextT';
 import { TrashIcon as Trash2 } from '@phosphor-icons/react/dist/ssr/Trash';
 import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
 import {
@@ -29,7 +28,6 @@ import {
   describeElementSmart,
   extractElementAnnotationTarget,
   extractElementsInArea,
-  extractTextAnnotationTarget,
   setDocumentAnimationFreeze,
 } from './freeze';
 import type {
@@ -114,7 +112,6 @@ export function AnnotationCanvasOverlay({
   getIframe,
   filePath,
   source,
-  canSelectText = true,
   scrollTop = 0,
   annotations: projectAnnotations,
   activeId,
@@ -149,8 +146,6 @@ export function AnnotationCanvasOverlay({
   } | null>(null);
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [dragCurrent, setDragCurrent] = useState<{ x: number; y: number } | null>(null);
-  const [selectingText, setSelectingText] = useState(false);
-  const [textStatus, setTextStatus] = useState('');
   const [draft, setDraft] = useState<DraftAnnotation | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [markersHidden, setMarkersHidden] = useState(false);
@@ -210,8 +205,6 @@ export function AnnotationCanvasOverlay({
       if (!pendingDraft) captureRef.current?.focus({ preventScroll: true });
       return;
     }
-    setSelectingText(false);
-    setTextStatus('');
     pointerOriginRef.current = null;
     setDraft(null);
     setHoverBox(null);
@@ -274,12 +267,6 @@ export function AnnotationCanvasOverlay({
           closeDraft();
           return;
         }
-        if (selectingText) {
-          event.preventDefault();
-          setSelectingText(false);
-          setTextStatus('');
-          return;
-        }
         if (settingsOpen) {
           event.preventDefault();
           setSettingsOpen(false);
@@ -329,7 +316,6 @@ export function AnnotationCanvasOverlay({
     onSelectAnnotation,
     onToggleFreeze,
     settingsOpen,
-    selectingText,
   ]);
 
   const placePopover = (anchorX: number, anchorY: number) => {
@@ -360,34 +346,6 @@ export function AnnotationCanvasOverlay({
     if (!el || el === doc.documentElement || el === doc.body) return null;
     return { doc, el, iframeRect };
   };
-
-  function captureSelectedText() {
-    if (!selectingText) {
-      setSettingsOpen(false);
-      setHoverBox(null);
-      setSelectingText(true);
-      setTextStatus('Select text in the preview, then choose Add note.');
-      return;
-    }
-    const iframe = getIframe();
-    const doc = iframe?.contentDocument;
-    const target = doc && extractTextAnnotationTarget(doc, { filePath, source, viewport: makeViewport() });
-    if (!target) {
-      setTextStatus('Select a passage in the preview before adding a note.');
-      return;
-    }
-    const { x, y, width, height } = target.boundingBox;
-    const pinX = clamp(x + width, 0, size.width);
-    const pinY = clamp(y + height, 0, size.height) + (iframe?.contentWindow?.scrollY ?? 0);
-    doc.getSelection()?.removeAllRanges();
-    setSelectingText(false);
-    setTextStatus('');
-    onSelectAnnotation(null);
-    setDraft({
-      mode: 'text', target, pinPx: { x: pinX, y: pinY },
-      pinNorm: { x: pinX / Math.max(1, size.width), y: pinY / Math.max(1, size.documentHeight) },
-    });
-  }
 
   const pinElementAt = (x: number, y: number, clientX: number, clientY: number) => {
     const absY = y + scrollTop;
@@ -586,7 +544,7 @@ export function AnnotationCanvasOverlay({
   return (
     <div ref={rootRef} className={styles.overlayRoot} style={rootStyle} aria-label="UI Annotation canvas">
       {/* Mode-aware capture surface (only intercepts pointer events while active) */}
-      {active && !selectingText && (
+      {active && (
         <div
           ref={captureRef}
           className={styles.captureLayer}
@@ -922,13 +880,6 @@ export function AnnotationCanvasOverlay({
               ))}
             </div>
           </div>
-          <div className={styles.shortcutLegend}>
-            <span><kbd>P</kbd> Pause</span>
-            <span><kbd>H</kbd> Markers</span>
-            <span><kbd>C</kbd> Copy</span>
-            <span><kbd>X</kbd> Clear</span>
-            <span><kbd>Esc</kbd> Close</span>
-          </div>
         </div>
       )}
 
@@ -948,14 +899,6 @@ export function AnnotationCanvasOverlay({
         </button>
       ) : (
         <div className={styles.dockBottomRight} role="group" aria-label="Annotation tools">
-          {selectingText && <span className={styles.textCaptureHint} role="status">{textStatus}</span>}
-          {canSelectText && <button type="button" className={`${styles.dockIconBtn} ${styles.textCaptureAction}`} disabled={!!draft}
-            aria-label={selectingText ? 'Add note to selected text' : 'Select text to annotate'}
-            aria-pressed={selectingText} title={selectingText ? 'Add note' : 'Select text to annotate'}
-            onPointerDown={event => { if (selectingText) event.preventDefault(); }}
-            onClick={captureSelectedText}>
-            <TextTIcon size={15} aria-hidden="true" />{selectingText && <span>Add note</span>}
-          </button>}
           <button
             type="button"
             className={`${styles.dockIconBtn} ${styles.dockIconBtnFreeze}`}
