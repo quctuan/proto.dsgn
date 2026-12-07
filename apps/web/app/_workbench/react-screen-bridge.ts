@@ -71,6 +71,22 @@ function inferKind(tagName: string, hasText: boolean): ManualEditKind {
   return 'container';
 }
 
+function formatFourSideShorthand(top?: string, right?: string, bottom?: string, left?: string): string {
+  const t = top?.trim() || '';
+  const r = right?.trim() || '';
+  const b = bottom?.trim() || '';
+  const l = left?.trim() || '';
+  if (!t && !r && !b && !l) return '';
+  const vt = t || '0px';
+  const vr = r || '0px';
+  const vb = b || '0px';
+  const vl = l || '0px';
+  if (vt === vr && vr === vb && vb === vl) return vt;
+  if (vt === vb && vr === vl) return `${vt} ${vr}`;
+  if (vr === vl) return `${vt} ${vr} ${vb}`;
+  return `${vt} ${vr} ${vb} ${vl}`;
+}
+
 function emptyStyles(): ManualEditStyles {
   return {
     fontFamily: '',
@@ -121,6 +137,33 @@ export function jsxNodeToManualEditTarget(
   if (!inspected) return null;
 
   const twStyles = tailwindClassesToStyleMap(inspected.classes);
+
+  const paddingTop = computed?.paddingTop || twStyles.paddingTop || '';
+  const paddingRight = computed?.paddingRight || twStyles.paddingRight || '';
+  const paddingBottom = computed?.paddingBottom || twStyles.paddingBottom || '';
+  const paddingLeft = computed?.paddingLeft || twStyles.paddingLeft || '';
+  const padding =
+    computed?.padding ||
+    twStyles.padding ||
+    formatFourSideShorthand(paddingTop, paddingRight, paddingBottom, paddingLeft);
+
+  const marginTop = computed?.marginTop || twStyles.marginTop || '';
+  const marginRight = computed?.marginRight || twStyles.marginRight || '';
+  const marginBottom = computed?.marginBottom || twStyles.marginBottom || '';
+  const marginLeft = computed?.marginLeft || twStyles.marginLeft || '';
+  const margin =
+    computed?.margin ||
+    twStyles.margin ||
+    formatFourSideShorthand(marginTop, marginRight, marginBottom, marginLeft);
+
+  const fallbackBorderWidth = computed?.borderWidth || twStyles.borderWidth || '';
+  const borderTopWidth = computed?.borderTopWidth || twStyles.borderTopWidth || fallbackBorderWidth;
+  const borderRightWidth = computed?.borderRightWidth || twStyles.borderRightWidth || fallbackBorderWidth;
+  const borderBottomWidth = computed?.borderBottomWidth || twStyles.borderBottomWidth || fallbackBorderWidth;
+  const borderLeftWidth = computed?.borderLeftWidth || twStyles.borderLeftWidth || fallbackBorderWidth;
+  const borderStyle = computed?.borderStyle || twStyles.borderStyle || '';
+  const borderColor = computed?.borderColor || twStyles.borderColor || '';
+
   const styles: ManualEditStyles = {
     ...emptyStyles(),
     display: computed?.display || twStyles.display || '',
@@ -132,12 +175,26 @@ export function jsxNodeToManualEditTarget(
     letterSpacing: computed?.letterSpacing || twStyles.letterSpacing || '',
     color: computed?.color || twStyles.color || '',
     backgroundColor: computed?.backgroundColor || twStyles.backgroundColor || '',
-    borderColor: computed?.borderColor || twStyles.borderColor || '',
+    borderColor,
+    borderStyle,
+    borderTopWidth,
+    borderRightWidth,
+    borderBottomWidth,
+    borderLeftWidth,
     borderRadius: computed?.borderRadius || twStyles.borderRadius || '',
-    padding: computed?.padding || twStyles.padding || '',
-    margin: computed?.margin || twStyles.margin || '',
+    padding,
+    paddingTop,
+    paddingRight,
+    paddingBottom,
+    paddingLeft,
+    margin,
+    marginTop,
+    marginRight,
+    marginBottom,
+    marginLeft,
     width: computed?.width || twStyles.width || '',
     height: computed?.height || twStyles.height || '',
+    minHeight: computed?.minHeight || twStyles.minHeight || '',
     gap: computed?.gap || twStyles.gap || '',
     flexDirection: computed?.flexDirection || twStyles.flexDirection || '',
     justifyContent: computed?.justifyContent || twStyles.justifyContent || '',
@@ -178,8 +235,8 @@ export function jsxNodeToManualEditTarget(
           backgroundColor: computed.backgroundColor ?? '',
           borderColor: computed.borderColor ?? '',
           borderRadius: computed.borderRadius ?? '',
-          padding: computed.padding ?? '',
-          margin: computed.margin ?? '',
+          padding,
+          margin,
         }
       : undefined,
     isLayoutContainer: display.includes('flex') || display.includes('grid'),

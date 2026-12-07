@@ -17,20 +17,20 @@
     }
   },
   "scripts": {
-    "build": "node ./esbuild.config.mjs && tsc -p tsconfig.json --emitDeclarationOnly",
+    "build": "tsx ./esbuild.config.ts && tsc -p tsconfig.json --emitDeclarationOnly",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@babel/parser": "^7.27.0",
-    "@babel/traverse": "^7.27.0",
-    "@babel/types": "^7.27.0",
-    "esbuild-wasm": "^0.25.0",
-    "magic-string": "^0.30.17",
-    "tailwind-merge": "^3.0.2"
+    "@babel/parser": "7.29.3",
+    "@babel/traverse": "7.29.17",
+    "@babel/types": "7.29.0",
+    "esbuild-wasm": "0.25.12",
+    "magic-string": "0.30.21",
+    "tailwind-merge": "3.7.3"
   },
   "devDependencies": {
-    "@types/babel__traverse": "^7.20.7",
+    "@types/babel__traverse": "7.28.0",
     "@typescript/native": "npm:typescript@7.0.2",
     "esbuild": "0.28.0",
     "vitest": "4.1.6"

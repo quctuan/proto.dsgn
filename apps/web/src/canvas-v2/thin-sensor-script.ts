@@ -1,5 +1,7 @@
+import { findRealTagOffset, HTML_TAG_PATTERNS } from '@open-design/contracts/runtime/html-injection-points';
+
 /**
- * Thin Iframe Sensor script (< 240 lines) injected into React+Tailwind preview documents.
+ * Thin Iframe Sensor script injected into React+Tailwind preview documents.
  *
  * Design rules:
  * - Zero visual overlay DOM inside the iframe (all boxes, handles, guides render on Host).
@@ -73,6 +75,7 @@ export function buildThinSensorScript(frameId: string): string {
     const cs = window.getComputedStyle(el);
     return {
       display: cs.display,
+      position: cs.position,
       flexDirection: cs.flexDirection,
       flexWrap: cs.flexWrap,
       justifyContent: cs.justifyContent,
@@ -88,14 +91,22 @@ export function buildThinSensorScript(frameId: string): string {
       marginLeft: cs.marginLeft,
       width: Math.round(el.getBoundingClientRect().width) + 'px',
       height: Math.round(el.getBoundingClientRect().height) + 'px',
+      minHeight: cs.minHeight,
+      fontFamily: cs.fontFamily,
       fontSize: cs.fontSize,
       fontWeight: cs.fontWeight,
       lineHeight: cs.lineHeight,
+      letterSpacing: cs.letterSpacing,
       textAlign: cs.textAlign,
       color: cs.color,
       backgroundColor: cs.backgroundColor,
       borderRadius: cs.borderRadius,
       borderWidth: cs.borderTopWidth,
+      borderTopWidth: cs.borderTopWidth,
+      borderRightWidth: cs.borderRightWidth,
+      borderBottomWidth: cs.borderBottomWidth,
+      borderLeftWidth: cs.borderLeftWidth,
+      borderStyle: cs.borderTopStyle,
       borderColor: cs.borderTopColor,
       opacity: cs.opacity,
     };
@@ -292,12 +303,13 @@ export function buildThinSensorScript(frameId: string): string {
 }
 
 /**
- * Injects the Thin Iframe Sensor script right before `</body>` of a bundled preview HTML document.
+ * Injects the Thin Iframe Sensor script right before `</body>` of a bundled preview HTML document,
+ * using structural HTML boundary scanning to avoid matching tags inside strings or scripts.
  */
 export function injectThinSensorIntoHtml(html: string, frameId: string): string {
   const safeScript = buildThinSensorScript(frameId).replace(/<\/script/gi, '<\\/script');
   const tag = `\n  <script data-proto-canvas-sensor="v2">\n${safeScript}\n  </script>\n`;
-  const closeBody = html.lastIndexOf('</body>');
+  const closeBody = findRealTagOffset(html, HTML_TAG_PATTERNS.bodyClose);
   if (closeBody === -1) return `${html}${tag}`;
   return `${html.slice(0, closeBody)}${tag}${html.slice(closeBody)}`;
 }

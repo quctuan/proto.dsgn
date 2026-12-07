@@ -89,7 +89,7 @@ export default function App() {
                 </CardHeader>
                 <CardContent className="flex flex-col gap-2">
                   <Progress value={78} />
-                  <span className="text-xs font-medium text-emerald-700">+18.4% vs last week</span>
+                  <span className="text-xs font-medium text-chart-2">+18.4% vs last week</span>
                 </CardContent>
               </Card>
 
@@ -100,7 +100,7 @@ export default function App() {
                 </CardHeader>
                 <CardContent className="flex flex-col gap-2">
                   <Progress value={64} />
-                  <span className="text-xs font-medium text-emerald-700">+9.1% vs last week</span>
+                  <span className="text-xs font-medium text-chart-2">+9.1% vs last week</span>
                 </CardContent>
               </Card>
 
@@ -133,7 +133,7 @@ export default function App() {
                     >
                       <span className="text-xs text-muted-foreground">{item.label}</span>
                       <strong className="text-xl font-bold tabular-nums">{item.value}</strong>
-                      <span className="text-xs font-medium text-emerald-700">{item.delta}</span>
+                      <span className="text-xs font-medium text-chart-2">{item.delta}</span>
                     </li>
                   ))}
                 </ul>

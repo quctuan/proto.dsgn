@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,7 @@ const localDevelopment = Object.freeze({
   targets: Object.freeze([
     "packages/release",
     "packages/contracts",
+    "packages/tailwind-ast-engine",
     "packages/standalone",
     "packages/components",
     "packages/platform",
@@ -226,6 +227,49 @@ function materializeDomToPptxBundle() {
       status: "failure",
     });
     receiptOperations.push({ operation: "materialize-dom-to-pptx", status: "failure" });
+    throw error;
+  }
+}
+
+function materializeEsbuildWasmVendor() {
+  const startedAt = Date.now();
+  const started = performance.now();
+  const esbuildPkgDir = resolve(repoRoot, "packages", "tailwind-ast-engine", "node_modules", "esbuild-wasm");
+  const sourceEsm = resolve(esbuildPkgDir, "esm", "browser.min.js");
+  const sourceWasm = resolve(esbuildPkgDir, "esbuild.wasm");
+  const vendorDir = resolve(repoRoot, "apps", "web", "public", "vendor", "esbuild");
+
+  if (!existsSync(sourceEsm) || !existsSync(sourceWasm)) {
+    recordTiming({
+      durationMs: performance.now() - started,
+      operation: "materialize-esbuild-wasm",
+      startedAt,
+      status: "skipped",
+    });
+    receiptOperations.push({ operation: "materialize-esbuild-wasm", status: "skipped" });
+    return;
+  }
+
+  try {
+    mkdirSync(vendorDir, { recursive: true });
+    copyFileSync(sourceEsm, resolve(vendorDir, "browser.min.js"));
+    copyFileSync(sourceWasm, resolve(vendorDir, "esbuild.wasm"));
+    process.stdout.write("postinstall: materialized esbuild-wasm browser vendor assets\n");
+    recordTiming({
+      durationMs: performance.now() - started,
+      operation: "materialize-esbuild-wasm",
+      startedAt,
+      status: "success",
+    });
+    receiptOperations.push({ operation: "materialize-esbuild-wasm", status: "success" });
+  } catch (error) {
+    recordTiming({
+      durationMs: performance.now() - started,
+      operation: "materialize-esbuild-wasm",
+      startedAt,
+      status: "failure",
+    });
+    receiptOperations.push({ operation: "materialize-esbuild-wasm", status: "failure" });
     throw error;
   }
 }
@@ -460,7 +504,10 @@ if (phase === "describe") {
 const materializeEnabled = externalEntry?.materializeDomToPptx ?? phase !== "build";
 const nativeProbeEnabled = externalEntry?.probeNativeDependencies ?? phase !== "build";
 const buildEnabled = externalEntry != null ? externalEntry.resolvedTargets.length > 0 : phase !== "dependencies";
-if (materializeEnabled) materializeDomToPptxBundle();
+if (materializeEnabled) {
+  materializeDomToPptxBundle();
+  materializeEsbuildWasmVendor();
+}
 try {
   if (buildEnabled) await runBuildTargets();
 } catch (error) {

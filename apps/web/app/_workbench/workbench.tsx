@@ -8,6 +8,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   applyAstPatches,
+  extractThemeTokensFromCss,
   inspectJsxNode,
   listJsxTree,
   type AstPatchCommand,
@@ -183,6 +184,10 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   const reactJsxTree = useMemo(
     () => (isReactScreen ? listJsxTree(files[currentFile] ?? '', currentFile) : []),
     [isReactScreen, files, currentFile],
+  );
+  const reactThemeTokens = useMemo(
+    () => (isReactScreen && files['src/globals.css'] ? extractThemeTokensFromCss(files['src/globals.css']) : undefined),
+    [isReactScreen, files],
   );
   const activePreviewLayers = useMemo(
     () => (isReactScreen ? jsxTreeToVisualLayers(reactJsxTree) : previewLayers),
@@ -1360,6 +1365,14 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
         {!collapsed && <aside className={panel === 'Visual Edit' ? styles.visualInspector : styles.panel} aria-label={panel === 'Visual Edit' ? 'Properties' : panel} data-picking={pickingForChat}>
         {panel === 'Visual Edit' ?
           <VisualEditPanel onEditableTarget={setEditableTarget} source={files[screenFile(screen)] ?? ''} fileName={screenFile(screen)}
+            themeTokens={reactThemeTokens}
+            onOidRemap={(remap) => {
+              if (!isReactScreen || !selection?.id) return;
+              const nextOid = remap[selection.id];
+              if (nextOid && nextOid !== selection.id) {
+                setSelection((prev) => (prev ? { ...prev, id: nextOid } : prev));
+              }
+            }}
             target={selection} ancestry={ancestry} candidates={candidates} busy={false} readOnly={readOnly || runState !== 'idle'}
             error={visualError} previewError="" preview={previewVisual} persist={saveVisual}
             register={registerVisual} onClose={() => openPanel('Agent')} onClearSelection={clearSelection}

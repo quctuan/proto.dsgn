@@ -6,6 +6,9 @@ import { renderScreen, screenName, type Files, type Screen } from './fixture';
 import { Button } from './arc/button';
 import { CanvasLayerTree, type Layer } from './canvas-layer-tree';
 import { CanvasName } from './canvas-name';
+import { bundlePreviewProject } from '@open-design/tailwind-ast-engine';
+import { getBrowserEsbuild } from '../../src/canvas-v2/esbuild-browser';
+import { isReactScreenFile } from './react-screen-bridge';
 import { CanvasText, TextControls, type CanvasNote } from './canvas-text';
 import { CommentAvatar, ThreadPopup, type CommentActions, type CommentThread } from './comment-thread';
 import { FigmaMark } from './figma-mark';
@@ -110,7 +113,34 @@ function ToolButton({ label, children, pressed, disabled, onClick }: { label: st
 export function ScreensBoard({ files, screens, active: boardVisible, projectKey, groupName, baseHref, revision, screen, onSelect, onPreview, onComment, pins, activePin, onOpenPin, commentRequest, commentActions, previewPinMove, onPinAnchorsChange, onStorageError, onCommentTool, onClosePin, visualEdit, onVisualTool, onVisualToolExit, onVisualPick, onVisualHover }: Props) {
   const [history, setHistory] = useState(() => ({ past: [] as Board[], board: createBoard(screens, groupName), future: [] as Board[] }));
   const { board } = history;
-  const frameDocuments = useMemo(() => boardVisible ? Object.fromEntries(screens.map(key => [key, renderScreen(files, key, baseHref)])) : {}, [boardVisible, files, screens, baseHref]);
+  const [reactBoardDocs, setReactBoardDocs] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!boardVisible) return;
+    const reactKeys = screens.filter((key) => isReactScreenFile(key));
+    if (reactKeys.length === 0) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const esbuild = await getBrowserEsbuild();
+        const bundled: Record<string, string> = {};
+        for (const key of reactKeys) {
+          const entryFile = files['src/main.tsx'] && key === 'src/App.tsx' ? 'src/main.tsx' : key;
+          const result = await bundlePreviewProject({
+            entryFile,
+            files,
+            globalCss: files['src/globals.css'],
+            esbuild,
+          });
+          if (result.ok && result.html) bundled[key] = result.html;
+        }
+        if (!cancelled) setReactBoardDocs(bundled);
+      } catch {
+        // Fallback keeps static placeholder doc if bundler fails to initialize
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [boardVisible, files, screens]);
+  const frameDocuments = useMemo(() => boardVisible ? Object.fromEntries(screens.map(key => [key, isReactScreenFile(key) ? (reactBoardDocs[key] ?? '<!doctype html><html><body style="margin:0;background:#0f1115;color:#9aa4b2;font:13px system-ui;display:grid;place-items:center;height:100vh">Bundling React + Tailwind…</body></html>') : renderScreen(files, key, baseHref)])) : {}, [boardVisible, files, screens, baseHref, reactBoardDocs]);
   const boardStorageKey = `proto.dsgn:${projectKey}:board-layout:v1`;
   const nameOf = (key: Screen) => board.names[key] ?? screenName(key);
   const [boardLoaded, setBoardLoaded] = useState(false);
@@ -987,7 +1017,7 @@ export function ScreensBoard({ files, screens, active: boardVisible, projectKey,
                   </div>
                 </header>
                 <div className={styles.frameBody} style={{ height: h * zoom }}>
-                  {boardVisible && <iframe key={refresh[key]} title={name} ref={node => { frameRefs.current[key] = node; }} tabIndex={-1} sandbox="allow-same-origin" srcDoc={frameDocuments[key]} style={{ width: w, height: h, transform: `scale(${zoom})` }} />}
+                  {boardVisible && <iframe key={refresh[key]} title={name} ref={node => { frameRefs.current[key] = node; }} tabIndex={-1} sandbox={isReactScreenFile(key) ? "allow-same-origin allow-scripts" : "allow-same-origin"} srcDoc={frameDocuments[key]} style={{ width: w, height: h, transform: `scale(${zoom})` }} />}
                   <button type="button" data-movable-frame className={styles.frameOverlay} aria-label={effectiveTool === 'edit' ? `Pick an element on ${name}` : tool === 'comment' ? `Comment on ${name}` : `Select ${name} frame`} aria-pressed={effectiveTool === 'select' ? active : undefined}
                     onPointerMove={event => {
                       const frame = frameRefs.current[key];

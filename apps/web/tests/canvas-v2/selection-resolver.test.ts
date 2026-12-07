@@ -36,6 +36,16 @@ describe('Smart Nested Selection Resolver', () => {
     expect(res).toEqual({ nextOid: 'src/App.tsx:150:190', startInlineText: false });
   });
 
+  it('keeps leaf selected on repeated single click directly on the selected leaf', () => {
+    const res = resolveNestedSelection({
+      stack: STACK,
+      currentOid: 'src/App.tsx:200:220',
+      modifiers: NO_MODS,
+      detail: 1,
+    });
+    expect(res).toEqual({ nextOid: 'src/App.tsx:200:220', startInlineText: false });
+  });
+
   it('deep-selects straight to the innermost leaf on Cmd+Click or Ctrl+Click', () => {
     const cmdRes = resolveNestedSelection({
       stack: STACK,
@@ -61,6 +71,21 @@ describe('Smart Nested Selection Resolver', () => {
       detail: 1,
     });
     expect(res).toEqual({ nextOid: 'src/App.tsx:80:120', startInlineText: false });
+  });
+
+  it('switches to top-level block of new subtree when clicking outside currently selected branch', () => {
+    const otherStack: HitStackItem[] = [
+      { oid: 'src/App.tsx:410:430', tagName: 'p', dynamicFlags: [], rect: { x: 20, y: 200, width: 200, height: 24 }, isTextLeaf: true },
+      { oid: 'src/App.tsx:350:400', tagName: 'footer', dynamicFlags: [], rect: { x: 0, y: 180, width: 600, height: 60 }, isTextLeaf: false },
+      { oid: 'src/App.tsx:10:50', tagName: 'main', dynamicFlags: [], rect: { x: 0, y: 0, width: 800, height: 600 }, isTextLeaf: false },
+    ];
+    const res = resolveNestedSelection({
+      stack: otherStack,
+      currentOid: 'src/App.tsx:150:190', // button in header (not in otherStack)
+      modifiers: NO_MODS,
+      detail: 1,
+    });
+    expect(res).toEqual({ nextOid: 'src/App.tsx:350:400', startInlineText: false });
   });
 
   it('drills down one level on double-click of a parent container', () => {
@@ -119,5 +144,6 @@ describe('Smart Nested Selection Resolver', () => {
     const buttonOid = tree[0]!.children[0]!.children[0]!.oid;
     const ancestry = findAncestryInTree(tree, buttonOid);
     expect(ancestry.map((n) => n.tagName)).toEqual(['main', 'header', 'button']);
+    expect(findAncestryInTree(tree, null)).toEqual([]);
   });
 });

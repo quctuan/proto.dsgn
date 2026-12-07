@@ -25,6 +25,7 @@ import { ShareMoreMenu } from './share/ShareMoreMenu';
 import shareEntryStyles from './share/ShareEntry.module.css';
 import { AnchoredMenuShell } from './chat/AnchoredMenuShell';
 import { VisualEditPanel, type VisualEditControls } from './VisualEditPanel';
+import { ReactTailwindFileViewerHost } from '../canvas-v2/ReactTailwindFileViewerHost';
 import { WorkspaceLayerTree, type VisualLayerNode } from './WorkspaceLayerTree';
 import type { VisualEditChange } from '../edit-mode/visual-edit';
 import { createPortal, flushSync } from 'react-dom';
@@ -2067,6 +2068,19 @@ export const FileViewer = memo(function FileViewer({
         onRetainActivityChange={onRetainActivityChange}
         onManualEditExitHandlerChange={onManualEditExitHandlerChange}
         manualEditEntryAllowed={manualEditEntryAllowed}
+      />
+    );
+  }
+  if (rendererMatch?.renderer.id === 'react-component' && workspaceView) {
+    return (
+      <ReactTailwindFileViewerHost
+        projectId={projectId}
+        file={file}
+        filesRefreshKey={filesRefreshKey}
+        viewerOnly={viewerOnly}
+        mode={workspaceView.mode}
+        visualEdit={workspaceView.visualEdit}
+        onFileSaved={onFileSaved}
       />
     );
   }

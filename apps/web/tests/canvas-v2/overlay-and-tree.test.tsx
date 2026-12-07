@@ -24,6 +24,19 @@ const SAMPLE_JSX = `export default function Demo() {
   );
 }`;
 
+const DYNAMIC_JSX = `export default function List({ items, active }: { items: string[]; active: boolean }) {
+  return (
+    <section>
+      <div className={active ? 'bg-primary' : 'bg-muted'}>Banner</div>
+      <ul>
+        {items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}`;
+
 describe('HostSelectionOverlay, LayerTreePanel, CanvasBreadcrumb & Sensor injection', () => {
   it('renders selected box, tag dimensions, dynamic Loop badge, and 8 resize handles', () => {
     render(
@@ -48,6 +61,29 @@ describe('HostSelectionOverlay, LayerTreePanel, CanvasBreadcrumb & Sensor inject
     expect(screen.getByTestId('overlay-dynamic-badge')).toHaveTextContent('Loop (.map)');
     expect(screen.getByTestId('overlay-selected-toolbar')).toHaveTextContent('200 × 80');
     expect(screen.getAllByRole('button', { name: /Resize/i })).toHaveLength(8);
+  });
+
+  it('renders hover highlight box for hovered non-selected elements', () => {
+    render(
+      <HostSelectionOverlay
+        selectedOid="src/App.tsx:40:80"
+        selectedTagName="button"
+        selectedDynamicFlags={[]}
+        selectedRect={{ x: 50, y: 60, width: 100, height: 40 }}
+        hoverOid="src/App.tsx:90:120"
+        hoverTagName="header"
+        hoverRect={{ x: 0, y: 0, width: 600, height: 80 }}
+        parentInfo={null}
+        altPressed={false}
+        onResizePreview={vi.fn()}
+        onResizeCommit={vi.fn()}
+        onResizeCancel={vi.fn()}
+        onReorderCommit={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('overlay-hover-box')).toBeInTheDocument();
+    expect(screen.getByTestId('overlay-hover-box')).toHaveTextContent('header');
   });
 
   it('renders Figma-style Alt+Hover red spacing guides when altPressed is true', () => {
@@ -142,6 +178,22 @@ describe('HostSelectionOverlay, LayerTreePanel, CanvasBreadcrumb & Sensor inject
     expect(screen.queryByRole('button', { name: /h1/i })).not.toBeInTheDocument();
   });
 
+  it('displays dynamic Loop and Dyn badges in LayerTreePanel for .map and dynamic className nodes', () => {
+    const tree = listJsxTree(DYNAMIC_JSX, 'src/List.tsx');
+    render(
+      <LayerTreePanel
+        tree={tree}
+        selectedOid={null}
+        hoverOid={null}
+        onSelect={vi.fn()}
+        onHover={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Loop')).toBeInTheDocument();
+    expect(screen.getByText('Dyn')).toBeInTheDocument();
+  });
+
   it('renders full ancestor trail in CanvasBreadcrumb and lets user jump to parent', () => {
     const tree = listJsxTree(SAMPLE_JSX, 'src/Demo.tsx');
     const headerOid = tree[0]!.children[0]!.oid;
@@ -175,5 +227,18 @@ describe('HostSelectionOverlay, LayerTreePanel, CanvasBreadcrumb & Sensor inject
     expect(injected).toContain('"frame-test-1"');
     expect(injected).not.toContain('MutationObserver');
     expect(injected.indexOf('data-proto-canvas-sensor')).toBeLessThan(injected.lastIndexOf('</body>'));
+  });
+
+  it('uses structural HTML boundary lookup so literal </body> inside <script> does not corrupt injection', () => {
+    const html =
+      '<!doctype html><html><body><div id="root"></div><script>const decoy = "</body>";</script></body></html>';
+    const injected = injectThinSensorIntoHtml(html, 'frame-test-2');
+
+    const decoyIdx = injected.indexOf('const decoy = "</body>";');
+    const sensorIdx = injected.indexOf('data-proto-canvas-sensor="v2"');
+    const realCloseIdx = injected.lastIndexOf('</body>');
+    expect(decoyIdx).toBeGreaterThan(-1);
+    expect(sensorIdx).toBeGreaterThan(decoyIdx);
+    expect(sensorIdx).toBeLessThan(realCloseIdx);
   });
 });

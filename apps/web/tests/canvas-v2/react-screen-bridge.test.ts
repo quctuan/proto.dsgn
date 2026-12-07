@@ -54,4 +54,51 @@ describe('Workbench React + shadcn/ui screen bridge', () => {
     expect(parentInfo).not.toBeNull();
     expect(parentInfo!.siblingCount).toBeGreaterThanOrEqual(2);
   });
+
+  it('maps 4-side padding, margin, and border computed styles accurately without collapsing sides', () => {
+    const src = `export default function Card() {
+  return <div className="pt-4 pr-6 pb-2 pl-8 mt-1 mb-3 border border-solid">Box</div>;
+}`;
+    const tree = listJsxTree(src, 'src/Card.tsx');
+    const divOid = tree[0]!.oid;
+
+    const target = jsxNodeToManualEditTarget(src, divOid, {
+      display: 'block',
+      paddingTop: '16px',
+      paddingRight: '24px',
+      paddingBottom: '8px',
+      paddingLeft: '32px',
+      marginTop: '4px',
+      marginRight: '0px',
+      marginBottom: '12px',
+      marginLeft: '0px',
+      borderTopWidth: '1px',
+      borderRightWidth: '2px',
+      borderBottomWidth: '1px',
+      borderLeftWidth: '2px',
+      borderStyle: 'solid',
+      borderColor: 'rgb(229, 231, 235)',
+      minHeight: '120px',
+    });
+
+    expect(target).not.toBeNull();
+    expect(target?.styles.paddingTop).toBe('16px');
+    expect(target?.styles.paddingRight).toBe('24px');
+    expect(target?.styles.paddingBottom).toBe('8px');
+    expect(target?.styles.paddingLeft).toBe('32px');
+    expect(target?.styles.padding).toBe('16px 24px 8px 32px');
+
+    expect(target?.styles.marginTop).toBe('4px');
+    expect(target?.styles.marginRight).toBe('0px');
+    expect(target?.styles.marginBottom).toBe('12px');
+    expect(target?.styles.marginLeft).toBe('0px');
+    expect(target?.styles.margin).toBe('4px 0px 12px');
+
+    expect(target?.styles.borderTopWidth).toBe('1px');
+    expect(target?.styles.borderRightWidth).toBe('2px');
+    expect(target?.styles.borderBottomWidth).toBe('1px');
+    expect(target?.styles.borderLeftWidth).toBe('2px');
+    expect(target?.styles.borderStyle).toBe('solid');
+    expect(target?.styles.minHeight).toBe('120px');
+  });
 });

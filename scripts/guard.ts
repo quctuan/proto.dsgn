@@ -94,6 +94,9 @@ const residualAllowedExactPaths = new Set([
   "apps/packaged/esbuild.config.mjs",
   // Browser service workers must be served as JavaScript files.
   "apps/web/public/od-notifications-sw.js",
+  // Vendored esbuild-wasm browser ESM bundle materialized by scripts/postinstall.mjs
+  // (git-ignored) for offline/air-gapped React + Tailwind browser bundling.
+  "apps/web/public/vendor/esbuild/browser.min.js",
   // Vendored dom-to-pptx browser bundle used by the packaged desktop renderer
   // for editable PPTX export. It is loaded into the off-screen Chromium page as
   // an upstream browser asset, not compiled as project-owned TypeScript.

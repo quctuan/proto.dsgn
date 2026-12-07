@@ -16,6 +16,12 @@ describe('Canvas v2 geometry & math', () => {
     expect(toHostRect(dom, { x: 10, y: 15 }, 1.5)).toEqual({ x: 40, y: 75, width: 150, height: 90 });
   });
 
+  it('falls back to zoom=1 when given non-positive or non-finite zoom values', () => {
+    const dom = { x: 10, y: 20, width: 80, height: 40 };
+    expect(toHostRect(dom, { x: 5, y: 5 }, 0)).toEqual({ x: 15, y: 25, width: 80, height: 40 });
+    expect(toHostRect(dom, { x: 5, y: 5 }, Number.NaN)).toEqual({ x: 15, y: 25, width: 80, height: 40 });
+  });
+
   it('computes all 4 padding distance guides for nested parent-child containment', () => {
     const parent = { x: 100, y: 100, width: 300, height: 200 };
     const child = { x: 124, y: 116, width: 252, height: 160 };
@@ -26,6 +32,18 @@ describe('Canvas v2 geometry & math', () => {
     expect(guides.find((g) => g.id === 'nested-bottom')?.distancePx).toBe(24);
     expect(guides.find((g) => g.id === 'nested-left')?.distancePx).toBe(24);
     expect(guides.find((g) => g.id === 'nested-right')?.distancePx).toBe(24);
+  });
+
+  it('computes symmetric nested guides when selected parent contains hovered child', () => {
+    const parent = { x: 0, y: 0, width: 400, height: 300 };
+    const child = { x: 32, y: 20, width: 320, height: 240 };
+    const guides = computeSpacingGuides(parent, child);
+
+    expect(guides).toHaveLength(4);
+    expect(guides.find((g) => g.id === 'nested-top')?.distancePx).toBe(20);
+    expect(guides.find((g) => g.id === 'nested-bottom')?.distancePx).toBe(40);
+    expect(guides.find((g) => g.id === 'nested-left')?.distancePx).toBe(32);
+    expect(guides.find((g) => g.id === 'nested-right')?.distancePx).toBe(48);
   });
 
   it('computes horizontal and vertical gap guides for separated siblings', () => {
@@ -44,6 +62,17 @@ describe('Canvas v2 geometry & math', () => {
     });
   });
 
+  it('computes left and top gap guides when target sits above-left of selected', () => {
+    const selected = { x: 200, y: 150, width: 100, height: 60 };
+    const target = { x: 50, y: 40, width: 110, height: 70 };
+    const guides = computeSpacingGuides(selected, target);
+
+    expect(guides.map((g) => [g.id, g.distancePx])).toEqual([
+      ['gap-left', 40],
+      ['gap-top', 40],
+    ]);
+  });
+
   it('computes both horizontal and vertical gap guides for diagonally separated elements', () => {
     const topLeft = { x: 0, y: 0, width: 100, height: 50 };
     const bottomRight = { x: 120, y: 90, width: 100, height: 50 };
@@ -53,6 +82,11 @@ describe('Canvas v2 geometry & math', () => {
       ['gap-right', 20],
       ['gap-bottom', 40],
     ]);
+  });
+
+  it('returns zero guides for identical overlapping rectangles', () => {
+    const box = { x: 40, y: 40, width: 120, height: 80 };
+    expect(computeSpacingGuides(box, box)).toEqual([]);
   });
 
   it('snaps resize pixels to nearest Tailwind v4 scale token when Shift is held', () => {
@@ -79,6 +113,7 @@ describe('Canvas v2 geometry & math', () => {
       ],
     };
     expect(isReorderableParent(flexParent)).toBe(true);
+    expect(isReorderableParent({ ...flexParent, display: 'inline-grid' })).toBe(true);
     expect(isReorderableParent({ ...flexParent, display: 'block' })).toBe(false);
     expect(isReorderableParent({ ...flexParent, siblings: [flexParent.siblings[0]!] })).toBe(false);
     expect(isReorderableParent(null)).toBe(false);
@@ -127,7 +162,7 @@ describe('Canvas v2 geometry & math', () => {
     expect(res?.dropLine.height).toBe(2);
   });
 
-  it('computes Grid drop target based on nearest cell center', () => {
+  it('computes Grid drop target based on nearest cell center and rejects unknown dragged OID', () => {
     const gridParent: ParentLayoutInfo = {
       oid: 'src/App.tsx:0:20',
       display: 'grid',
@@ -143,5 +178,6 @@ describe('Canvas v2 geometry & math', () => {
 
     const target = computeReorderDropTarget({ x: 12, y: 150 }, gridParent, 'g0');
     expect(target?.toIndex).toBe(1);
+    expect(computeReorderDropTarget({ x: 12, y: 150 }, gridParent, 'missing')).toBeNull();
   });
 });

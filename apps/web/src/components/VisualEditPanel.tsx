@@ -186,17 +186,16 @@ export function VisualEditPanel({
     };
   }, [fontPickerOpen]);
 
-  const changes = useMemo(() => Object.values(edits), [edits]);
-  const dirty = changes.length > 0 || Object.keys(invalid).length > 0;
-  const conflict = dirty && base !== null && source !== base;
-  const editSource = dirty ? base ?? source : source;
-
   const isReactTailwind = useMemo(
     () =>
       detectProjectSourceKind(fileName, source ?? undefined) === 'react-tailwind' ||
       Boolean(target?.id && parseOid(target.id)),
     [fileName, source, target?.id],
   );
+  const changes = useMemo(() => Object.values(edits), [edits]);
+  const dirty = changes.length > 0 || Object.keys(invalid).length > 0;
+  const conflict = !isReactTailwind && dirty && base !== null && source !== base;
+  const editSource = isReactTailwind ? source : dirty ? base ?? source : source;
   const original = useMemo(() => {
     if (!target || editSource == null) return null;
     if (isReactTailwind) return inspectReactTailwindTarget(editSource, target.id);
@@ -321,10 +320,13 @@ export function VisualEditPanel({
     actions.current = { undo: [], redo: [] };
   }
 
+  const saveRef = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
+
   async function save(): Promise<boolean> {
     if (!dirty) return true;
-    if (readOnly || busy || savingRef.current || uploading || conflict || previewError || Object.keys(invalid).length || base === null) return false;
-    const result = buildVisualEditSource(base, changes, {
+    const commitBase = isReactTailwind ? source : base;
+    if (readOnly || busy || savingRef.current || uploading || conflict || previewError || Object.keys(invalid).length || commitBase === null) return false;
+    const result = buildVisualEditSource(commitBase, changes, {
       fileName,
       ...(themeTokens ? { theme: themeTokens } : {}),
     });
@@ -336,10 +338,10 @@ export function VisualEditPanel({
     setSaving(true);
     setLocalError('');
     try {
-      if (!(await persist(base, result.source))) return false;
+      if (!(await persist(commitBase, result.source))) return false;
       if (result.oidRemap && onOidRemap) onOidRemap(result.oidRemap);
       discard();
-      setStatus('Saved');
+      setStatus(isReactTailwind ? 'Auto-saved' : 'Saved');
       return true;
     } catch {
       setLocalError('Could not save changes. Your draft is still here.');
@@ -349,10 +351,35 @@ export function VisualEditPanel({
       setSaving(false);
     }
   }
+  saveRef.current = save;
+
+  // React+Tailwind AST engine auto-commits changes cleanly after idle/blur
+  // (pausing while scrubbing or dragging color pickers so preview stays 60fps).
+  useEffect(() => {
+    if (!isReactTailwind) return;
+    if (!dirty || blocked || readOnly || live || openColorKey || savingRef.current) return;
+    const timer = window.setTimeout(() => {
+      void saveRef.current();
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [isReactTailwind, dirty, blocked, readOnly, live, openColorKey, edits]);
+
+  // If an external edit (AI Agent or direct canvas gesture) updates a React+Tailwind file,
+  // rebase instead of locking the inspector panel.
+  useEffect(() => {
+    if (!isReactTailwind || savingRef.current) return;
+    if (base !== null && source !== base && dirty) {
+      setEdits({});
+      setInvalid({});
+      setBase(source);
+      setLocalError('');
+    }
+  }, [isReactTailwind, source, base, dirty]);
 
   function leave(): Promise<boolean> {
     if (savingRef.current || busy || uploading || pending) return Promise.resolve(false);
     if (!dirty) { discard(); return Promise.resolve(true); }
+    if (isReactTailwind && !blocked && !readOnly) return save();
     return new Promise((resolve) => setPending({ resolve }));
   }
 
@@ -1847,12 +1874,27 @@ export function VisualEditPanel({
             <Icon name="redo" size={14} />
           </button>
           <span className={styles.actionsSpacer} />
-          <button type="button" className={styles.secondaryBtn} disabled={!dirty || saving || busy} onClick={discard}>
-            Discard
-          </button>
-          <button type="button" className={styles.primaryBtn} disabled={!dirty || blocked || readOnly} onClick={() => void save()}>
-            {saving || busy ? 'Saving…' : 'Save'}
-          </button>
+          {isReactTailwind ? (
+            <>
+              <span className={styles.status} aria-live="polite">
+                {saving || busy ? 'Syncing…' : dirty ? 'Pending…' : status || 'Auto-saved'}
+              </span>
+              {dirty && (
+                <button type="button" className={styles.primaryBtn} disabled={blocked || readOnly} onClick={() => void save()}>
+                  Save now
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <button type="button" className={styles.secondaryBtn} disabled={!dirty || saving || busy} onClick={discard}>
+                Discard
+              </button>
+              <button type="button" className={styles.primaryBtn} disabled={!dirty || blocked || readOnly} onClick={() => void save()}>
+                {saving || busy ? 'Saving…' : 'Save'}
+              </button>
+            </>
+          )}
         </div>
       </footer>
 
