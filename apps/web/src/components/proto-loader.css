@@ -1,0 +1,55 @@
+/* Proto.dsgn — Discrete 4-Frame Pixel Loader (360ms/step loop) */
+.proto-loader {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+}
+
+.proto-loader__grid {
+  fill: currentColor;
+  opacity: 0.12;
+}
+
+.proto-loader__frame {
+  fill: currentColor;
+  opacity: 0;
+  animation: proto-loader-step calc(var(--proto-step-ms, 360ms) * 4) steps(1, end) infinite;
+}
+
+.proto-loader[data-paused='true'] .proto-loader__frame {
+  animation-play-state: paused;
+}
+
+.proto-loader__frame--1 {
+  animation-delay: 0ms;
+}
+.proto-loader__frame--2 {
+  animation-delay: calc(var(--proto-step-ms, 360ms) * 1);
+}
+.proto-loader__frame--3 {
+  animation-delay: calc(var(--proto-step-ms, 360ms) * 2);
+}
+.proto-loader__frame--4 {
+  animation-delay: calc(var(--proto-step-ms, 360ms) * 3);
+}
+
+@keyframes proto-loader-step {
+  0%,
+  24.99% {
+    opacity: 1;
+  }
+  25%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .proto-loader__frame {
+    animation: none;
+    opacity: 0;
+  }
+  .proto-loader__frame--3 {
+    opacity: 1;
+  }
+}

@@ -49,7 +49,7 @@ export interface AgentEditTaskInput {
 export type AgentStreamEvent =
   | { type: 'started'; taskId: string; mode: AgentExecutionMode; provider: AgentExecutionProvider }
   | { type: 'delta'; taskId: string; text: string }
-  | { type: 'file-updated'; taskId: string; filePath: string }
+  | { type: 'file-updated'; taskId: string; filePath: string; content?: string }
   | { type: 'completed'; taskId: string; summary?: string }
   | { type: 'error'; taskId: string; message: string };
 

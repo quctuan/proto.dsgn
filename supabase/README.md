@@ -1,0 +1,26 @@
+# Cloud Workbench
+
+Cloud mode reuses the static Workbench and adds one Vercel Function. Build with `NEXT_PUBLIC_WORKBENCH_CLOUD=1` on the cloud project. The daemon build continues to use its local storage and CLI transport.
+
+## Deploy
+
+1. Apply `migrations/20261207143831_cloud_workbench.sql` to a Supabase project. The migration installs owner-only RLS, versioned workspace state, public read-only snapshots and the per-account AI allowance.
+2. In Supabase Auth URL Configuration, set the site URL to the production hostname and allow its root URL as a sign-in redirect. Configure an SMTP provider before inviting people outside the Supabase organization. Supabase's default mail service is for testing with organization members.
+3. Add these variables to the cloud Vercel project and deploy with the repository's root `vercel.json`.
+
+| Variable | Use |
+| --- | --- |
+| `NEXT_PUBLIC_WORKBENCH_CLOUD` | Set to `1` at build time. |
+| `SUPABASE_URL` | Supabase project URL. |
+| `SUPABASE_PUBLISHABLE_KEY` | Publishable key, or use `SUPABASE_ANON_KEY` for a legacy anon JWT. |
+| `AI_GATEWAY_API_KEY` | Gateway credential when Vercel OIDC is unavailable. |
+| `OPENAI_API_KEY` | Optional direct OpenAI credential. Takes precedence over the gateway. |
+| `WORKBENCH_CLOUD_MODEL` | Optional model override. Defaults to `openai/gpt-5-mini` through the gateway and `gpt-5-mini` through OpenAI. |
+
+The Vercel function uses its request-scoped OIDC token when the gateway key is absent. The provider credential remains server-side. No Supabase service-role key is required. The database allocates up to 12 model requests per account per hour.
+
+A cloud project has a private revision history and annotations. Publishing creates a read-only snapshot reachable through a random URL. Publishing a different revision or screen replaces the previous URL. Revocation removes access immediately. React runs in a sandboxed browser frame and cloud generation returns bounded source files without shell or dependency access. The cloud editor uses the inspector for React element edits and annotations. The preview frame's text-capture and Figma clipboard features use same-origin DOM access and are available in local mode.
+
+## Verify a deployment
+
+Create a project as account A, edit a screen with an AI prompt, reload, and open an older version. Add an annotation and check it survives a reload. Sign in as account B and confirm it cannot load A's project URL. Publish a version and open its link while signed out. Revoke the link and confirm it returns a missing preview.

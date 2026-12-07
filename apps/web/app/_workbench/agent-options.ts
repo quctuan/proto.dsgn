@@ -1,11 +1,12 @@
 import type { AgentExecutionProvider, AgentInfo } from '@open-design/contracts';
 
-export type WorkbenchAgentId = Exclude<AgentExecutionProvider, 'api'>;
+export type WorkbenchAgentId = AgentExecutionProvider;
 
 export const workbenchAgents = {
   codex: 'Codex',
   claude: 'Claude Code',
   antigravity: 'Antigravity',
+  api: 'Cloud API',
 } satisfies Record<WorkbenchAgentId, string>;
 
 export const defaultWorkbenchAgent: WorkbenchAgentId = 'codex';

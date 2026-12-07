@@ -49,7 +49,7 @@ const modes = [
 const slashQuery = /^\/([^\s/]*)$/;
 
 export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, picking, onComment, mentions,
-  onRemoveMention, context, onRemoveContext, readOnly, ready, runState, onStop, agents, choice, onChoiceChange, renderConnection }: {
+  onRemoveMention, context, onRemoveContext, readOnly, ready, runState, onStop, agents, choice, onChoiceChange, renderConnection, cloud = false }: {
   inputRef: RefObject<HTMLTextAreaElement>;
   value: string;
   onChange: (value: string) => void;
@@ -66,6 +66,7 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
   runState: 'idle' | 'preparing' | 'running';
   onStop: () => void;
   agents: AgentInfo[] | null;
+  cloud?: boolean;
   choice: WorkbenchModelChoice;
   onChoiceChange: (choice: WorkbenchModelChoice) => void;
   renderConnection: (id: WorkbenchAgentId) => ReactNode;
@@ -98,11 +99,11 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
   const [voiceStatus, setVoiceStatus] = useState('');
 
   useEffect(() => {
-    if (menu !== 'actions' || skills !== null) return;
+    if (cloud || menu !== 'actions' || skills !== null) return;
     let current = true;
     void fetchSkills().then(items => { if (current) setSkills(items); });
     return () => { current = false; };
-  }, [menu, skills]);
+  }, [cloud, menu, skills]);
 
   useEffect(() => {
     if (menu !== 'actions') return;
@@ -190,13 +191,13 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
         onClick={() => { setMode(item.id); closeCommands(); }}>
         <item.icon size={15} /><span><strong>{item.id}</strong><small>{item.detail}</small></span>{mode === item.id && <Check size={14} />}
       </button>)}
-      <div className={styles.menuHeading}>Skills</div>
+      {!cloud && <div className={styles.menuHeading}>Skills</div>}
       {visibleSkills.map(item => <button type="button" key={item.id} aria-pressed={item.id === skill?.id}
         onClick={() => { setSkill(item); setMode('Build'); closeCommands(); }}>
         <Command size={15} /><span><strong>{item.displayName?.en || item.name}</strong><small>{item.description}</small></span>
         {item.id === skill?.id && <Check size={14} />}
       </button>)}
-      {visibleSkills.length === 0 && <p>{skills === null ? 'Loading skills…' : query ? 'No matching skills' : 'No skills available'}</p>}
+      {!cloud && visibleSkills.length === 0 && <p>{skills === null ? 'Loading skills…' : query ? 'No matching skills' : 'No skills available'}</p>}
   </div>;
 
   return <div ref={root} className={styles.agentBottom} onKeyDown={event => {
@@ -259,14 +260,14 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
         {mode !== 'Build' && <button type="button" aria-label="Reset chat mode" onClick={() => setMode('Build')}><span>{mode}</span><X size={13} /></button>}
       </div> : null}
       actions={<>
-        <button className={styles.iconButton} type="button" aria-label="Attach files" title="Attach files" onClick={() => fileInput.current?.click()}><Plus /></button>
+        {!cloud && <button className={styles.iconButton} type="button" aria-label="Attach files" title="Attach files" onClick={() => fileInput.current?.click()}><Plus /></button>}
         <input ref={fileInput} type="file" hidden multiple onChange={event => {
           const selected = Array.from(event.target.files ?? []).map(file => ({ id: ++picks.current, file }));
           setFiles(current => [...current, ...selected]);
           event.target.value = '';
           inputRef.current?.focus();
         }} />
-        <button ref={slashButton} className={styles.iconButton} type="button" aria-label="Choose a skill" title="Choose a skill"
+        <button ref={slashButton} className={styles.iconButton} type="button" aria-label={cloud ? 'Choose chat mode' : 'Choose a skill'} title={cloud ? 'Choose chat mode' : 'Choose a skill'}
           aria-expanded={menu === 'actions'} aria-controls={menu === 'actions' ? menuId : undefined}
           onClick={() => {
             if (menu === 'actions') { closeCommands(); return; }

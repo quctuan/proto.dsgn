@@ -124,6 +124,8 @@ export interface PreviewBundleOptions {
    * (user files with the same path always override). Default: `true`.
    */
   includeShadcnUi?: boolean;
+  /** Add element identifiers for editing. Disable for a published preview. */
+  instrument?: boolean;
   /** Provide a custom esbuild instance (e.g. esbuild-wasm in browser or native esbuild in Node/tests) */
   esbuild?: {
     build: (options: Record<string, unknown>) => Promise<{

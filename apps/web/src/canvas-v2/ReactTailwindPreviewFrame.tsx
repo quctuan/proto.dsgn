@@ -1,3 +1,4 @@
+import { cloudPreviewDocument } from '../runtime/cloud-preview';
 import {
   forwardRef,
   useCallback,
@@ -17,6 +18,7 @@ import {
   type VirtualFileMap,
 } from '@open-design/tailwind-ast-engine';
 import { CanvasBreadcrumb } from './CanvasBreadcrumb';
+import { ProtoLoadingOverlay } from '../components/ProtoLoadingOverlay';
 import { getBrowserEsbuild } from './esbuild-browser';
 import { HostSelectionOverlay } from './HostSelectionOverlay';
 import {
@@ -41,6 +43,7 @@ export interface ReactTailwindPreviewHandle {
   startInlineText: (oid: ElementOid) => void;
   setAnimationFreeze: (frozen: boolean) => void;
   getIframeElement: () => HTMLIFrameElement | null;
+  getSelectedRect: () => RectBox | null;
 }
 
 export interface ReactTailwindPreviewFrameProps {
@@ -54,6 +57,7 @@ export interface ReactTailwindPreviewFrameProps {
   hoverOid: ElementOid | null;
   altPressed: boolean;
   editEnabled?: boolean;
+  isolated?: boolean;
   zoom?: number;
   title?: string;
   onSelectOid: (oid: ElementOid | null) => void;
@@ -78,6 +82,7 @@ export const ReactTailwindPreviewFrame = forwardRef<
     hoverOid,
     altPressed,
     editEnabled = true,
+    isolated = false,
     zoom = 1,
     title = 'React + Tailwind Preview',
     onSelectOid,
@@ -97,6 +102,7 @@ export const ReactTailwindPreviewFrame = forwardRef<
   const [hoverRect, setHoverRect] = useState<RectBox | null>(null);
   const [parentInfo, setParentInfo] = useState<ParentLayoutInfo | null>(null);
   const lastScrollYRef = useRef<number>(0);
+  const selectionRectRef = useRef<RectBox | null>(null);
 
   const postToIframe = useCallback(
     (msg: HostToSensorPayload) => {
@@ -124,6 +130,9 @@ export const ReactTailwindPreviewFrame = forwardRef<
       },
       getIframeElement() {
         return iframeRef.current;
+      },
+      getSelectedRect() {
+        return selectionRectRef.current;
       },
     }),
     [postToIframe],
@@ -194,7 +203,8 @@ export const ReactTailwindPreviewFrame = forwardRef<
             return;
           }
           setBundleError(null);
-          setSrcDoc(injectThinSensorIntoHtml(res.html, frameId));
+          const html = injectThinSensorIntoHtml(res.html, frameId);
+          setSrcDoc(isolated ? cloudPreviewDocument(html, true) : html);
           setBundling(false);
         } catch (err) {
           if (cancelled) return;
@@ -208,7 +218,7 @@ export const ReactTailwindPreviewFrame = forwardRef<
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [entryFile, files, frameId, globalCss, source, sourceFilePath]);
+  }, [entryFile, files, frameId, globalCss, isolated, source, sourceFilePath]);
 
   // Listen to messages from the Thin Iframe Sensor
   useEffect(() => {
@@ -252,12 +262,13 @@ export const ReactTailwindPreviewFrame = forwardRef<
               Boolean(inspectJsxNode(source, oid)?.dynamicInfo.canDirectEditText),
           });
           onSelectOid(resolved.nextOid);
-          if (resolved.startInlineText && resolved.nextOid) {
+          if (!isolated && resolved.startInlineText && resolved.nextOid) {
             postToIframe({ type: 'proto-canvas-v2:start-inline-text', oid: resolved.nextOid });
           }
           break;
         }
         case 'proto-canvas-v2:rects': {
+          selectionRectRef.current = data.selectedRect;
           setSelectedRect(data.selectedRect);
           setHoverRect(data.hoverRect);
           setParentInfo(data.parentInfo);
@@ -265,6 +276,7 @@ export const ReactTailwindPreviewFrame = forwardRef<
           break;
         }
         case 'proto-canvas-v2:inline-text-commit': {
+          if (isolated) break;
           onPatchCommands([
             {
               kind: 'set-jsx-text',
@@ -284,6 +296,7 @@ export const ReactTailwindPreviewFrame = forwardRef<
     return () => window.removeEventListener('message', onMessage);
   }, [
     editEnabled,
+    isolated,
     frameId,
     hoverOid,
     onAltChange,
@@ -329,17 +342,20 @@ export const ReactTailwindPreviewFrame = forwardRef<
 
       <div className={styles.iframeStage}>
         {bundling && !srcDoc && (
-          <div className={styles.loadingState} role="status">
-            Building React + Tailwind preview…
-          </div>
+          <ProtoLoadingOverlay
+            variant="panel"
+            loaderSize={28}
+            label="Building React + Tailwind preview…"
+          />
         )}
 
         <iframe
           ref={iframeRef}
+          referrerPolicy={isolated ? 'no-referrer' : undefined}
           title={title}
           className={styles.iframe}
           srcDoc={srcDoc || '<!doctype html><html><body></body></html>'}
-          sandbox="allow-scripts allow-same-origin"
+          sandbox={isolated ? "allow-scripts" : "allow-scripts allow-same-origin"}
         />
 
         {editEnabled && (

@@ -35,6 +35,7 @@ export function WorkbenchModelPicker({ id, trigger, agents, value, onChange, onC
   const choice = value.agentId === agentId ? value : defaultWorkbenchModel(agentId);
   const { models, model, reasoning, serviceTiers } = getWorkbenchModelOptions(agents, choice);
   const ready = workbenchAgentStatus(agents, agentId) === 'ready';
+  const providers = Object.entries(workbenchAgents).filter(([id]) => (value.agentId === 'api') === (id === 'api'));
   const searchText = query.trim().toLowerCase();
   const visibleModels = [{ id: '', label: 'Auto' }, ...models]
     .filter(item => `${item.label} ${item.id} ${workbenchAgents[agentId]}`.toLowerCase().includes(searchText));
@@ -85,8 +86,8 @@ export function WorkbenchModelPicker({ id, trigger, agents, value, onChange, onC
       onClick={event => { if (event.target === dialog.current) close(); }}
       onKeyDown={event => event.stopPropagation()}>
       <div className={styles.content}>
-        <div className={styles.rail} role="group" aria-label="Local agents">
-          {Object.entries(workbenchAgents).map(([key, name]) => (
+        <div className={styles.rail} role="group" aria-label="Agents">
+          {providers.map(([key, name]) => (
             <button type="button" key={key} aria-label={name} title={name} aria-pressed={key === agentId}
               onClick={() => {
                 if (!isWorkbenchAgent(key)) return;

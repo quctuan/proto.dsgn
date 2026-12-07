@@ -21,6 +21,7 @@ import { TextTIcon as Type } from '@phosphor-icons/react/dist/ssr/TextT';
 import { ArrowBendUpLeftIcon as Undo2 } from '@phosphor-icons/react/dist/ssr/ArrowBendUpLeft';
 import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
+import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { AnnotationComposer } from '../../src/annotations/AnnotationComposer';
 import { AnnotationCopyButton } from '../../src/annotations/AnnotationCopyButton';
 import { renderScreen, screenFile, screenName, type Files, type Screen } from './fixture';
@@ -105,6 +106,7 @@ const size = (board: Board, key: Screen) => viewportPreset(board.presets[key]);
 const clamp = (value: number) => Math.min(2, Math.max(.04, value));
 
 type Props = {
+  isolated?: boolean;
   files: Files;
   screens: readonly Screen[];
   active: boolean;
@@ -148,7 +150,7 @@ function ToolButton({ label, children, pressed, disabled, onClick }: { label: st
   return <Button type="button" size="sm" variant="ghost" className={styles.tool} aria-label={label} title={shortcuts[label] ? `${label} (${shortcuts[label]})` : label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>{children}</Button>;
 }
 
-export function ScreensBoard({ files, screens, active: boardVisible, projectKey, groupName, baseHref, revision, screen, onSelect, onPreview, annotationRequest, onStorageError, onOpenAnnotations, annotationOutputDetail, visualEdit, onVisualTool, onVisualToolExit, onVisualPick, onVisualHover, annotations = [], activeAnnotationId = null, onSelectAnnotation, onCreateAnnotation }: Props) {
+export function ScreensBoard({ isolated = false, files, screens, active: boardVisible, projectKey, groupName, baseHref, revision, screen, onSelect, onPreview, annotationRequest, onStorageError, onOpenAnnotations, annotationOutputDetail, visualEdit, onVisualTool, onVisualToolExit, onVisualPick, onVisualHover, annotations = [], activeAnnotationId = null, onSelectAnnotation, onCreateAnnotation }: Props) {
   const [history, setHistory] = useState(() => ({ past: [] as Board[], board: createBoard(screens, groupName), future: [] as Board[] }));
   const { board } = history;
   const [reactBoardDocs, setReactBoardDocs] = useState<Record<string, string>>({});
@@ -1020,7 +1022,9 @@ export function ScreensBoard({ files, screens, active: boardVisible, projectKey,
                   </div>
                 </header>
                 <div className={styles.frameBody} data-select-text={annotationActive && textCaptureScreen === key || undefined} style={{ height: h * zoom }}>
-                  {boardVisible && <iframe key={refresh[key]} title={name} ref={node => { frameRefs.current[key] = node; }} tabIndex={annotationActive && textCaptureScreen === key ? 0 : -1} sandbox={isReactScreenFile(key) ? "allow-same-origin allow-scripts" : "allow-same-origin"} srcDoc={frameDocuments[key]} style={{ width: w, height: h, transform: `scale(${zoom})` }} />}
+                  {boardVisible && <iframe key={refresh[key]} title={name} ref={node => { frameRefs.current[key] = node; }} tabIndex={annotationActive && textCaptureScreen === key ? 0 : -1} sandbox={isReactScreenFile(key) ? (isolated ? "allow-scripts" : "allow-same-origin allow-scripts") : "allow-same-origin"}
+                    referrerPolicy={isolated ? 'no-referrer' : undefined}
+                    srcDoc={isolated ? cloudPreviewDocument(frameDocuments[key] ?? '', isReactScreenFile(key)) : frameDocuments[key]} style={{ width: w, height: h, transform: `scale(${zoom})` }} />}
                   <button type="button" data-movable-frame className={styles.frameOverlay} aria-label={effectiveTool === 'edit' ? `Pick an element on ${name}` : tool === 'comment' ? `Annotate ${name}` : `Select ${name} frame`} aria-pressed={effectiveTool === 'select' ? active : undefined}
                     onPointerDown={event => {
                       if (effectiveTool !== 'comment' || draft || textCaptureScreen || event.button !== 0) return;
@@ -1260,13 +1264,13 @@ export function ScreensBoard({ files, screens, active: boardVisible, projectKey,
     <div className={styles.annotationTools} role="group" aria-label="Annotation tools">
       {annotationActive && <>
         {textCaptureScreen && <span className={styles.textCaptureHint} role="status">{textCaptureHint}</span>}
-        <button type="button" className={styles.annotationTextButton} disabled={!!draft}
+        {!(isolated && isReactScreenFile(textCaptureScreen ?? selected ?? screen)) && <button type="button" className={styles.annotationTextButton} disabled={!!draft}
           aria-label={textCaptureScreen ? 'Add note to selected text' : 'Select text to annotate'}
           aria-pressed={!!textCaptureScreen} title={textCaptureScreen ? 'Add note' : 'Select text to annotate'}
           onPointerDown={event => { if (textCaptureScreen) event.preventDefault(); }}
           onClick={captureScreenText}>
           <Type size={15} aria-hidden="true" />{textCaptureScreen && <span>Add note</span>}
-        </button>
+        </button>}
         <AnnotationCopyButton annotations={annotations} detail={annotationOutputDetail} />
       </>}
       <Button

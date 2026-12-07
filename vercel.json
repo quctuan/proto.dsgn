@@ -1,7 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "OD_WEB_OUTPUT_MODE= pnpm --filter @open-design/web build",
-  "installCommand": "pnpm install",
+  "installCommand": "ONNXRUNTIME_NODE_INSTALL_CUDA=skip ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile",
   "outputDirectory": "apps/web/out",
-  "framework": null
+  "framework": null,
+  "functions": {
+    "api/workbench-cloud.ts": {
+      "maxDuration": 120,
+      "includeFiles": "node_modules/.pnpm/esbuild-wasm@*/node_modules/esbuild-wasm/{bin/esbuild,esbuild.wasm,wasm_exec*.js}"
+    }
+  }
 }

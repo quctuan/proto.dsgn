@@ -63,7 +63,7 @@
   backdrop-filter: blur(6px);
   color: var(--text);
   font-size: 12.5px;
-  font-weight: 550;
+  font-weight: 500;
   line-height: 1.25;
   transition: background-color 140ms ease-out, border-color 140ms ease-out;
 }
@@ -229,7 +229,7 @@
   transition: background-color 90ms ease, color 90ms ease;
 }
 .layers .layerRow[data-kind="section"] {
-  font-weight: 550 !important;
+  font-weight: 500 !important;
 }
 .layers .layerRow[aria-selected="true"] {
   color: #ffffff !important;

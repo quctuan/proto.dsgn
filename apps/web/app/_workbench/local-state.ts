@@ -1,17 +1,28 @@
+import { cloudEndpoint, cloudFetch, cloudWorkbenchEnabled } from '../../src/runtime/workbench-cloud';
+
 type LocalKey = 'agent' | 'annotations' | 'board' | 'comments' | 'flow' | 'revisions';
 type Snapshot = { version: string | null; data: unknown };
 
 const snapshots = new Map<string, Snapshot>();
 const loading = new Map<string, Promise<unknown>>();
 const writes = new Map<string, Promise<void>>();
+let accountGeneration = 0;
+
+export function resetWorkbenchSnapshots() {
+  accountGeneration += 1;
+  snapshots.clear();
+  loading.clear();
+  writes.clear();
+}
 
 function endpoint(key: LocalKey, project?: string) {
+  if (cloudWorkbenchEnabled) return cloudEndpoint('state', { collection: key, project: project ?? '' });
   return '/api/workbench/local-state/' + key + (project ? '?project=' + encodeURIComponent(project) : '');
 }
 
 async function writeSnapshot(url: string, version: string | null, data: unknown): Promise<Snapshot> {
   const body = JSON.stringify({ version, data });
-  const response = await fetch(url, {
+  const response = await (cloudWorkbenchEnabled ? cloudFetch : fetch)(url, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body,
@@ -31,11 +42,12 @@ export async function loadLocalState<T>(key: LocalKey, legacyKey?: string, valid
   const pending = loading.get(url);
   if (pending) return pending as Promise<T | null>;
 
+  const generation = accountGeneration;
   const request = (async () => {
-    const response = await fetch(url, { cache: 'no-store' });
+    const response = await (cloudWorkbenchEnabled ? cloudFetch : fetch)(url, { cache: 'no-store' });
     if (!response.ok) throw new Error('Could not read the local Workbench.');
     let snapshot: Snapshot = await response.json();
-    if (snapshot.version === null && legacyKey) {
+    if (!cloudWorkbenchEnabled && snapshot.version === null && legacyKey) {
       let legacy: T | null = null;
       try { legacy = JSON.parse(localStorage.getItem(legacyKey) ?? 'null'); } catch { /* Invalid legacy data stays untouched. */ }
       if (legacy !== null && (!valid || valid(legacy))) {
@@ -51,21 +63,24 @@ export async function loadLocalState<T>(key: LocalKey, legacyKey?: string, valid
       }
     }
     if (snapshot.data !== null && valid && !valid(snapshot.data as T)) throw new Error('The local Workbench file is invalid.');
-    snapshots.set(url, snapshot);
+    if (generation === accountGeneration) snapshots.set(url, snapshot);
     return snapshot.data as T | null;
   })();
   loading.set(url, request);
-  try { return await request; } finally { loading.delete(url); }
+  try { return await request; } finally { if (loading.get(url) === request) loading.delete(url); }
 }
 
 export async function saveLocalState(key: LocalKey, data: unknown, project?: string) {
   const url = endpoint(key, project);
+  const generation = accountGeneration;
   const pending = writes.get(url);
   const operation = (pending ?? Promise.resolve()).catch(() => {}).then(async () => {
+    if (generation !== accountGeneration) throw new Error('The workspace session changed.');
     const previous = snapshots.get(url);
     if (!previous) throw new Error('The local Workbench file is still loading.');
     if (previous.data === data) return;
-    snapshots.set(url, await writeSnapshot(url, previous.version, data));
+    const snapshot = await writeSnapshot(url, previous.version, data);
+    if (generation === accountGeneration) snapshots.set(url, snapshot);
   });
   writes.set(url, operation);
   try { await operation; } finally {

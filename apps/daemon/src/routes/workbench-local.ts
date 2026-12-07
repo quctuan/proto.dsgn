@@ -86,8 +86,72 @@ export function registerWorkbenchLocalRoutes(app: Express, dataDir: string) {
     if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to check sign-in.' });
     res.setHeader('Cache-Control', 'no-store');
     execFile('codex', ['login', 'status'], { cwd: dataDir, timeout: 5_000 }, (error, stdout, stderr) => {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      const installed = code !== 'ENOENT';
       const connected = !error && /logged in using chatgpt/i.test(stdout + '\n' + stderr);
-      res.json({ connected });
+      res.json({ installed, connected });
+    });
+  });
+
+  app.get('/api/workbench/claude-login', requireLocalDaemonRequest, (req, res) => {
+    if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to check sign-in.' });
+    res.setHeader('Cache-Control', 'no-store');
+    execFile('claude', ['auth', 'status'], { cwd: dataDir, timeout: 5_000 }, (error, stdout, stderr) => {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      const installed = code !== 'ENOENT';
+      const output = stdout + '\n' + stderr;
+      const connected = !error && /loggedIn["']?\s*:\s*true|logged in|authenticated/i.test(output);
+      res.json({ installed, connected });
+    });
+  });
+
+  app.post('/api/workbench/claude-login', requireLocalDaemonRequest, (req, res) => {
+    if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to sign in.' });
+    res.setHeader('Cache-Control', 'no-store');
+    execFile('claude', ['--version'], { cwd: dataDir, timeout: 4_000 }, (error) => {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      if (code === 'ENOENT') {
+        return res.status(503).json({
+          installed: false,
+          command: 'npm install -g @anthropic-ai/claude-code && claude',
+          error: 'Claude Code CLI is not installed yet. Run the command below in Terminal, sign in with your Claude account, then click Check sign-in.',
+        });
+      }
+      return res.json({
+        installed: true,
+        command: 'claude auth login',
+        message: 'Run `claude auth login` in Terminal to sign in with your Claude subscription, then click Check sign-in.',
+      });
+    });
+  });
+
+  app.get('/api/workbench/antigravity-login', requireLocalDaemonRequest, (req, res) => {
+    if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to check sign-in.' });
+    res.setHeader('Cache-Control', 'no-store');
+    execFile('agy', ['--version'], { cwd: dataDir, timeout: 4_000 }, (error) => {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      const installed = code !== 'ENOENT';
+      res.json({ installed, connected: false });
+    });
+  });
+
+  app.post('/api/workbench/antigravity-login', requireLocalDaemonRequest, (req, res) => {
+    if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to sign in.' });
+    res.setHeader('Cache-Control', 'no-store');
+    execFile('agy', ['--version'], { cwd: dataDir, timeout: 4_000 }, (error) => {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      if (code === 'ENOENT') {
+        return res.status(503).json({
+          installed: false,
+          command: 'agy login',
+          error: 'Antigravity CLI (`agy`) was not found on this machine. Install Antigravity CLI, run `agy login` in Terminal, then click Check sign-in.',
+        });
+      }
+      return res.json({
+        installed: true,
+        command: 'agy login',
+        message: 'Run `agy login` in Terminal to sign in with your Antigravity account, then click Check sign-in.',
+      });
     });
   });
 

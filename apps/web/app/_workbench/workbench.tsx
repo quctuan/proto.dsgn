@@ -13,6 +13,7 @@ import { SidebarSimpleIcon as PanelRight } from '@phosphor-icons/react/dist/ssr/
 import { PencilSimpleIcon as Pencil } from '@phosphor-icons/react/dist/ssr/PencilSimple';
 import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
 import { ArrowClockwiseIcon as RotateCw } from '@phosphor-icons/react/dist/ssr/ArrowClockwise';
+import { UserCircleIcon as UserCircle } from '@phosphor-icons/react/dist/ssr/UserCircle';
 import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -24,6 +25,9 @@ import {
 } from '@open-design/tailwind-ast-engine';
 import { mountCanvasHandles } from '../../src/edit-mode/canvas-handles';
 import { VisualEditPanel, type VisualEditControls } from '../../src/components/VisualEditPanel';
+import { ProtoWordmark } from '../../src/components/ProtoBrand';
+import { ProtoLoader } from '../../src/components/ProtoLoader';
+import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { WorkspaceLayerTree, type VisualLayerNode } from '../../src/components/WorkspaceLayerTree';
 import { applyManualEditPatch, isPlainTextWithBreaks, readTextWithBreaks } from '../../src/edit-mode/source-patches';
 import { computeSpacingGuides, type SpacingGuide } from '../../src/canvas-v2/geometry';
@@ -42,7 +46,7 @@ import { isVisualEditAttribute, visualEditCssName, type VisualEditChange } from 
 import type { ProjectFile } from '../../src/types';
 import type { AgentInfo, ChatMessage } from '@open-design/contracts';
 import { fetchAgents, writeProjectTextFileDetailed } from '../../src/providers/registry';
-import { createWorkbenchProject, readWorkbenchFiles, runWorkbenchAgent, syncWorkbenchFiles, type WorkbenchProject, type WorkbenchTurnRequest } from './agent-run';
+import { createWorkbenchProject, readWorkbenchFiles, runCloudWorkbenchAgent, runWorkbenchAgent, syncWorkbenchFiles, type WorkbenchProject, type WorkbenchTurnRequest } from './agent-run';
 import { atlasScreens, initialFiles, renderScreen, screenFile, screenName, type FileName, type Files, type Screen } from './fixture';
 import {
   findOidByStructuralPath,
@@ -59,6 +63,8 @@ import { loadWorkbenchBoard, ScreensBoard } from './screens-board';
 import { defaultWorkbenchAgent, defaultWorkbenchModel, isWorkbenchAgent, workbenchAgents, workbenchAgentStatus, type WorkbenchAgentId, type WorkbenchModelChoice } from './agent-options';
 import { loadWorkbenchAnnotations } from './workbench-annotations';
 import { ViewportPicker, viewportPreset, type ViewportId } from './viewport-picker';
+import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
+import { SharePreview } from './share-preview';
 import { ExportMenu } from './export-menu';
 import { VersionHistoryMenu, type Revision } from './version-history';
 import { UserFlow } from './user-flow';
@@ -93,6 +99,7 @@ export interface WorkbenchSource {
   entry: string;
   previewBase?: string;
   conversationId?: string;
+  cloud?: { aiAvailable: boolean };
 }
 const panelTabs = [
   { id: 'agent', title: 'Agent', icon: MessageSquare },
@@ -134,7 +141,16 @@ function IconButton({ children, label, active, onClick }: { children: ReactNode;
   );
 }
 
-export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab; source?: WorkbenchSource }) {
+export function Workbench({
+  initialTab = 'Preview',
+  source,
+  onOpenAiAccounts,
+}: {
+  initialTab?: Tab;
+  source?: WorkbenchSource;
+  onOpenAiAccounts?: () => void;
+}) {
+  const cloud = source?.cloud;
   const projectKey = source?.id ?? 'atlas';
   const projectTitle = source?.title ?? 'Atlas Field Guide';
   const starterFiles: Files = source?.files ?? initialFiles;
@@ -166,9 +182,11 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   const registerVisual = useCallback((controls: VisualEditControls | null) => { visualControls.current = controls; }, []);
   const [prompt, setPrompt] = useState('');
   const [mentions, setMentions] = useState<ElementMention[]>([]);
-  const [modelChoice, setModelChoice] = useState(() => defaultWorkbenchModel());
+  const [modelChoice, setModelChoice] = useState(() => defaultWorkbenchModel(cloud ? 'api' : 'codex'));
   const { agentId } = modelChoice;
-  const [agents, setAgents] = useState<AgentInfo[] | null>(null);
+  const [agents, setAgents] = useState<AgentInfo[] | null>(() => cloud
+    ? [{ id: 'api', name: 'Cloud API', bin: '', available: cloud.aiAvailable }]
+    : null);
   const [agentCheckFailed, setAgentCheckFailed] = useState(false);
   const agentCheck = useRef<Promise<void> | null>(null);
   const agentConnection = workbenchAgentStatus(agents, agentId);
@@ -246,7 +264,10 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     () => (isReactScreen ? jsxTreeToVisualLayers(reactJsxTree) : previewLayers),
     [isReactScreen, reactJsxTree, previewLayers],
   );
-  const doc = useMemo(() => renderScreen(files, screen, source?.previewBase), [files, screen, source?.previewBase]);
+  const doc = useMemo(() => {
+    const html = renderScreen(files, screen, source?.previewBase);
+    return cloud ? cloudPreviewDocument(html, false) : html;
+  }, [files, screen, source?.previewBase, cloud]);
   const flowScreens = useMemo<FlowScreen[]>(() => screens.map(key => ({
     id: screenFile(key), label: screenName(key), width: 900, height: 600,
   })), [screens]);
@@ -270,7 +291,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
   }, []);
 
   const checkConnection = useCallback(() => {
-    if (agentCheck.current) return;
+    if (cloud || agentCheck.current) return;
     setAgentCheckFailed(false);
     agentCheck.current = fetchAgents({ throwOnError: true }).then(next => {
       setAgents(next);
@@ -279,7 +300,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       setAgents([]);
       setAgentCheckFailed(true);
     }).finally(() => { agentCheck.current = null; });
-  }, []);
+  }, [cloud]);
 
   function changeModel(choice: WorkbenchModelChoice) {
     if (pendingRun.current) return;
@@ -293,7 +314,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       {agentCheckFailed ? 'Could not check local agents.'
         : status === 'checking' ? 'Checking connection…'
         : status === 'signed-out' ? 'Sign in to use this agent.'
-        : 'Install this CLI to connect.'}
+        : id === 'api' ? 'Cloud AI is waiting for a provider connection.' : 'Install this CLI to connect.'}
       {' '}
       {id === 'codex' && loginUrl ? <>
         <a href={loginUrl} target="_blank" rel="noreferrer">Continue to ChatGPT ↗</a>
@@ -325,7 +346,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
     try {
       const stored = JSON.parse(localStorage.getItem('proto.dsgn:model') ?? 'null');
       const storedAgent = stored?.agentId ?? localStorage.getItem('proto.dsgn:agent');
-      if (isWorkbenchAgent(storedAgent)) {
+      if (!cloud && isWorkbenchAgent(storedAgent) && storedAgent !== 'api') {
         setModelChoice({
           agentId: storedAgent,
           modelId: typeof stored?.modelId === 'string' ? stored.modelId : '',
@@ -653,7 +674,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       const target = revisionsRef.current.find((item) => item.id === targetId);
       if (!target) return;
       void (async () => {
-        if (source) {
+        if (source && !cloud) {
           const headFiles = revisionsRef.current[revisionsRef.current.length - 1]!.files;
           for (const [fileName, nextContent] of Object.entries(target.files)) {
             if (headFiles[fileName as FileName] === nextContent) continue;
@@ -1018,7 +1039,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       setVisualError('This screen changed. Discard the draft to edit the latest version.');
       return false;
     }
-    if (source) {
+    if (source && !cloud) {
       const result = await writeProjectTextFileDetailed(source.id, file, next, { expectedContent: base, versionSource: 'manual', versionLabel: 'Visual Edit' });
       if (!result.ok) { setVisualError(result.message); return false; }
       if (projectRef.current?.id === source.id) projectRef.current.synced[file] = next;
@@ -1098,14 +1119,16 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       options: { ...options, files: options.files.map(file => ({ name: file.name })) },
       response: '',
     };
-    let project: WorkbenchProject;
+    let project: WorkbenchProject | undefined;
     try {
-      project = projectRef.current ?? await createWorkbenchProject(projectTitle);
-      projectRef.current = project;
-      setAgentProject(project);
-      await syncWorkbenchFiles(project, files);
+      if (!cloud) {
+        project = projectRef.current ?? await createWorkbenchProject(projectTitle);
+        projectRef.current = project;
+        setAgentProject(project);
+        await syncWorkbenchFiles(project, files);
+      }
       await saveLocalState('agent', {
-        project, history: chatHistory.current,
+        project: project ?? null, history: chatHistory.current,
         turns: [...turns, { ...savedTurn, response: `The conversation was interrupted before ${runAgentName} returned a response.` }],
       }, source?.id);
       reportStorageError('Agent');
@@ -1126,23 +1149,27 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
 
     void (async () => {
       try {
-        const result = await runWorkbenchAgent(project, turn, chatHistory.current, active.stream.signal, active.cancel.signal,
-          response => updateTurn({ response }));
+        const onDelta = (response: string) => updateTurn({ response });
+        const result = project
+          ? await runWorkbenchAgent(project, turn, chatHistory.current, active.stream.signal, active.cancel.signal, onDelta)
+          : await runCloudWorkbenchAgent(projectKey, latest.id, turn, chatHistory.current, files,
+            AbortSignal.any([active.stream.signal, active.cancel.signal]), onDelta);
         const reply = result.error?.message || result.text || (result.status === 'canceled' ? 'Stopped.' : `${runAgentName} returned no message.`);
         updateTurn({ response: reply });
         if (result.status === 'succeeded') {
           chatHistory.current = [...chatHistory.current, { id: turn.id, role: 'user', content: message },
             { id: crypto.randomUUID(), role: 'assistant', content: reply, agentId: options.agentId }];
         }
-        const next = await readWorkbenchFiles(project, Object.keys(files));
-        project.synced = next;
-        const changedFiles = Object.keys(next).filter(key => next[key as FileName] !== files[key as FileName]);
+        const next = 'files' in result ? result.files : project ? await readWorkbenchFiles(project, Object.keys(files)) : files;
+        if (project) project.synced = next;
+        const changedFiles = Object.keys(next).filter(key => next[key] !== files[key]);
         if (options.mode === 'Build' && changedFiles.length > 0) {
           if (latestRevision.current === latest.id) {
             updateTurn({ revision: await commit(next, `${runAgentName} edit`) });
             setRecentlyUpdatedFiles(previous => Array.from(new Set([...previous, ...changedFiles])));
           } else {
-            setNotice('The canvas changed during the run. Open the agent project to review the files.');
+            setNotice(cloud ? 'The canvas changed during the run. Retry from the latest version.'
+              : 'The canvas changed during the run. Open the agent project to review the files.');
           }
         }
       } catch (error) {
@@ -1279,7 +1306,8 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       const element = doc && (isReactScreen
         ? doc.querySelector(`[data-oid="${CSS.escape(target.id)}"]`)
         : targetInDocument(doc, target.id));
-      const rect = element?.getBoundingClientRect() ?? target.rect;
+      const sensorRect = isReactScreen ? reactPreviewRef.current?.getSelectedRect() : null;
+      const rect = element?.getBoundingClientRect() ?? sensorRect ?? target.rect;
       const vw = iframe?.clientWidth || Math.max(rect.x + rect.width, 390);
       const vh = iframe?.clientHeight || Math.max(rect.y + rect.height, 640);
       const previewScroll = iframe?.contentWindow?.scrollY ?? 0;
@@ -1335,8 +1363,12 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
 
   if (!localLoaded) return (
     <main className={styles.shell}>
-      <p role="status">{loadError || 'Opening your local workspace…'}</p>
-      {loadError && <button className={styles.button} onClick={() => window.location.reload()}>Retry</button>}
+      <ProtoLoadingOverlay
+        variant="fullscreen"
+        role={loadError ? 'alert' : 'status'}
+        label={loadError || 'Opening your local workspace…'}
+        action={loadError ? <button className={styles.button} onClick={() => window.location.reload()}>Retry</button> : undefined}
+      />
     </main>
   );
 
@@ -1374,10 +1406,18 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
       }
     }}>
       <header className={styles.header}>
-        <div className={styles.breadcrumb}><a href="/" aria-label="Dashboard" className={styles.brand}><span />proto.dsgn</a><span className={styles.slash}>/</span><strong>{projectTitle}</strong></div>
+        <div className={styles.breadcrumb}><a href="/" aria-label="Dashboard" className={styles.brand}><ProtoWordmark size={19} fontSize={15} /></a><span className={styles.slash}>/</span><strong>{projectTitle}</strong></div>
         <div className={styles.headerActions}>
           {agentProject && agentProject.id !== source?.id && <a className={styles.agentProjectLink} href={`/workbench-demo?project=${encodeURIComponent(agentProject.id)}`}>Agent project</a>}
+          {!cloud && onOpenAiAccounts && (
+            <ArcButton variant="ghost" size="sm" className={styles.button} aria-label="Use your own AI accounts" title="AI accounts" onClick={onOpenAiAccounts}>
+              <UserCircle size={15} /> <span>AI accounts</span>
+            </ArcButton>
+          )}
+          {cloud && <SharePreview project={projectKey} revision={revisionId} entry={currentFile}
+            disabled={!localLoaded || runState !== 'idle'} />}
           <ExportMenu
+            canExportFigma={!cloud}
             projectTitle={projectTitle}
             revisionId={revisionId}
             revisionLabel={revision.label}
@@ -1505,7 +1545,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                   <ReactTailwindPreviewFrame
                     key={`${currentFile}-${frameEpoch}`}
                     ref={reactPreviewRef}
-                    entryFile={files['src/main.tsx'] ? 'src/main.tsx' : currentFile}
+                    entryFile={currentFile === 'src/App.tsx' && files['src/main.tsx'] ? 'src/main.tsx' : currentFile}
                     sourceFilePath={currentFile}
                     source={files[currentFile] ?? ''}
                     files={files}
@@ -1514,9 +1554,17 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                     selectedOid={selection?.id ?? null}
                     hoverOid={reactHoverOid}
                     altPressed={reactAltPressed}
-                    editEnabled={!collapsed && panel === 'Visual Edit'}
+                    isolated={Boolean(cloud)}
+                    editEnabled={!collapsed && (panel === 'Visual Edit' || (Boolean(cloud) && pickingForChat))}
                     title={`Preview · ${screenName(screen)}`}
-                    onSelectOid={handleReactSelectOid}
+                    onSelectOid={oid => {
+                      if (cloud && pickingForChat && oid) {
+                        const target = jsxNodeToManualEditTarget(files[currentFile] ?? '', oid);
+                        if (target) addMention(screen, target, true);
+                        return;
+                      }
+                      handleReactSelectOid(oid);
+                    }}
                     onHoverOid={setReactHoverOid}
                     onAltChange={setReactAltPressed}
                     onComputedSummary={setReactComputedSummary}
@@ -1524,7 +1572,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                   />
                 ) : (
                 <>
-                <iframe key={frameEpoch} ref={iframeRef} title={`Preview · ${screenName(screen)}`} sandbox="allow-same-origin allow-forms" srcDoc={doc} onLoad={attachPreview} data-panel={collapsed ? 'Agent' : pickingForChat ? 'Pick for chat' : panel} />
+                <iframe key={frameEpoch} ref={iframeRef} title={`Preview · ${screenName(screen)}`} sandbox={cloud ? "allow-same-origin" : "allow-same-origin allow-forms"} srcDoc={doc} onLoad={attachPreview} data-panel={collapsed ? 'Agent' : pickingForChat ? 'Pick for chat' : panel} />
                 {!collapsed && panel === 'Visual Edit' && !inlineEditingId && (
                   <div
                     className={styles.previewVisualOverlay}
@@ -1598,7 +1646,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                 {!collapsed && panel === 'Visual Edit' && activeRect && <div className={styles.outline} style={{ left: activeRect.x, top: activeRect.y - scrollTop, width: activeRect.width, height: activeRect.height }}><span>{selection?.tagName}</span></div>}
                 </>
                 )}
-                {!collapsed && pickingForChat && <button type="button" className={styles.previewPicker} aria-label="Pick an element in preview"
+                {!collapsed && pickingForChat && !(cloud && isReactScreen) && <button type="button" className={styles.previewPicker} aria-label="Pick an element in preview"
                   onClick={event => {
                     const frame = getActivePreviewIframe();
                     if (!frame) return;
@@ -1625,6 +1673,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                     active={previewAnnotating}
                     onActivate={startAnnotating}
                     getIframe={getActivePreviewIframe}
+                    canSelectText={!(cloud && isReactScreen)}
                     filePath={currentFile}
                     source={files[currentFile] ?? ''}
                     scrollTop={scrollTop}
@@ -1653,7 +1702,7 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
             {source && flowOpened && <UserFlowWorkspace active={tab === 'User Flow'} projectId={projectKey} files={source.catalog} screens={flowScreens}
               renderThumbnail={renderFlowScreen} openScreen={openFlowScreen} />}
             <div className={styles.boardHost} hidden={tab !== 'Screens'}>
-              <ScreensBoard onStorageError={reportStorageError} active={tab === 'Screens'} files={files} screens={screens} projectKey={projectKey} groupName={source ? projectTitle : 'Field guide'} baseHref={source?.previewBase} revision={revisionId} screen={screen} onSelect={navigate} onPreview={key => {
+              <ScreensBoard isolated={Boolean(cloud)} onStorageError={reportStorageError} active={tab === 'Screens'} files={files} screens={screens} projectKey={projectKey} groupName={source ? projectTitle : 'Field guide'} baseHref={source?.previewBase} revision={revisionId} screen={screen} onSelect={navigate} onPreview={key => {
                 navigate(key);
                 setTab('Preview');
               }} annotationRequest={annotationRequest}
@@ -1754,14 +1803,14 @@ export function Workbench({ initialTab = 'Preview', source }: { initialTab?: Tab
                       {turn.options.model.id && <span>{turn.options.model.label}</span>}
                       {turn.options.mode !== 'Build' && <span>{turn.options.mode}</span>}
                     </div>}
-                </div><div className={styles.agentMessage}><span className={styles.agentGlyph}>✦</span><div><b>{workbenchAgents[turn.options.agentId ?? defaultWorkbenchAgent]}</b><p aria-live="polite">{turn.response || "Working…"}</p>{turn.revision && <button className={styles.button} onClick={() => { viewRevision(turn.revision!); changeTab('Preview'); }}>Open v{turn.revision} <ArrowRight size={14} /></button>}</div></div></div>)}
+                </div><div className={styles.agentMessage}><span className={styles.agentGlyph}>{turn.response ? '✦' : <ProtoLoader size={14} decorative />}</span><div><b>{workbenchAgents[turn.options.agentId ?? defaultWorkbenchAgent]}</b><p aria-live="polite">{turn.response || "Working…"}</p>{turn.revision && <button className={styles.button} onClick={() => { viewRevision(turn.revision!); changeTab('Preview'); }}>Open v{turn.revision} <ArrowRight size={14} /></button>}</div></div></div>)}
               </div>
             )}
 
             {panel === 'Agent' && <AgentComposer
               inputRef={promptRef} value={prompt} onChange={setPrompt} onSubmit={submitPrompt}
               mentions={mentions} onRemoveMention={removeMention}
-              choice={modelChoice} agents={agents} onChoiceChange={changeModel} renderConnection={renderAgentConnection}
+              cloud={Boolean(cloud)} choice={modelChoice} agents={agents} onChoiceChange={changeModel} renderConnection={renderAgentConnection}
               ready={agentConnection === 'ready'} runState={runState} onStop={() => pendingRun.current?.cancel.abort()}
               picking={pickingForChat} onPick={toggleChatPicker} readOnly={readOnly}
               context={context} onRemoveContext={item => setContext(current => current.filter(entry => entry !== item))}

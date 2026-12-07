@@ -200,7 +200,7 @@ export async function bundlePreviewProject(
         const loader = getLoaderForPath(args.path);
         // Only instrument user project files so clicking a built-in shadcn/ui component
         // targets the caller's JSX node (via forwarded `...props`) instead of virtual internals.
-        if ((loader === 'tsx' || loader === 'jsx') && userFilePaths.has(args.path)) {
+        if (options.instrument !== false && (loader === 'tsx' || loader === 'jsx') && userFilePaths.has(args.path)) {
           const instrumented = instrumentTsxForPreview(source, args.path);
           instrumentedFiles[args.path] = instrumented.code;
           return {

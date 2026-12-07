@@ -1,0 +1,62 @@
+/* Proto.dsgn — Monochrome Pixel Brand Tokens (OKLCH Chroma = 0)
+ * Synced with assets/brand-kit/tokens/tokens.css; typography bound to Be Vietnam Pro. */
+:root {
+  /* Core 2-Color Primitives */
+  --proto-black: #0a0a0a;
+  --proto-white: #ffffff;
+
+  /* Pure Achromatic Neutral Ramp */
+  --proto-neutral-950: #0a0a0a;
+  --proto-neutral-900: #141414;
+  --proto-neutral-800: #262626;
+  --proto-neutral-600: #525252;
+  --proto-neutral-550: #666666;
+  --proto-neutral-500: #737373;
+  --proto-neutral-400: #a3a3a3;
+  --proto-neutral-200: #e5e5e5;
+  --proto-neutral-100: #f5f5f5;
+  --proto-neutral-0: #ffffff;
+
+  /* Dark Glass Loading Surface */
+  --proto-glass-backdrop: rgba(10, 10, 10, 0.72);
+  --proto-glass-card: rgba(20, 20, 20, 0.78);
+  --proto-glass-border: rgba(255, 255, 255, 0.09);
+  --proto-glass-blur: 12px;
+
+  /* Typography */
+  --proto-font-sans: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --proto-font-mono: 'JetBrains Mono', 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* Radii & Grid */
+  --proto-grid-pitch: 16px;
+  --proto-radius-sm: 4px;
+  --proto-radius-md: 8px;
+  --proto-radius-lg: 12px;
+
+  /* Motion */
+  --proto-duration-fast: 120ms;
+  --proto-duration-base: 150ms;
+  --proto-agent-step: 360ms;
+  --proto-ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Default Semantic Theme: Dark-first Workbench */
+  --color-bg-canvas: var(--proto-neutral-950);
+  --color-bg-surface: var(--proto-neutral-900);
+  --color-border-hairline: var(--proto-neutral-800);
+  --color-border-control: var(--proto-neutral-550);
+  --color-text-primary: var(--proto-neutral-0);
+  --color-text-secondary: var(--proto-neutral-400);
+  --color-action-bg: var(--proto-neutral-0);
+  --color-action-fg: var(--proto-neutral-950);
+}
+
+[data-theme='light'] {
+  --color-bg-canvas: var(--proto-neutral-0);
+  --color-bg-surface: var(--proto-neutral-100);
+  --color-border-hairline: var(--proto-neutral-200);
+  --color-border-control: var(--proto-neutral-500);
+  --color-text-primary: var(--proto-neutral-950);
+  --color-text-secondary: var(--proto-neutral-600);
+  --color-action-bg: var(--proto-neutral-950);
+  --color-action-fg: var(--proto-neutral-0);
+}

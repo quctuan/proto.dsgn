@@ -26,6 +26,7 @@ type FigmaStatus = 'idle' | 'preparing' | 'ready' | 'failed';
 
 export interface ExportMenuProps {
   projectTitle: string;
+  canExportFigma?: boolean;
   revisionId: number;
   revisionLabel: string;
   screenName: string;
@@ -39,6 +40,7 @@ export interface ExportMenuProps {
 
 export function ExportMenu({
   projectTitle,
+  canExportFigma = true,
   revisionId,
   revisionLabel,
   screenName,
@@ -241,7 +243,7 @@ export function ExportMenu({
 
       {open && (
         <div id={menuId} role="menu" aria-label="Export options" className={styles.menu}>
-          <button
+          {canExportFigma && <button
             type="button"
             role="menuitem"
             className={styles.item}
@@ -251,7 +253,7 @@ export function ExportMenu({
               <FigmaMark size={16} />
             </span>
             <span className={styles.itemLabel}>Export to Figma</span>
-          </button>
+          </button>}
 
           <button
             type="button"

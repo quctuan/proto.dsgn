@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { fetchProjectFiles, fetchProjectFileText, fetchProjectPreviewBaseHref } from '../../src/providers/registry';
 import { getProject, listConversations } from '../../src/state/projects';
 import { Workbench, type Tab, type WorkbenchSource } from './workbench';
@@ -46,6 +47,15 @@ export function ProjectWorkbenchEntry({ id, initialTab }: { id: string; initialT
     return () => { document.title = previous; };
   }, [source]);
 
-  return source ? <Workbench key={source.id} source={source} initialTab={initialTab} /> :
-    <main className={styles.shell}><p className={styles.projectLoad} role={error ? 'alert' : 'status'}>{error || 'Opening project…'}</p></main>;
+  return source ? (
+    <Workbench key={source.id} source={source} initialTab={initialTab} />
+  ) : (
+    <main className={styles.shell}>
+      <ProtoLoadingOverlay
+        variant="fullscreen"
+        role={error ? 'alert' : 'status'}
+        label={error || 'Opening project…'}
+      />
+    </main>
+  );
 }

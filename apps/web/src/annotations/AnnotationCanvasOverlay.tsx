@@ -74,6 +74,7 @@ export interface AnnotationCanvasOverlayProps {
   getIframe: () => HTMLIFrameElement | null;
   filePath: string;
   source?: string;
+  canSelectText?: boolean;
   scrollTop?: number;
   annotations: readonly UIAnnotation[];
   activeId: string | null;
@@ -113,6 +114,7 @@ export function AnnotationCanvasOverlay({
   getIframe,
   filePath,
   source,
+  canSelectText = true,
   scrollTop = 0,
   annotations: projectAnnotations,
   activeId,
@@ -947,13 +949,13 @@ export function AnnotationCanvasOverlay({
       ) : (
         <div className={styles.dockBottomRight} role="group" aria-label="Annotation tools">
           {selectingText && <span className={styles.textCaptureHint} role="status">{textStatus}</span>}
-          <button type="button" className={`${styles.dockIconBtn} ${styles.textCaptureAction}`} disabled={!!draft}
+          {canSelectText && <button type="button" className={`${styles.dockIconBtn} ${styles.textCaptureAction}`} disabled={!!draft}
             aria-label={selectingText ? 'Add note to selected text' : 'Select text to annotate'}
             aria-pressed={selectingText} title={selectingText ? 'Add note' : 'Select text to annotate'}
             onPointerDown={event => { if (selectingText) event.preventDefault(); }}
             onClick={captureSelectedText}>
             <TextTIcon size={15} aria-hidden="true" />{selectingText && <span>Add note</span>}
-          </button>
+          </button>}
           <button
             type="button"
             className={`${styles.dockIconBtn} ${styles.dockIconBtnFreeze}`}

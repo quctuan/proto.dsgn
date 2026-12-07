@@ -2,25 +2,87 @@
 
 import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
+import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
+import { cloudWorkbenchEnabled } from '../../src/runtime/workbench-cloud';
+import type { WorkbenchAgentId } from './agent-options';
+import { LOCAL_AI_ONBOARDED_KEY, LocalAiOnboarding } from './local-ai-onboarding';
 import { ProjectWorkbenchEntry } from './project-entry';
 import { Workbench, type Tab } from './workbench';
 
 const ProjectsApp = dynamic(() => import('../[[...slug]]/client-app').then(module => module.ClientApp), { ssr: false });
 
+const CloudEntry = dynamic(() => import('./cloud-entry').then(module => module.CloudWorkbenchEntry), { ssr: false });
+
 export function WorkbenchEntry() {
-  const [route, setRoute] = useState<{ project: string | null; projects: boolean; tab: Tab }>();
+  const [route, setRoute] = useState<{ project: string | null; share: string | null; projects: boolean; tab: Tab; signin: boolean }>();
+  const [localOnboarded, setLocalOnboarded] = useState<boolean>(false);
+  const [showAiOnboarding, setShowAiOnboarding] = useState<boolean>(false);
+
   useEffect(() => {
-    const { pathname, search } = window.location;
-    const params = new URLSearchParams(search);
-    const view = params.get('view');
-    setRoute({
-      project: params.get('project'),
-      projects: /^\/projects(?:\/|$)/.test(pathname),
-      tab: view === 'screens' ? 'Screens' : view === 'flow' || view === 'user-flow' ? 'User Flow' : 'Preview',
-    });
+    let alreadyOnboarded = false;
+    try {
+      alreadyOnboarded = window.localStorage.getItem(LOCAL_AI_ONBOARDED_KEY) === '1';
+    } catch { /* localStorage optional */ }
+    setLocalOnboarded(alreadyOnboarded);
+
+    function readRoute() {
+      const { pathname, search, hash } = window.location;
+      const params = new URLSearchParams(search);
+      const view = params.get('view');
+      const signin = params.get('signin') === '1';
+      setRoute({
+        project: params.get('project'),
+        share: new URLSearchParams(hash.slice(1)).get('share'),
+        projects: /^\/projects(?:\/|$)/.test(pathname),
+        tab: view === 'screens' ? 'Screens' : view === 'flow' || view === 'user-flow' ? 'User Flow' : 'Preview',
+        signin,
+      });
+      if (!cloudWorkbenchEnabled && (signin || !alreadyOnboarded)) {
+        setShowAiOnboarding(true);
+      }
+    }
+    readRoute();
+    if (cloudWorkbenchEnabled) {
+      window.addEventListener('hashchange', readRoute);
+      return () => window.removeEventListener('hashchange', readRoute);
+    }
   }, []);
-  if (!route) return null;
+
+  function finishLocalOnboarding(preferredAgent: WorkbenchAgentId | null) {
+    try {
+      window.localStorage.setItem(LOCAL_AI_ONBOARDED_KEY, '1');
+      if (preferredAgent) {
+        const existing = window.localStorage.getItem('proto.dsgn:model');
+        if (!existing) {
+          window.localStorage.setItem(
+            'proto.dsgn:model',
+            JSON.stringify({ agentId: preferredAgent, modelId: '', reasoning: '', serviceTier: '' }),
+          );
+        }
+      }
+    } catch { /* ignore storage errors */ }
+    setLocalOnboarded(true);
+    setShowAiOnboarding(false);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('signin')) {
+      url.searchParams.delete('signin');
+      window.history.replaceState(window.history.state, '', url);
+    }
+  }
+
+  if (!route) return <ProtoLoadingOverlay variant="fullscreen" label="Starting proto.dsgn…" />;
+  if (cloudWorkbenchEnabled) return <CloudEntry project={route.project} share={route.share} />;
   if (route.projects) return <ProjectsApp />;
-  return route.project ? <ProjectWorkbenchEntry key={route.project} id={route.project} initialTab={route.tab} /> :
-    <Workbench initialTab={route.tab} />;
+  if (showAiOnboarding) {
+    return (
+      <LocalAiOnboarding
+        canGoBack={localOnboarded}
+        onContinue={(agent) => finishLocalOnboarding(agent)}
+        onBack={() => finishLocalOnboarding(null)}
+      />
+    );
+  }
+  return route.project
+    ? <ProjectWorkbenchEntry key={route.project} id={route.project} initialTab={route.tab} />
+    : <Workbench initialTab={route.tab} onOpenAiAccounts={() => setShowAiOnboarding(true)} />;
 }
