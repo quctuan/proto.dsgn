@@ -143,18 +143,24 @@
 .authTextButton {
   align-self: center;
   min-height: 44px;
-  padding-inline: 8px;
+  padding-inline: 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
-  color: var(--color-text-secondary, #a3a3a3);
-  font: inherit;
+  color: #a3a3a3;
+  font-family: inherit;
   font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 150ms ease-out, background-color 150ms ease-out;
 }
 
 .authTextButton:focus-visible {
-  outline: 2px solid currentColor;
+  outline: 2px solid #0d99ff;
   outline-offset: 2px;
 }
 
@@ -165,9 +171,8 @@
 
 @media (hover: hover) {
   .authTextButton:hover:not(:disabled) {
-    color: var(--color-text-primary, #ffffff);
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.06);
   }
 }
 
@@ -851,6 +856,7 @@
   .secondaryCta,
   .ghostCta,
   .authTab,
+  .authTextButton,
   .workspacePill,
   .projectCard,
   .input {
