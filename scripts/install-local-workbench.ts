@@ -60,6 +60,7 @@ function portIsInUse(): Promise<boolean> {
     socket.once('connect', () => { socket.destroy(); resolve(true); });
     socket.once('error', (error: NodeJS.ErrnoException) => {
       if (error.code === 'ECONNREFUSED') resolve(false);
+      else if (error.code === 'ECONNRESET') resolve(true);
       else reject(error);
     });
   });
