@@ -1681,6 +1681,7 @@ export function Workbench({
               activeAgentId={agentId}
               activeAgentReady={agentConnection === 'ready'}
               onOpenAiAccounts={onOpenAiAccounts}
+              homeHref={cloud ? '/?view=files' : undefined}
               onSignOut={onSignOut ?? (supabase ? async () => {
                 const { error } = await supabase.auth.signOut({ scope: 'local' });
                 if (error) setNotice('Could not log out. Try again.');

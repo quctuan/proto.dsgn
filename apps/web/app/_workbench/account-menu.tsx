@@ -19,6 +19,7 @@ export interface AccountMenuProps {
   activeAgentReady?: boolean;
   onOpenAiAccounts?: () => void;
   onGoHome?: () => void;
+  homeHref?: string;
   onSignOut?: () => void | Promise<void>;
 }
 
@@ -44,6 +45,7 @@ export function AccountMenu({
   activeAgentReady = false,
   onOpenAiAccounts,
   onGoHome,
+  homeHref = '/',
   onSignOut,
 }: AccountMenuProps) {
   const [open, setOpen] = useState(false);
@@ -193,7 +195,7 @@ export function AccountMenu({
             ) : (
               <a
                 role="menuitem"
-                href="/"
+                href={homeHref}
                 className={styles.menuItem}
                 onClick={() => setOpen(false)}
               >

@@ -55,14 +55,16 @@ export function CloudWorkbenchEntry({
   share,
   invite = null,
   signin = false,
+  showFiles = false,
 }: {
   project: string | null;
   share: string | null;
   invite?: string | null;
   signin?: boolean;
+  showFiles?: boolean;
 }) {
   if (share) return <SharedPreview token={share} />;
-  return <CloudWorkspace project={project} invite={invite} signin={signin} />;
+  return <CloudWorkspace project={project} invite={invite} signin={signin} showFiles={showFiles} />;
 }
 
 function readAiOnboarded(): boolean {
@@ -93,10 +95,12 @@ function CloudWorkspace({
   project,
   invite,
   signin,
+  showFiles,
 }: {
   project: string | null;
   invite: string | null;
   signin: boolean;
+  showFiles: boolean;
 }) {
   const [connection, setConnection] = useState<Connection>();
   const [recovery, setRecovery] = useState<{ userId: string | null }>();
@@ -170,12 +174,12 @@ function CloudWorkspace({
   if (!connection.session) return <SignIn auth={connection.auth} hasInvite={Boolean(invite)} />;
 
   // Step 2: Choose AI Agent ("Use your own AI" via Local AI Bridge)
-  if (showAiOnboarding || (!project && !aiOnboarded)) {
+  if (showAiOnboarding || (!project && !aiOnboarded && !showFiles)) {
     return (
       <LocalAiOnboarding
         cloudMode
         supabase={connection.auth}
-        canGoBack={aiOnboarded}
+        canGoBack={aiOnboarded || showFiles}
         onContinue={(agent) => finishAiOnboarding(agent)}
         onBack={() => finishAiOnboarding(null)}
       />
@@ -208,6 +212,7 @@ function CloudWorkspace({
         key={connection.session.user.id}
         connection={connection}
         invite={invite}
+        showFiles={showFiles}
         onOpenAiAccounts={() => setShowAiOnboarding(true)}
       />
     );
@@ -459,10 +464,12 @@ async function loadProjectPages(signal?: AbortSignal) {
 function ProjectList({
   connection,
   invite,
+  showFiles,
   onOpenAiAccounts,
 }: {
   connection: Connection;
   invite: string | null;
+  showFiles: boolean;
   onOpenAiAccounts: () => void;
 }) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>();
@@ -475,7 +482,7 @@ function ProjectList({
   const [creatingProject, setCreatingProject] = useState(false);
   const [searchText, setSearchText] = useState('');
   const [recentIds] = useState(() => connection.session ? readProjectRecents(connection.session.user.id) : []);
-  const [view, setView] = useState<'recents' | 'shared' | 'files'>(() => recentIds.length ? 'recents' : 'files');
+  const [view, setView] = useState<'recents' | 'shared' | 'files'>(() => !showFiles && recentIds.length ? 'recents' : 'files');
   const newProjectButton = useRef<HTMLButtonElement>(null);
   const [inviteStatus, setInviteStatus] = useState('');
   const [error, setError] = useState('');
@@ -635,7 +642,7 @@ function ProjectList({
         <div className={styles.sidebarAccount}>
           <AccountMenu placement="sidebar" userId={userId} userEmail={userEmail} userName={userName}
             activeAgentId={readStoredAgentId()} activeAgentReady={readAiOnboarded()}
-            onOpenAiAccounts={onOpenAiAccounts} onGoHome={() => navigate(recentIds.length ? 'recents' : 'files')} onSignOut={signOut} />
+            onOpenAiAccounts={onOpenAiAccounts} onGoHome={() => navigate('files')} onSignOut={signOut} />
         </div>
       </aside>
       <main className={styles.dashboardContent} aria-labelledby="dashboard-projects-heading">

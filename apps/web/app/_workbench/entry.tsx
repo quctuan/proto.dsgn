@@ -14,7 +14,7 @@ const ProjectsApp = dynamic(() => import('../[[...slug]]/client-app').then(modul
 const CloudEntry = dynamic(() => import('./cloud-entry').then(module => module.CloudWorkbenchEntry), { ssr: false });
 
 export function WorkbenchEntry() {
-  const [route, setRoute] = useState<{ project: string | null; share: string | null; invite: string | null; projects: boolean; tab: Tab; signin: boolean }>();
+  const [route, setRoute] = useState<{ project: string | null; share: string | null; invite: string | null; projects: boolean; showFiles: boolean; tab: Tab; signin: boolean }>();
   const [localOnboarded, setLocalOnboarded] = useState<boolean>(false);
   const [showAiOnboarding, setShowAiOnboarding] = useState<boolean>(false);
 
@@ -35,6 +35,7 @@ export function WorkbenchEntry() {
         share: new URLSearchParams(hash.slice(1)).get('share'),
         invite: params.get('invite'),
         projects: /^\/projects(?:\/|$)/.test(pathname),
+        showFiles: view === 'files',
         tab: view === 'screens' ? 'Screens' : view === 'flow' || view === 'user-flow' ? 'User Flow' : 'Preview',
         signin,
       });
@@ -73,7 +74,7 @@ export function WorkbenchEntry() {
 
   if (!route) return <ProtoLoadingOverlay variant="fullscreen" label="Starting proto.dsgn…" />;
   if (cloudWorkbenchEnabled) {
-    return <CloudEntry project={route.project} share={route.share} invite={route.invite} signin={route.signin} />;
+    return <CloudEntry project={route.project} share={route.share} invite={route.invite} signin={route.signin} showFiles={route.showFiles} />;
   }
   if (route.projects) return <ProjectsApp />;
   if (showAiOnboarding) {
