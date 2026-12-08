@@ -13,7 +13,6 @@ import { SidebarSimpleIcon as PanelRight } from '@phosphor-icons/react/dist/ssr/
 import { PencilSimpleIcon as Pencil } from '@phosphor-icons/react/dist/ssr/PencilSimple';
 import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
 import { ArrowClockwiseIcon as RotateCw } from '@phosphor-icons/react/dist/ssr/ArrowClockwise';
-import { UserCircleIcon as UserCircle } from '@phosphor-icons/react/dist/ssr/UserCircle';
 import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -74,7 +73,8 @@ import {
 } from './react-screen-bridge';
 import styles from './workbench.module.css';
 import { applyRemoteSnapshot, loadLocalState, saveLocalState } from './local-state';
-import { collaboratorColor, collaboratorInitials, subscribeProjectRealtime, type OnlineCollaborator, type ProjectRealtimeHandle } from '../../src/runtime/cloud-realtime';
+import { subscribeProjectRealtime, type OnlineCollaborator, type ProjectRealtimeHandle } from '../../src/runtime/cloud-realtime';
+import { AccountMenu } from './account-menu';
 import { Button as ArcButton } from './arc/button';
 import { AgentComposer, type ComposerOptions, type ElementMention } from './agent-composer';
 import { loadWorkbenchBoard, ScreensBoard } from './screens-board';
@@ -117,7 +117,7 @@ export interface WorkbenchSource {
   entry: string;
   previewBase?: string;
   conversationId?: string;
-  cloud?: { aiAvailable: boolean; userId?: string; userEmail?: string };
+  cloud?: { aiAvailable: boolean; userId?: string; userEmail?: string; userName?: string };
 }
 
 const LOCAL_AGENT_PLACEHOLDERS: readonly Pick<AgentInfo, 'id' | 'name' | 'bin'>[] = [
@@ -215,11 +215,13 @@ export function Workbench({
   source,
   supabase,
   onOpenAiAccounts,
+  onSignOut,
 }: {
   initialTab?: Tab;
   source?: WorkbenchSource;
   supabase?: SupabaseClient;
   onOpenAiAccounts?: () => void;
+  onSignOut?: () => void | Promise<void>;
 }) {
   const cloud = source?.cloud;
   const projectKey = source?.id ?? 'atlas';
@@ -1658,12 +1660,6 @@ export function Workbench({
     }}>
       <header className={styles.header}>
         <div className={styles.breadcrumb}>
-          {cloud && (
-            <span className={styles.presenceAvatar} style={{ backgroundColor: self?.color ?? collaboratorColor(cloud.userId ?? cloud.userEmail ?? 'You') }}
-              title={cloud.userEmail ?? 'You'} aria-label={cloud.userEmail ?? 'You'} role="img">
-              {self?.initials ?? collaboratorInitials(cloud.userEmail ?? 'You')}
-            </span>
-          )}
           <a href="/" aria-label="Dashboard" className={styles.brand}><ProtoWordmark size={19} fontSize={15} /></a>
           <span className={styles.slash}>/</span><strong>{projectTitle}</strong>
         </div>
@@ -1683,6 +1679,22 @@ export function Workbench({
             </div>
           )}
           {agentProject && agentProject.id !== source?.id && <a className={styles.agentProjectLink} href={`/workbench-demo?project=${encodeURIComponent(agentProject.id)}`}>Agent project</a>}
+          {(cloud || onOpenAiAccounts) && (
+            <AccountMenu
+              userId={cloud?.userId}
+              userEmail={cloud?.userEmail}
+              userName={cloud?.userName}
+              avatarColor={self?.color}
+              avatarInitials={self?.initials}
+              activeAgentId={agentId}
+              activeAgentReady={agentConnection === 'ready'}
+              onOpenAiAccounts={onOpenAiAccounts}
+              onSignOut={onSignOut ?? (supabase ? async () => {
+                const { error } = await supabase.auth.signOut({ scope: 'local' });
+                if (error) setNotice('Could not log out. Try again.');
+              } : undefined)}
+            />
+          )}
           {cloud && <SharePreview project={projectKey} revision={revisionId} entry={currentFile}
             disabled={!localLoaded || runState !== 'idle'} />}
           <ExportMenu
@@ -1707,11 +1719,6 @@ export function Workbench({
             onRename={renameRevision}
             onToggleBookmark={toggleBookmarkRevision}
           />
-          {onOpenAiAccounts && (
-            <ArcButton variant="ghost" size="sm" className={styles.button} aria-label="Use your own AI accounts" title="AI accounts" onClick={onOpenAiAccounts}>
-              <UserCircle size={15} /> <span>AI accounts</span>
-            </ArcButton>
-          )}
           <IconButton label={collapsed ? 'Show right panel' : 'Hide right panel'} active={!collapsed} onClick={() => afterVisualEdit(() => { clearSelection(); setCollapsed(!collapsed); })}><PanelRight /></IconButton>
         </div>
       </header>

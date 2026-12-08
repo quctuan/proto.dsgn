@@ -1,0 +1,238 @@
+.root {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 3px 8px 3px 4px;
+  border: 1px solid var(--stroke, rgba(255, 255, 255, 0.1));
+  border-radius: 999px;
+  background: var(--raised, #1e1e21);
+  color: var(--text, #f4f4f6);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.trigger:hover,
+.trigger[aria-expanded="true"] {
+  background: var(--hover, #2a2a2f);
+  border-color: var(--control-stroke, rgba(255, 255, 255, 0.18));
+}
+
+.triggerAvatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #ffffff;
+  user-select: none;
+  flex: none;
+}
+
+.chevron {
+  width: 12px !important;
+  height: 12px !important;
+  color: var(--muted, #a1a1aa);
+  transition: transform 140ms ease;
+  flex: none;
+}
+
+.trigger[aria-expanded="true"] .chevron {
+  transform: rotate(180deg);
+}
+
+.menu {
+  position: absolute;
+  z-index: 40;
+  right: 0;
+  top: calc(100% + 8px);
+  width: min(276px, calc(100vw - 24px));
+  background: var(--raised, #1c1c20);
+  border: 1px solid var(--control-stroke, rgba(255, 255, 255, 0.12));
+  border-radius: 14px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
+  color: var(--text, #f4f4f6);
+  overflow: hidden;
+  padding: 6px 0;
+}
+
+.profileSection {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 14px 12px;
+}
+
+.profileAvatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+  flex: none;
+  user-select: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.profileMeta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.profileName {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text, #f4f4f6);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profileEmail {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--muted, #a1a1aa);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.divider {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--stroke, rgba(255, 255, 255, 0.08));
+}
+
+.section {
+  padding: 4px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.aiRow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text, #f4f4f6);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease;
+}
+
+.aiRow:hover,
+.aiRow:focus-visible {
+  background: var(--hover, #29292e);
+}
+
+.aiPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text, #f4f4f6);
+}
+
+.aiLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statusDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: none;
+  background: #71717a;
+}
+
+.statusDot[data-ready="true"] {
+  background: #22c55e;
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22);
+}
+
+.aiAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted, #a1a1aa);
+  flex: none;
+}
+
+.aiRow:hover .aiAction {
+  color: var(--text, #f4f4f6);
+}
+
+.menuItem {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text, #f4f4f6);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
+}
+
+.menuItem:hover,
+.menuItem:focus-visible {
+  background: var(--hover, #29292e);
+}
+
+.menuItem svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted, #a1a1aa);
+  flex: none;
+}
+
+.menuItem:hover svg {
+  color: var(--text, #f4f4f6);
+}
+
+.logoutItem:hover {
+  color: #fca5a5;
+}
+
+.logoutItem:hover svg {
+  color: #fca5a5;
+}

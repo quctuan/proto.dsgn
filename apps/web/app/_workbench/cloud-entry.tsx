@@ -3,8 +3,6 @@
 import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
 import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
-import { SignOutIcon as SignOut } from '@phosphor-icons/react/dist/ssr/SignOut';
-import { UserCircleIcon as UserCircle } from '@phosphor-icons/react/dist/ssr/UserCircle';
 import { UserPlusIcon as UserPlus } from '@phosphor-icons/react/dist/ssr/UserPlus';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
@@ -15,7 +13,8 @@ import { SvgParticles } from '../../src/components/SvgParticles';
 import { cloudConnection, cloudEndpoint, cloudError, cloudJson, cloudRequest, finishPasswordRecovery, passwordRecoveryUrl } from '../../src/runtime/workbench-cloud';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { collaboratorColor, collaboratorInitials } from '../../src/runtime/cloud-realtime';
-import type { WorkbenchAgentId } from './agent-options';
+import { isWorkbenchAgent, type WorkbenchAgentId } from './agent-options';
+import { AccountMenu } from './account-menu';
 import { LOCAL_AI_ONBOARDED_KEY, LocalAiOnboarding } from './local-ai-onboarding';
 import { loadLocalState, resetWorkbenchSnapshots } from './local-state';
 import type { Revision } from './version-history';
@@ -65,6 +64,22 @@ function readAiOnboarded(): boolean {
   } catch {
     return false;
   }
+}
+
+function readStoredAgentId(): WorkbenchAgentId {
+  try {
+    const raw = window.localStorage.getItem('proto.dsgn:model');
+    const parsed = raw ? (JSON.parse(raw) as { agentId?: unknown } | null) : null;
+    if (isWorkbenchAgent(parsed?.agentId)) return parsed.agentId;
+  } catch { /* ignore storage errors */ }
+  return 'codex';
+}
+
+function readSessionUserName(session: Session | null): string | undefined {
+  const meta = session?.user.user_metadata as Record<string, unknown> | undefined;
+  if (typeof meta?.full_name === 'string' && meta.full_name.trim()) return meta.full_name.trim();
+  if (typeof meta?.name === 'string' && meta.name.trim()) return meta.name.trim();
+  return undefined;
 }
 
 function CloudWorkspace({
@@ -160,6 +175,12 @@ function CloudWorkspace({
     );
   }
 
+  const authClient = connection.auth;
+  const userName = readSessionUserName(connection.session);
+  async function handleSignOut() {
+    await authClient.auth.signOut({ scope: 'local' });
+  }
+
   // Step 4: Project detail (Workbench) vs Step 3: Team Workspaces & Projects hub
   return project
     ? (
@@ -170,7 +191,9 @@ function CloudWorkspace({
         supabase={connection.auth}
         userId={connection.session.user.id}
         userEmail={connection.session.user.email}
+        userName={userName}
         onOpenAiAccounts={() => setShowAiOnboarding(true)}
+        onSignOut={handleSignOut}
       />
     )
     : (
@@ -185,38 +208,38 @@ function CloudWorkspace({
 
 function WorkspaceShell({
   children,
+  userId,
   email,
+  userName,
   onOpenAiAccounts,
   onSignOut,
 }: {
   children: React.ReactNode;
+  userId?: string;
   email?: string;
+  userName?: string;
   onOpenAiAccounts?: () => void;
-  onSignOut?: () => void;
+  onSignOut?: () => void | Promise<void>;
 }) {
   return (
     <main className={styles.workspace}>
       <header className={styles.header}>
         <div className={styles.headerLeft}>
-          {email && <span className={styles.userEmail} title={email}>{email}</span>}
           <a href="/" aria-label="proto.dsgn" className={styles.brandLink}>
             <ProtoWordmark size={19} fontSize={15} />
           </a>
         </div>
-        {(onOpenAiAccounts || onSignOut) && (
+        {(email || onOpenAiAccounts || onSignOut) && (
           <div className={styles.headerRight}>
-            {onSignOut && (
-              <button type="button" className={styles.ghostCta} onClick={onSignOut}>
-                <SignOut size={14} />
-                <span>Sign out</span>
-              </button>
-            )}
-            {onOpenAiAccounts && (
-              <button type="button" className={styles.ghostCta} onClick={onOpenAiAccounts}>
-                <UserCircle size={15} />
-                <span>AI accounts</span>
-              </button>
-            )}
+            <AccountMenu
+              userId={userId}
+              userEmail={email}
+              userName={userName}
+              activeAgentId={readStoredAgentId()}
+              activeAgentReady={readAiOnboarded()}
+              onOpenAiAccounts={onOpenAiAccounts}
+              onSignOut={onSignOut}
+            />
           </div>
         )}
       </header>
@@ -577,10 +600,12 @@ function ProjectList({
   const visibleProjects = projects && activeWorkspaceId
     ? projects.filter(p => !p.workspace_id || p.workspace_id === activeWorkspaceId)
     : projects;
+  const userId = connection.session?.user.id;
   const userEmail = connection.session?.user.email;
+  const userName = readSessionUserName(connection.session);
 
   return (
-    <WorkspaceShell email={userEmail} onOpenAiAccounts={onOpenAiAccounts} onSignOut={() => void signOut()}>
+    <WorkspaceShell userId={userId} email={userEmail} userName={userName} onOpenAiAccounts={onOpenAiAccounts} onSignOut={signOut}>
       <div className={styles.heading}>
         <div className={styles.headingMeta}>
           <h1 className={styles.headingTitle}>{activeWorkspace ? activeWorkspace.name : 'Team Workspace'}</h1>
@@ -735,14 +760,18 @@ function CloudProjectEntry({
   supabase,
   userId,
   userEmail,
+  userName,
   onOpenAiAccounts,
+  onSignOut,
 }: {
   id: string;
   aiAvailable: boolean;
   supabase: SupabaseClient;
   userId: string;
   userEmail?: string;
+  userName?: string;
   onOpenAiAccounts: () => void;
+  onSignOut: () => Promise<void>;
 }) {
   const [source, setSource] = useState<WorkbenchSource>();
   const [error, setError] = useState('');
@@ -761,12 +790,12 @@ function CloudProjectEntry({
         entry: project.entry_file,
         catalog: [],
         files,
-        cloud: { aiAvailable, userId, userEmail },
+        cloud: { aiAvailable, userId, userEmail, userName },
       });
     }).catch(cause => { if (active) setError(message(cause)); });
     return () => { active = false; };
-  }, [id, aiAvailable, userId, userEmail]);
-  if (source) return <Workbench source={source} supabase={supabase} onOpenAiAccounts={onOpenAiAccounts} />;
+  }, [id, aiAvailable, userId, userEmail, userName]);
+  if (source) return <Workbench source={source} supabase={supabase} onOpenAiAccounts={onOpenAiAccounts} onSignOut={onSignOut} />;
   return (
     <WorkspaceShell>
       {error ? (

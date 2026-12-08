@@ -1,0 +1,64 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AccountMenu } from '../../app/_workbench/account-menu';
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('AccountMenu', () => {
+  it('opens Magic Pattern-style dropdown with user info, active AI account, Home, and Log out', () => {
+    const onOpenAiAccounts = vi.fn();
+    const onSignOut = vi.fn();
+
+    render(
+      <AccountMenu
+        userId="user-1"
+        userEmail="design@proto.dsgn"
+        userName="Tuấn Vương"
+        activeAgentId="codex"
+        activeAgentReady={true}
+        onOpenAiAccounts={onOpenAiAccounts}
+        onSignOut={onSignOut}
+      />,
+    );
+
+    const trigger = screen.getByRole('button', { name: /Account menu/i });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(screen.getByText('Tuấn Vương')).toBeInTheDocument();
+    expect(screen.getByText('design@proto.dsgn')).toBeInTheDocument();
+
+    const aiItem = screen.getByRole('menuitem', { name: /Codex/i });
+    expect(aiItem).toHaveTextContent('Change');
+    fireEvent.click(aiItem);
+    expect(onOpenAiAccounts).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    const homeLink = screen.getByRole('menuitem', { name: 'Home' });
+    expect(homeLink).toHaveAttribute('href', '/');
+
+    const logoutBtn = screen.getByRole('menuitem', { name: 'Log out' });
+    fireEvent.click(logoutBtn);
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes on Escape and restores focus to trigger', () => {
+    render(<AccountMenu userEmail="quoc.tuan@gmail.com" onOpenAiAccounts={vi.fn()} onSignOut={vi.fn()} />);
+
+    const trigger = screen.getByRole('button', { name: /Account menu/i });
+    fireEvent.click(trigger);
+    expect(screen.getByText('Quoc Tuan')).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+  });
+});
