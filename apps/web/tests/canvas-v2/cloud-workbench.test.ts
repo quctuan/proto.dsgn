@@ -96,4 +96,22 @@ describe('Cloud Workbench', () => {
     expect(cloudOffline).toEqual({ reachable: false, baseUrl: LOCAL_BRIDGE_ORIGIN });
     fetchSpy.mockRestore();
   });
+
+  it('detects loopback permission denial and supports the older Chromium permission name', async () => {
+    const query = vi.fn();
+    vi.stubGlobal('navigator', { permissions: { query } });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
+    try {
+      query.mockResolvedValueOnce({ state: 'denied' });
+      expect(await probeLocalBridge({ cloudMode: true })).toMatchObject({ reason: 'permission-denied' });
+      expect(query).toHaveBeenCalledExactlyOnceWith({ name: 'loopback-network' });
+
+      query.mockRejectedValueOnce(new TypeError('Unsupported permission')).mockResolvedValueOnce({ state: 'denied' });
+      expect(await probeLocalBridge({ cloudMode: true })).toMatchObject({ reason: 'permission-denied' });
+      expect(query).toHaveBeenLastCalledWith({ name: 'local-network-access' });
+    } finally {
+      vi.unstubAllGlobals();
+      fetchSpy.mockRestore();
+    }
+  });
 });

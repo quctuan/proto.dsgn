@@ -1,7 +1,7 @@
 export const LOCAL_BRIDGE_ORIGIN = 'http://127.0.0.1:29576';
 
 export const LOCAL_BRIDGE_INSTALL_COMMAND =
-  'git clone https://github.com/quctuan/proto.dsgn.git && cd proto.dsgn && pnpm install && pnpm exec tsx scripts/install-local-workbench.ts';
+  'git clone https://github.com/quctuan/proto.dsgn.git && cd proto.dsgn && pnpm install && pnpm --filter @open-design/web build && pnpm exec tsx scripts/install-local-workbench.ts';
 
 export interface LocalBridgeStatus {
   reachable: boolean;
@@ -11,14 +11,17 @@ export interface LocalBridgeStatus {
 }
 
 async function isLocalNetworkPermissionDenied(): Promise<boolean> {
-  try {
-    const permissions = typeof navigator !== 'undefined' ? navigator.permissions : undefined;
-    if (!permissions || typeof permissions.query !== 'function') return false;
-    const status = await permissions.query({ name: 'local-network-access' as PermissionName });
-    return status?.state === 'denied';
-  } catch {
-    return false;
+  const permissions = typeof navigator !== 'undefined' ? navigator.permissions : undefined;
+  if (!permissions || typeof permissions.query !== 'function') return false;
+
+  // Chromium can grant loopback independently of its older local-network permission.
+  for (const name of ['loopback-network', 'local-network-access']) {
+    try {
+      const { state } = await permissions.query({ name: name as PermissionName });
+      return state === 'denied';
+    } catch { /* Try the older descriptor when loopback is unsupported. */ }
   }
+  return false;
 }
 
 export function bridgeUrl(path: string, baseUrl: string): string {
@@ -46,7 +49,7 @@ export async function probeLocalBridge(options?: {
   }
 
   const origin = options?.origin ?? LOCAL_BRIDGE_ORIGIN;
-  const timeoutMs = options?.timeoutMs ?? 1500;
+  const timeoutMs = options?.timeoutMs ?? 20_000;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 

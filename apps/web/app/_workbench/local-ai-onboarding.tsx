@@ -162,23 +162,10 @@ export function LocalAiOnboarding({
     if (!bridge.reachable) {
       setBridgeState('offline');
       setBridgeReason(bridge.reason ?? 'offline');
-      setHelper(
-        bridge.reason === 'permission-denied'
-          ? {
-              tone: 'error',
-              message:
-                'Browser blocked Local network access. Allow it from the site icon next to the address bar, then click Check connection.',
-            }
-          : {
-              tone: 'info',
-              message:
-                'Start Proto Local Agent on your computer to connect your personal Claude, ChatGPT, or Antigravity subscription, then click Check connection.',
-              command: LOCAL_BRIDGE_INSTALL_COMMAND,
-            },
-      );
       return null;
     }
     setBridgeState('connected');
+    setBridgeReason(null);
     return bridge.baseUrl;
   }
 
@@ -458,21 +445,22 @@ export function LocalAiOnboarding({
           </div>
 
           {(helper || (cloudMode && bridgeState === 'offline')) && (() => {
-            const activeHelper = helper ?? (
+            const isBridgeOffline = cloudMode && bridgeState === 'offline';
+            const activeHelper = isBridgeOffline ? (
               bridgeReason === 'permission-denied'
                 ? {
                     tone: 'error' as const,
                     message:
-                      'Browser blocked Local network access. Allow it from the site icon next to the address bar, then click Check connection.',
+                      'In Chrome Site settings, set Apps on device (or Local network access) to Allow. Then click Check connection.',
                   }
                 : {
                     tone: 'info' as const,
                     message:
-                      'Start Proto Local Agent on your computer to connect your personal Claude, ChatGPT, or Antigravity subscription — or click Skip for now to enter your Team Workspace.',
+                      'Start Proto Local Agent on this Mac, then click Check connection.',
                     command: LOCAL_BRIDGE_INSTALL_COMMAND,
                   }
-            );
-            const isBridgeOffline = cloudMode && bridgeState === 'offline';
+            ) : helper;
+            if (!activeHelper) return null;
             return (
               <div
                 className={styles.helperBox}

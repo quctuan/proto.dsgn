@@ -19,6 +19,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 describe('LocalAiOnboarding ("Use your own AI")', () => {
@@ -168,5 +169,23 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the browser permission to change and reconnects without an installer', async () => {
+    vi.stubGlobal('navigator', { permissions: { query: vi.fn().mockResolvedValue({ state: 'denied' }) } });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/bridge-health')) return Response.json({ ok: true });
+      return Response.json({ installed: true, connected: url.endsWith('/codex-login') });
+    });
+    fetchSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+    render(<LocalAiOnboarding cloudMode onContinue={vi.fn()} onBack={vi.fn()} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Apps on device');
+    expect(screen.queryByRole('button', { name: 'Copy terminal command' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Check connection' }));
+    expect(await screen.findByTestId('codex-connected')).toHaveTextContent('Connected');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
