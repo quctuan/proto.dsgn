@@ -15,6 +15,7 @@ const mockedFetchAgents = vi.mocked(fetchAgents);
 beforeEach(() => {
   vi.restoreAllMocks();
   mockedFetchAgents.mockClear();
+  sessionStorage.clear();
 });
 
 afterEach(() => {
@@ -128,6 +129,7 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
   });
 
   it('probes the Local AI Bridge in cloudMode and shows Connected when local daemon responds', async () => {
+    vi.stubGlobal('navigator', { permissions: { query: vi.fn().mockResolvedValue({ state: 'granted' }) } });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url === 'http://127.0.0.1:29576/api/workbench/bridge-health') {
@@ -149,12 +151,13 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
     expect(mockedFetchAgents).not.toHaveBeenCalled();
     expect(fetchSpy).toHaveBeenCalledWith(
       'http://127.0.0.1:29576/api/workbench/bridge-health',
-      expect.objectContaining({ cache: 'no-store' }),
+      expect.objectContaining({ cache: 'no-store', targetAddressSpace: 'loopback' }),
     );
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
   });
 
   it('shows Local agent offline helper and keeps Skip for now enabled in cloudMode when local daemon is unreachable', async () => {
+    vi.stubGlobal('navigator', { permissions: { query: vi.fn().mockResolvedValue({ state: 'granted' }) } });
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
 
     const onContinue = vi.fn();
@@ -175,14 +178,14 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
     vi.stubGlobal('navigator', { permissions: { query: vi.fn().mockResolvedValue({ state: 'denied' }) } });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
-      if (url.endsWith('/bridge-health')) return Response.json({ ok: true });
+      if (url.endsWith('/bridge-health')) return Response.json({ ok: true, bridge: 'proto-local' });
       return Response.json({ ok: true, agents: [{ id: 'codex', available: true, authStatus: 'ok' }] });
     });
-    fetchSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
 
     render(<LocalAiOnboarding cloudMode onContinue={vi.fn()} onBack={vi.fn()} />);
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Apps on device');
+    expect(fetchSpy).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Copy terminal command' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Connect local agent' }));
     expect(await screen.findByTestId('codex-connected')).toHaveTextContent('Connected');
@@ -190,9 +193,10 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
   });
 
   it('recovers from an older local agent without a pairing popup', async () => {
+    vi.stubGlobal('navigator', { permissions: { query: vi.fn().mockResolvedValue({ state: 'granted' }) } });
     let upgraded = false;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
-      if (String(input).endsWith('/bridge-health')) return Response.json({ ok: true });
+      if (String(input).endsWith('/bridge-health')) return Response.json({ ok: true, bridge: 'proto-local' });
       if (!upgraded) return new Response('Cannot GET /api/workbench/bridge-agents', { status: 404 });
       return Response.json({ ok: true, agents: [{ id: 'codex', available: true, authStatus: 'ok' }] });
     });
@@ -200,7 +204,7 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
     const onContinue = vi.fn();
     render(<LocalAiOnboarding cloudMode onContinue={onContinue} onBack={vi.fn()} />);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Update Proto Local Agent');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/update Proto Local Agent/i);
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Copy terminal command' })).toBeEnabled();
     upgraded = true;
@@ -209,5 +213,24 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
     expect(openSpy).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(onContinue).toHaveBeenCalledWith('codex');
+  });
+
+  it('waits for a foreground click and keeps it active when the browser regains focus', async () => {
+    vi.stubGlobal('navigator', { permissions: { query: vi.fn().mockResolvedValue({ state: 'prompt' }) } });
+    let finishHealth!: (response: Response) => void;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => new Promise(resolve => { finishHealth = resolve; }))
+      .mockResolvedValueOnce(Response.json({ ok: true, agents: [{ id: 'codex', available: true, authStatus: 'ok' }] }));
+    render(<LocalAiOnboarding cloudMode onContinue={vi.fn()} onBack={vi.fn()} />);
+
+    const connect = await screen.findByRole('button', { name: 'Connect local agent' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fireEvent.click(connect);
+    expect(screen.getByText(/Allow access to apps on your device/)).toBeInTheDocument();
+    fireEvent.focus(window);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    finishHealth(Response.json({ ok: true, bridge: 'proto-local' }));
+    expect(await screen.findByTestId('codex-connected')).toBeInTheDocument();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 });

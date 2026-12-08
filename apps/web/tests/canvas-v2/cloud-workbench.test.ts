@@ -3,7 +3,7 @@ import type { AgentStreamEvent } from '@open-design/contracts';
 import { CloudAPIDriver } from '../../src/runtime/cloud-api-driver';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { collaboratorColor, collaboratorInitials } from '../../src/runtime/cloud-realtime';
-import { bridgeUrl, LOCAL_BRIDGE_ORIGIN, probeLocalBridge } from '../../src/runtime/local-ai-bridge';
+import { fetchLocalBridge, LOCAL_BRIDGE_ORIGIN, probeLocalBridge } from '../../src/runtime/local-ai-bridge';
 import { cloudRequest } from '../../src/runtime/workbench-cloud';
 import { applyRemoteSnapshot, getSnapshotVersion, resetWorkbenchSnapshots } from '../../app/_workbench/local-state';
 
@@ -77,27 +77,33 @@ describe('Cloud Workbench', () => {
   });
 
   it('resolves Local AI Bridge URLs and probes bridge health in cloud mode', async () => {
-    expect(bridgeUrl('/api/workbench/codex-login', '')).toBe('/api/workbench/codex-login');
-    expect(bridgeUrl('/api/workbench/codex-login', LOCAL_BRIDGE_ORIGIN)).toBe(
-      `${LOCAL_BRIDGE_ORIGIN}/api/workbench/codex-login`,
-    );
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response());
+    try {
+      await fetchLocalBridge('/api/workbench/codex-login', '', { method: 'POST' });
+      await fetchLocalBridge('/api/workbench/codex-login', LOCAL_BRIDGE_ORIGIN, { method: 'POST' });
+      expect(fetchSpy).toHaveBeenNthCalledWith(1, '/api/workbench/codex-login', { method: 'POST' });
+      expect(fetchSpy).toHaveBeenNthCalledWith(2, `${LOCAL_BRIDGE_ORIGIN}/api/workbench/codex-login`,
+        expect.objectContaining({ method: 'POST', targetAddressSpace: 'loopback', credentials: 'omit' }));
+    } finally { fetchSpy.mockRestore(); }
+  });
 
+  it('distinguishes a running Proto daemon from an offline one', async () => {
     const local = await probeLocalBridge({ cloudMode: false });
     expect(local).toEqual({ reachable: true, baseUrl: '' });
 
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify({ ok: true, version: '0.25.1' }), { status: 200 }),
+      new Response(JSON.stringify({ ok: true, bridge: 'proto-local', version: '0.25.1' }), { status: 200 }),
     );
-    const cloudReachable = await probeLocalBridge({ cloudMode: true });
+    const cloudReachable = await probeLocalBridge({ cloudMode: true, userInitiated: true });
     expect(cloudReachable).toEqual({ reachable: true, baseUrl: LOCAL_BRIDGE_ORIGIN, transport: 'direct', version: '0.25.1' });
 
     fetchSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    const cloudOffline = await probeLocalBridge({ cloudMode: true });
-    expect(cloudOffline).toEqual({ reachable: false, baseUrl: LOCAL_BRIDGE_ORIGIN });
+    const cloudOffline = await probeLocalBridge({ cloudMode: true, userInitiated: true });
+    expect(cloudOffline).toEqual({ reachable: false, baseUrl: LOCAL_BRIDGE_ORIGIN, reason: 'offline' });
     fetchSpy.mockRestore();
   });
 
-  it('detects loopback permission denial and supports the older Chromium permission name', async () => {
+  it('waits for a click before the first loopback request and only queries the granular permission', async () => {
     const query = vi.fn();
     vi.stubGlobal('navigator', { permissions: { query } });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
@@ -105,13 +111,22 @@ describe('Cloud Workbench', () => {
       query.mockResolvedValueOnce({ state: 'denied' });
       expect(await probeLocalBridge({ cloudMode: true })).toMatchObject({ reason: 'permission-denied' });
       expect(query).toHaveBeenCalledExactlyOnceWith({ name: 'loopback-network' });
+      expect(fetchSpy).not.toHaveBeenCalled();
 
-      query.mockRejectedValueOnce(new TypeError('Unsupported permission')).mockResolvedValueOnce({ state: 'denied' });
-      expect(await probeLocalBridge({ cloudMode: true })).toMatchObject({ reason: 'permission-denied' });
-      expect(query).toHaveBeenLastCalledWith({ name: 'local-network-access' });
+      query.mockResolvedValueOnce({ state: 'prompt' });
+      expect(await probeLocalBridge({ cloudMode: true })).toMatchObject({ reason: 'permission-required' });
+      query.mockRejectedValueOnce(new TypeError('Unsupported permission'));
+      expect(await probeLocalBridge({ cloudMode: true })).toMatchObject({ reason: 'permission-required' });
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(query.mock.calls).toEqual(Array.from({ length: 3 }, () => [{ name: 'loopback-network' }]));
+
+      await probeLocalBridge({ cloudMode: true, userInitiated: true });
+      expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(`${LOCAL_BRIDGE_ORIGIN}/api/workbench/bridge-health`,
+        expect.objectContaining({ targetAddressSpace: 'loopback' }));
     } finally {
       vi.unstubAllGlobals();
       fetchSpy.mockRestore();
     }
   });
+
 });

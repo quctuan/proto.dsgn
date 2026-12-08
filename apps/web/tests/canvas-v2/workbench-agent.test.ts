@@ -23,7 +23,8 @@ describe('Workbench agent transport', () => {
         },
         [], { 'src/App.tsx': '<main />' }, new AbortController().signal, vi.fn(),
       );
-      expect(fetchSpy).toHaveBeenCalledWith('http://127.0.0.1:29576/api/workbench/bridge-run', expect.objectContaining({ method: 'POST' }));
+      expect(fetchSpy).toHaveBeenCalledWith('http://127.0.0.1:29576/api/workbench/bridge-run',
+        expect.objectContaining({ method: 'POST', targetAddressSpace: 'loopback' }));
       expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toMatchObject({ agentId: 'codex', model: 'model-a' });
       expect(result).toMatchObject({ status: 'succeeded', text: 'Updated.' });
     } finally {

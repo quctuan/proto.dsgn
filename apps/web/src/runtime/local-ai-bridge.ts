@@ -1,11 +1,12 @@
 import type { AgentInfo } from '@open-design/contracts';
 
 export const LOCAL_BRIDGE_ORIGIN = 'http://127.0.0.1:29576';
+const CONNECTED_SESSION_KEY = 'proto.dsgn:local-bridge-connected';
 
 export const LOCAL_BRIDGE_INSTALL_COMMAND = String.raw`bash -c 'set -e
 if [ "$(uname -s)" != Darwin ]; then echo "This installer requires macOS."; exit 1; fi
 if ! command -v node >/dev/null || [ "$(node -p "process.versions.node.split(\".\")[0]")" != 24 ]; then echo "Install Node.js 24, then run this command again."; exit 1; fi
-if ! command -v corepack >/dev/null; then echo "Install Corepack with npm install -g corepack, then run this command again."; exit 1; fi
+if ! git --version >/dev/null 2>&1; then echo "Install the macOS Command Line Tools with xcode-select --install, then run setup again."; exit 1; fi
 repo=https://github.com/quctuan/proto.dsgn.git
 checkout="$HOME/.proto-local-agent/source"
 if [ ! -e "$checkout" ]; then
@@ -15,15 +16,17 @@ else
   git -C "$checkout" pull --ff-only "$repo" main
 fi
 cd "$checkout"
-ONNXRUNTIME_NODE_INSTALL_CUDA=skip ELECTRON_SKIP_BINARY_DOWNLOAD=1 corepack pnpm install --frozen-lockfile
-NEXT_PUBLIC_WORKBENCH_CLOUD=0 OD_WEB_OUTPUT_MODE= corepack pnpm --filter @open-design/web build
-corepack pnpm exec tsx scripts/install-local-workbench.ts'`;
+pnpm_version=$(node -p "require(\"./package.json\").packageManager.split(\"@\")[1]")
+run_pnpm() { npm exec --yes --package="pnpm@$pnpm_version" -- pnpm "$@"; }
+ONNXRUNTIME_NODE_INSTALL_CUDA=skip ELECTRON_SKIP_BINARY_DOWNLOAD=1 run_pnpm install --frozen-lockfile
+NEXT_PUBLIC_WORKBENCH_CLOUD=0 OD_WEB_OUTPUT_MODE= run_pnpm --filter @open-design/web build
+run_pnpm exec tsx scripts/install-local-workbench.ts'`;
 
 export interface LocalBridgeStatus {
   reachable: boolean;
   baseUrl: string;
   version?: string;
-  reason?: 'permission-denied' | 'offline' | 'update-required' | 'unresponsive';
+  reason?: 'permission-required' | 'permission-denied' | 'offline' | 'timeout' | 'update-required' | 'unresponsive';
   transport?: 'direct';
   agents?: AgentInfo[];
 }
@@ -55,25 +58,26 @@ export interface BridgePromptRunResult {
   error?: string;
 }
 
-async function isLocalNetworkPermissionDenied(): Promise<boolean> {
+async function loopbackPermission(): Promise<PermissionState | 'unsupported'> {
   const permissions = typeof navigator !== 'undefined' ? navigator.permissions : undefined;
-  if (!permissions || typeof permissions.query !== 'function') return false;
-
-  // Chromium can grant loopback independently of its older local-network permission.
-  for (const name of ['loopback-network', 'local-network-access']) {
+  if (permissions?.query) {
     try {
-      const { state } = await permissions.query({ name: name as PermissionName });
-      return state === 'denied';
-    } catch { /* Try the older descriptor when loopback is unsupported. */ }
+      return (await permissions.query({ name: 'loopback-network' as PermissionName })).state;
+    } catch { /* Some browsers only request access when the button is pressed. */ }
   }
-  return false;
+  return 'unsupported';
 }
 
-export function bridgeUrl(path: string, baseUrl: string): string {
-  if (!baseUrl) return path;
-  const cleanBase = baseUrl.replace(/\/+$/, '');
-  const cleanPath = path.startsWith('/') ? path : `/${path}`;
-  return `${cleanBase}${cleanPath}`;
+export function fetchLocalBridge(path: string, baseUrl: string, init: RequestInit = {}): Promise<Response> {
+  if (!baseUrl) return fetch(path, init);
+  const request: RequestInit & { targetAddressSpace: 'loopback' } = {
+    ...init,
+    mode: 'cors',
+    credentials: 'omit',
+    redirect: 'error',
+    targetAddressSpace: 'loopback',
+  };
+  return fetch(new URL(path, baseUrl).href, request);
 }
 
 function parseAgents(raw: unknown): AgentInfo[] | undefined {
@@ -94,6 +98,7 @@ function parseAgents(raw: unknown): AgentInfo[] | undefined {
  */
 export async function probeLocalBridge(options?: {
   cloudMode?: boolean;
+  userInitiated?: boolean;
   timeoutMs?: number;
   origin?: string;
 }): Promise<LocalBridgeStatus> {
@@ -103,39 +108,46 @@ export async function probeLocalBridge(options?: {
   }
 
   const origin = options?.origin ?? LOCAL_BRIDGE_ORIGIN;
-  const timeoutMs = options?.timeoutMs ?? 12_000;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  if (!options?.userInitiated) {
+    const permission = await loopbackPermission();
+    let connectedBefore = false;
+    try { connectedBefore = sessionStorage.getItem(CONNECTED_SESSION_KEY) === '1'; } catch { /* Optional. */ }
+    if (permission === 'denied') return { reachable: false, baseUrl: origin, reason: 'permission-denied' };
+    if (permission === 'prompt' || (permission === 'unsupported' && !connectedBefore)) {
+      return { reachable: false, baseUrl: origin, reason: 'permission-required' };
+    }
+  }
+  const signal = AbortSignal.timeout(options?.timeoutMs ?? (options?.userInitiated ? 45_000 : 5_000));
 
   try {
-    const response = await fetch(bridgeUrl('/api/workbench/bridge-health', origin), {
+    const response = await fetchLocalBridge('/api/workbench/bridge-health', origin, {
       cache: 'no-store',
-      signal: controller.signal,
+      signal,
     });
     if (!response.ok) {
       return { reachable: false, baseUrl: origin, reason: response.status === 404 ? 'update-required' : 'unresponsive' };
     }
-    const payload = (await response.json().catch(() => null)) as { ok?: boolean; version?: string } | null;
-    if (payload?.ok === true) {
+    const payload = (await response.json().catch(() => null)) as { ok?: boolean; bridge?: string; version?: string } | null;
+    if (payload?.ok === true && payload.bridge === 'proto-local') {
       return { reachable: true, baseUrl: origin, transport: 'direct', version: payload.version };
     }
     return { reachable: false, baseUrl: origin, reason: 'update-required' };
   } catch {
-    const denied = await isLocalNetworkPermissionDenied();
-    return denied
-      ? { reachable: false, baseUrl: origin, reason: 'permission-denied' }
-      : { reachable: false, baseUrl: origin };
-  } finally {
-    clearTimeout(timer);
+    const permission = await loopbackPermission();
+    return {
+      reachable: false,
+      baseUrl: origin,
+      reason: permission === 'denied' ? 'permission-denied' : signal.aborted ? 'timeout' : 'offline',
+    };
   }
 }
 
-export async function discoverLocalBridge(): Promise<LocalBridgeStatus> {
-  const health = await probeLocalBridge({ cloudMode: true });
+export async function discoverLocalBridge(options?: { userInitiated?: boolean }): Promise<LocalBridgeStatus> {
+  const health = await probeLocalBridge({ cloudMode: true, userInitiated: options?.userInitiated });
   if (!health.reachable) return health;
 
   try {
-    const response = await fetch(bridgeUrl('/api/workbench/bridge-agents', health.baseUrl), {
+    const response = await fetchLocalBridge('/api/workbench/bridge-agents', health.baseUrl, {
       cache: 'no-store',
       signal: AbortSignal.timeout(15_000),
     });
@@ -143,11 +155,14 @@ export async function discoverLocalBridge(): Promise<LocalBridgeStatus> {
     if (response.ok) {
       const payload = (await response.json().catch(() => null)) as { ok?: boolean; agents?: unknown } | null;
       const agents = parseAgents(payload?.agents);
-      if (payload?.ok === true && agents) return { ...health, agents };
+      if (payload?.ok === true && agents) {
+        try { sessionStorage.setItem(CONNECTED_SESSION_KEY, '1'); } catch { /* Optional. */ }
+        return { ...health, agents };
+      }
       return { ...health, reachable: false, reason: 'update-required' };
     }
   } catch {
-    if (await isLocalNetworkPermissionDenied()) return { ...health, reachable: false, reason: 'permission-denied' };
+    if (await loopbackPermission() === 'denied') return { ...health, reachable: false, reason: 'permission-denied' };
   }
   return { ...health, reachable: false, reason: 'unresponsive' };
 }
@@ -163,7 +178,7 @@ export async function runDirectBridgePrompt(options: {
   if (new Blob([body]).size > 4 * 1024 * 1024) {
     return { ok: false, status: 'failed', text: '', files: {}, error: 'This request exceeds 4 MB. Remove some attachments and try again.' };
   }
-  const response = await fetch(bridgeUrl('/api/workbench/bridge-run', origin), {
+  const response = await fetchLocalBridge('/api/workbench/bridge-run', origin, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body,
