@@ -518,32 +518,3 @@
   box-shadow: 0 4px 12px #0006;
 }
 .root .annotationToggle { min-height: 32px; }
-
-.frameBody[data-select-text] iframe { pointer-events: auto; }
-.frameBody[data-select-text] .frameOverlay { display: none; }
-.annotationTools .annotationTextButton {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-}
-.annotationTextButton[aria-pressed="true"], .annotationTextButton:hover { background: var(--hover); }
-.textCaptureHint {
-  position: absolute;
-  inset-inline-end: 0;
-  bottom: calc(100% + 8px);
-  width: max-content;
-  max-width: min(260px, 72vw);
-  padding: 6px 9px;
-  border: 1px solid var(--control-stroke);
-  border-radius: 7px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 12px;
-}
-
-.annotationTools .annotationTextButton[aria-pressed="true"] { display: inline-flex; gap: 5px; align-items: center; width: auto; padding-inline: 8px; white-space: nowrap; }

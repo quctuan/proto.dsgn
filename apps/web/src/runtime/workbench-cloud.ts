@@ -4,8 +4,53 @@ export const cloudWorkbenchEnabled = process.env.NEXT_PUBLIC_WORKBENCH_CLOUD ===
 
 type CloudConfig = { url: string; key: string; aiAvailable: boolean };
 type CloudRequestParams = { [key: string]: string };
+type CloudConnection = {
+  auth: SupabaseClient;
+  config: CloudConfig;
+  recovery?: { userId: string | null };
+};
 
-let configuration: Promise<{ auth: SupabaseClient; config: CloudConfig }> | undefined;
+const recoveryParam = 'reset-password';
+const recoveryStorageKey = 'proto.dsgn:password-recovery';
+let configuration: Promise<CloudConnection> | undefined;
+
+export function passwordRecoveryUrl(): string {
+  const url = new URL('/', window.location.origin);
+  url.searchParams.set(recoveryParam, '1');
+  return url.href;
+}
+
+async function openPasswordRecovery(auth: SupabaseClient, url: URL) {
+  const code = url.searchParams.get('code');
+  const tokenHash = url.searchParams.get('token_hash');
+  const hasRedirectError = ['error', 'error_code', 'error_description'].some(param => url.searchParams.has(param));
+  if (!code && !tokenHash && !hasRedirectError && !url.hash) {
+    const { data } = await auth.auth.getSession();
+    const userId = data.session?.user.id ?? null;
+    try {
+      if (window.sessionStorage.getItem(recoveryStorageKey) === userId) return { userId };
+    } catch { /* Recovery still works in the current page when storage is unavailable. */ }
+    return { userId: null };
+  }
+
+  const result = hasRedirectError ? null : tokenHash
+    ? await auth.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' })
+    : code ? await auth.auth.exchangeCodeForSession(code) : null;
+  const userId = result?.data.session?.user.id ?? null;
+  try {
+    if (userId) window.sessionStorage.setItem(recoveryStorageKey, userId);
+    else window.sessionStorage.removeItem(recoveryStorageKey);
+  } catch { /* Recovery still works in the current page when storage is unavailable. */ }
+  window.history.replaceState(window.history.state, '', passwordRecoveryUrl());
+  return { userId };
+}
+
+export function finishPasswordRecovery() {
+  try { window.sessionStorage.removeItem(recoveryStorageKey); } catch { /* Storage is optional. */ }
+  const url = new URL(window.location.href);
+  url.searchParams.delete(recoveryParam);
+  window.history.replaceState(window.history.state, '', url);
+}
 
 export function cloudEndpoint(action: string, params: CloudRequestParams = {}): string {
   return '/api/workbench-cloud?' + new URLSearchParams({ action, ...params });
@@ -21,7 +66,11 @@ export function cloudConnection() {
     if (!response.ok) throw await cloudError(response);
     const config = await response.json() as CloudConfig;
     const { createClient } = await import('@supabase/supabase-js');
-    return { config, auth: createClient(config.url, config.key, { auth: { flowType: 'pkce' } }) };
+    const url = new URL(window.location.href);
+    const isRecovery = url.searchParams.get(recoveryParam) === '1';
+    const auth = createClient(config.url, config.key, { auth: { flowType: 'pkce', detectSessionInUrl: !isRecovery } });
+    const recovery = isRecovery ? await openPasswordRecovery(auth, url) : undefined;
+    return { config, auth, recovery };
   }).catch(error => {
     configuration = undefined;
     throw error;

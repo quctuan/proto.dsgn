@@ -27,6 +27,9 @@ supplement the repository instructions below.
 - **Figma:** Read [Figma workflow](skills/default-ui/rules/figma-workflow.md) before
   using Figma. Pin the target file and use the applicable Figma skills.
 - **Specs and UI copy:** Follow [writing style](skills/default-ui/rules/writing-style.md).
+  Never add small descriptive copy under headings or at the bottom of screens.
+  Omit taglines and redundant summaries. Use readable labels and show essential
+  instructions, errors, and status feedback where people need to act on them.
 - Use the [project preset](skills/default-ui/agent-ui-guidelines.md) for workflows, roles, and triggers.
   Run user-invoked QA/exploration skills (`find-break-ui`, `state-machine`, `interface-review`, `variant`, `explain-interface`) when requested. A skill trigger alone does
   not authorize external writes or delegation.

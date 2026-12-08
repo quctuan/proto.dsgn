@@ -29,7 +29,6 @@ import {
   describeElementSmart,
   extractElementAnnotationTarget,
   extractElementsInArea,
-  extractTextAnnotationTarget,
   type AnnotationCaptureMode,
   type AnnotationOutputDetail,
   type UIAnnotation,
@@ -211,8 +210,6 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
   const [heldSpace, setHeldSpace] = useState(false);
   const [draggingPan, setDraggingPan] = useState(false);
   const [sketch, setSketch] = useState<Box | null>(null);
-  const [textCaptureScreen, setTextCaptureScreen] = useState<Screen | null>(null);
-  const [textCaptureHint, setTextCaptureHint] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [composerPosition, setComposerPosition] = useState<Point | null>(null);
   const [text, setText] = useState('');
@@ -381,38 +378,6 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
     });
   }
 
-  function captureScreenText() {
-    const key = textCaptureScreen ?? selected ?? screen;
-    const frame = frameRefs.current[key];
-    const doc = frame?.contentDocument;
-    if (!frame || !doc) return;
-    if (!textCaptureScreen) {
-      setTextCaptureScreen(key);
-      setTextCaptureHint(`Select text on ${nameOf(key)}, then choose Add note.`);
-      setAnnHover(null);
-      return;
-    }
-    const { w, h } = size(board, key);
-    const filePath = screenFile(key);
-    const target = extractTextAnnotationTarget(doc, {
-      filePath, source: files[filePath], viewport: { width: w, height: h, route: '/' + key },
-    });
-    if (!target) {
-      setTextCaptureHint('Select a passage on the screen before adding a note.');
-      return;
-    }
-    const { x, y, width, height } = target.boundingBox;
-    const pin = { x: Math.max(0, Math.min(w, x + width)), y: Math.max(0, Math.min(h, y + height)) };
-    const rect = frame.getBoundingClientRect();
-    doc.getSelection()?.removeAllRanges();
-    setTextCaptureScreen(null);
-    setTextCaptureHint('');
-    beginDraft({
-      kind: 'comment', screen: key, annotationMode: 'text', annotationTarget: target,
-      viewport: { x: pin.x / w, y: pin.y / h },
-    }, rect.left + pin.x * zoom, rect.top + pin.y * zoom);
-  }
-
   function markFrame(rect: DOMRect, key: Screen, viewport: Point) {
     const { w, h } = size(board, key);
     const localX = viewport.x * w;
@@ -511,8 +476,6 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
 
   function applyTool(next: Tool) {
     setTool(next);
-    setTextCaptureScreen(null);
-    setTextCaptureHint('');
     setSelectedSection(null);
     setActiveNote(null);
     setEditingNote(null);
@@ -1021,13 +984,13 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
                     <ToolButton label={`Refresh ${name}`} onClick={() => setRefresh(previous => ({ ...previous, [key]: (previous[key] ?? 0) + 1 }))}><RotateCw /></ToolButton>
                   </div>
                 </header>
-                <div className={styles.frameBody} data-select-text={annotationActive && textCaptureScreen === key || undefined} style={{ height: h * zoom }}>
-                  {boardVisible && <iframe key={refresh[key]} title={name} ref={node => { frameRefs.current[key] = node; }} tabIndex={annotationActive && textCaptureScreen === key ? 0 : -1} sandbox={isReactScreenFile(key) ? (isolated ? "allow-scripts" : "allow-same-origin allow-scripts") : "allow-same-origin"}
+                <div className={styles.frameBody} style={{ height: h * zoom }}>
+                  {boardVisible && <iframe key={refresh[key]} title={name} ref={node => { frameRefs.current[key] = node; }} tabIndex={-1} sandbox={isReactScreenFile(key) ? (isolated ? "allow-scripts" : "allow-same-origin allow-scripts") : "allow-same-origin"}
                     referrerPolicy={isolated ? 'no-referrer' : undefined}
                     srcDoc={isolated ? cloudPreviewDocument(frameDocuments[key] ?? '', isReactScreenFile(key)) : frameDocuments[key]} style={{ width: w, height: h, transform: `scale(${zoom})` }} />}
                   <button type="button" data-movable-frame className={styles.frameOverlay} aria-label={effectiveTool === 'edit' ? `Pick an element on ${name}` : tool === 'comment' ? `Annotate ${name}` : `Select ${name} frame`} aria-pressed={effectiveTool === 'select' ? active : undefined}
                     onPointerDown={event => {
-                      if (effectiveTool !== 'comment' || draft || textCaptureScreen || event.button !== 0) return;
+                      if (effectiveTool !== 'comment' || draft || event.button !== 0) return;
                       event.stopPropagation();
                       const rect = event.currentTarget.getBoundingClientRect();
                       annDragRef.current = {
@@ -1262,17 +1225,7 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
       {!draft && tool === 'section' && <span className={styles.hint} role="status">Click or drag to create a section</span>}
     </div>
     <div className={styles.annotationTools} role="group" aria-label="Annotation tools">
-      {annotationActive && <>
-        {textCaptureScreen && <span className={styles.textCaptureHint} role="status">{textCaptureHint}</span>}
-        {!(isolated && isReactScreenFile(textCaptureScreen ?? selected ?? screen)) && <button type="button" className={styles.annotationTextButton} disabled={!!draft}
-          aria-label={textCaptureScreen ? 'Add note to selected text' : 'Select text to annotate'}
-          aria-pressed={!!textCaptureScreen} title={textCaptureScreen ? 'Add note' : 'Select text to annotate'}
-          onPointerDown={event => { if (textCaptureScreen) event.preventDefault(); }}
-          onClick={captureScreenText}>
-          <Type size={15} aria-hidden="true" />{textCaptureScreen && <span>Add note</span>}
-        </button>}
-        <AnnotationCopyButton annotations={annotations} detail={annotationOutputDetail} />
-      </>}
+      {annotationActive && <AnnotationCopyButton annotations={annotations} detail={annotationOutputDetail} />}
       <Button
         ref={annotateButton}
         type="button"

@@ -7,6 +7,7 @@ Cloud mode reuses the static Workbench and adds one Vercel Function. Build with 
 1. Apply `migrations/20261207143831_cloud_workbench.sql` and then `migrations/20261208004500_team_workspaces_realtime.sql` to a Supabase project. The migrations install team workspaces, invite links, member RLS policies, versioned workspace state, Supabase Realtime publication on `proto_project_state`, public read-only snapshots, and per-account AI allowance.
 2. In Supabase Auth → Providers → Email: enable **Email** sign-in and disable **Confirm email** so teammates can sign up with Email + Password and join shared invite links (`/?invite=<token>`) immediately without configuring an external SMTP provider.
 3. Add these variables to the cloud Vercel project and deploy with the repository's root `vercel.json`.
+4. To deliver password reset emails to workspace users, configure custom SMTP in Supabase Auth and allow `https://proto-dsgn-cloud.vercel.app/?reset-password=1` under Auth → URL Configuration. The default recovery email uses `{{ .ConfirmationURL }}` and opens in the browser that requested the link. For a recovery link that opens on another device, configure the recovery email template to point to `{{ .RedirectTo }}&token_hash={{ .TokenHash }}` instead.
 
 | Variable | Use |
 | --- | --- |
@@ -23,4 +24,4 @@ A cloud project has a private revision history and annotations. Publishing creat
 
 ## Verify a deployment
 
-Create a project as account A, edit a screen with an AI prompt, reload, and open an older version. Add an annotation and check it survives a reload. Sign in as account B and confirm it cannot load A's project URL. Publish a version and open its link while signed out. Revoke the link and confirm it returns a missing preview.
+Create a project as account A, edit a screen with an AI prompt, reload, and open an older version. Add an annotation and check it survives a reload. Sign in as account B and confirm it cannot load A's project URL. Publish a version and open its link while signed out. Revoke the link and confirm it returns a missing preview. With a test account, use **Forgot password?**, open the delivered link, set a new password, then sign out and sign back in with the new password.

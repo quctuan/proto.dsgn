@@ -20,6 +20,9 @@ and clear errors next to the action.
   preferences and keep static cues for every state.
 - For interactive UI, apply fixing-accessibility. Explore alternatives separately
   from approved production work. Use concise, specific interface copy.
+- Never use small descriptive copy below headings or in screen footers. Omit
+  taglines and redundant summaries. Show essential instructions, errors, and
+  status feedback in readable text beside the action they support.
 
 ## Interface quality check
 

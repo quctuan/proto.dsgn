@@ -6,13 +6,13 @@ import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
 import { SignOutIcon as SignOut } from '@phosphor-icons/react/dist/ssr/SignOut';
 import { UserCircleIcon as UserCircle } from '@phosphor-icons/react/dist/ssr/UserCircle';
 import { UserPlusIcon as UserPlus } from '@phosphor-icons/react/dist/ssr/UserPlus';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { STARTER_APP_TSX, STARTER_GLOBAL_CSS, STARTER_MAIN_TSX } from '../../src/canvas-v2/starter-template';
 import { ProtoWordmark } from '../../src/components/ProtoBrand';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { SvgParticles } from '../../src/components/SvgParticles';
-import { cloudConnection, cloudEndpoint, cloudError, cloudJson, cloudRequest } from '../../src/runtime/workbench-cloud';
+import { cloudConnection, cloudEndpoint, cloudError, cloudJson, cloudRequest, finishPasswordRecovery, passwordRecoveryUrl } from '../../src/runtime/workbench-cloud';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { collaboratorColor, collaboratorInitials } from '../../src/runtime/cloud-realtime';
 import type { WorkbenchAgentId } from './agent-options';
@@ -77,6 +77,7 @@ function CloudWorkspace({
   signin: boolean;
 }) {
   const [connection, setConnection] = useState<Connection>();
+  const [recovery, setRecovery] = useState<{ userId: string | null }>();
   const [error, setError] = useState('');
   const [aiOnboarded, setAiOnboarded] = useState<boolean>(() => readAiOnboarded());
   const [showAiOnboarding, setShowAiOnboarding] = useState<boolean>(signin);
@@ -84,8 +85,9 @@ function CloudWorkspace({
     let active = true;
     let unsubscribe: (() => void) | undefined;
     let user: string | undefined;
-    void cloudConnection().then(({ auth, config }) => {
+    void cloudConnection().then(({ auth, config, recovery }) => {
       if (!active) return;
+      setRecovery(recovery);
       const { data } = auth.auth.onAuthStateChange((_event, session) => {
         if (!active) return;
         if (user !== session?.user.id) resetWorkbenchSnapshots();
@@ -133,6 +135,13 @@ function CloudWorkspace({
         <ProtoLoadingOverlay variant="fullscreen" label="Opening your workspace…" />
       </main>
     );
+  }
+  if (recovery) {
+    const valid = Boolean(connection.session && connection.session.user.id === recovery.userId);
+    return <SignIn key={String(valid)} auth={connection.auth} hasInvite={false} recovery={valid ? 'reset' : 'invalid'} onCloseRecovery={() => {
+      finishPasswordRecovery();
+      setRecovery(undefined);
+    }} />;
   }
   // Step 1: Email + Password Sign in / Create account
   if (!connection.session) return <SignIn auth={connection.auth} hasInvite={Boolean(invite)} />;
@@ -209,22 +218,79 @@ function WorkspaceShell({
   );
 }
 
-function SignIn({ auth, hasInvite }: { auth: SupabaseClient; hasInvite: boolean }) {
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+type AuthMode = 'signin' | 'signup' | 'forgot' | 'reset' | 'invalid' | 'updated';
+
+const authTitles: Record<AuthMode, string> = {
+  signin: 'Sign in to your workspace',
+  signup: 'Create your account',
+  forgot: 'Reset your password',
+  reset: 'Set a new password',
+  invalid: 'This reset link is unavailable',
+  updated: 'Password updated',
+};
+
+function SignIn({ auth, hasInvite, recovery, onCloseRecovery }: {
+  auth: SupabaseClient;
+  hasInvite: boolean;
+  recovery?: 'reset' | 'invalid';
+  onCloseRecovery?: () => void;
+}) {
+  const [mode, setMode] = useState<AuthMode>(recovery ?? 'signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
+  const heading = useRef<HTMLHeadingElement>(null);
+  const showAuthTabs = mode === 'signin' || mode === 'signup';
+  const showForm = showAuthTabs || mode === 'forgot' || mode === 'reset';
+  const action = mode === 'signup' ? 'Create account' : mode === 'forgot' ? 'Send reset link' : mode === 'reset' ? 'Update password' : 'Sign in';
+  const pending = mode === 'signup' ? 'Creating account…' : mode === 'forgot' ? 'Sending reset link…' : mode === 'reset' ? 'Updating password…' : 'Signing in…';
+
+  useEffect(() => {
+    if (!showAuthTabs) heading.current?.focus({ preventScroll: true });
+  }, [mode, showAuthTabs]);
+
+  function switchMode(next: AuthMode) {
+    setMode(next);
+    setPassword('');
+    setConfirmPassword('');
+    setStatus('');
+    setError('');
+  }
+
+  function backToSignIn() {
+    switchMode('signin');
+    onCloseRecovery?.();
+    heading.current?.focus({ preventScroll: true });
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (busy || !showForm) return;
+    if (mode === 'reset' && password !== confirmPassword) {
+      setError('The passwords don’t match.');
+      return;
+    }
     setBusy(true);
     setError('');
     setStatus('');
     try {
       const trimmed = email.trim();
-      if (mode === 'signup') {
+      if (mode === 'forgot') {
+        const { error: problem } = await auth.auth.resetPasswordForEmail(trimmed, { redirectTo: passwordRecoveryUrl() });
+        if (problem && problem.code !== 'user_not_found') {
+          throw new Error(problem.status === 429
+            ? 'Wait a minute before requesting another link.'
+            : 'Could not send a reset link. Try again later.');
+        }
+        setStatus('If an account exists for this email, check your inbox for the reset link. Open it in this browser.');
+      } else if (mode === 'reset') {
+        const { error: problem } = await auth.auth.updateUser({ password });
+        if (problem) throw problem;
+        switchMode('updated');
+      } else if (mode === 'signup') {
         const { data, error: problem } = await auth.auth.signUp({
           email: trimmed,
           password,
@@ -241,7 +307,7 @@ function SignIn({ auth, hasInvite }: { auth: SupabaseClient; hasInvite: boolean 
         if (problem) throw problem;
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not sign in. Check your email and password.');
+      setError(cause instanceof Error ? cause.message : 'Could not complete the request. Try again.');
     } finally {
       setBusy(false);
     }
@@ -249,13 +315,13 @@ function SignIn({ auth, hasInvite }: { auth: SupabaseClient; hasInvite: boolean 
 
   return (
     <main className={styles.authPage}>
-      {busy && (
+      {busy && showAuthTabs && (
         <ProtoLoadingOverlay
           variant="fullscreen"
           label={mode === 'signup' ? 'Creating your account…' : 'Signing in to your workspace…'}
         />
       )}
-      <section className={styles.authLeft} aria-label="Sign in to proto.dsgn">
+      <section className={styles.authLeft} aria-labelledby="workbench-auth-title">
         <header className={styles.topBar}>
           <a href="/" aria-label="proto.dsgn" className={styles.brandLink}>
             <ProtoWordmark size={20} fontSize={15} />
@@ -267,16 +333,9 @@ function SignIn({ auth, hasInvite }: { auth: SupabaseClient; hasInvite: boolean 
         </header>
 
         <div className={styles.authMain}>
-          <div className={styles.headingBlock}>
-            <h1 className={styles.title}>
-              {mode === 'signin' ? 'Sign in to your workspace' : 'Create your account'}
-            </h1>
-            <p className={styles.subtitle}>
-              Collaborate on live React &amp; Tailwind prototypes, annotations, and versions in one shared team workspace.
-            </p>
-          </div>
+          <h1 ref={heading} id="workbench-auth-title" tabIndex={-1} className={styles.title}>{authTitles[mode]}</h1>
 
-          {hasInvite && (
+          {hasInvite && showAuthTabs && (
             <p className={styles.inviteBanner} role="status">
               <span className={styles.statusDot} aria-hidden="true" />
               <span>You were invited to a shared workspace. Sign in or create an account to join automatically.</span>
@@ -284,13 +343,13 @@ function SignIn({ auth, hasInvite }: { auth: SupabaseClient; hasInvite: boolean 
           )}
 
           <div className={styles.authCard}>
-            <div className={styles.authTabs} role="tablist" aria-label="Authentication mode">
+            {showAuthTabs && <div className={styles.authTabs} role="tablist" aria-label="Authentication mode">
               <button
                 type="button"
                 role="tab"
                 aria-selected={mode === 'signin'}
                 className={styles.authTab}
-                onClick={() => { setMode('signin'); setError(''); setStatus(''); }}
+                onClick={() => switchMode('signin')}
               >
                 Sign in
               </button>
@@ -299,14 +358,14 @@ function SignIn({ auth, hasInvite }: { auth: SupabaseClient; hasInvite: boolean 
                 role="tab"
                 aria-selected={mode === 'signup'}
                 className={styles.authTab}
-                onClick={() => { setMode('signup'); setError(''); setStatus(''); }}
+                onClick={() => switchMode('signup')}
               >
                 Create account
               </button>
-            </div>
+            </div>}
 
-            <form className={styles.authForm} onSubmit={event => void submit(event)}>
-              <div className={styles.fieldGroup}>
+            {showForm && <form className={styles.authForm} aria-busy={busy} onSubmit={event => void submit(event)}>
+              {mode !== 'reset' && <div className={styles.fieldGroup}>
                 <label htmlFor="workbench-email" className={styles.fieldLabel}>Email address</label>
                 <input
                   id="workbench-email"
@@ -315,43 +374,51 @@ function SignIn({ auth, hasInvite }: { auth: SupabaseClient; hasInvite: boolean 
                   autoComplete="email"
                   placeholder="you@team.com"
                   required
+                  readOnly={busy}
                   value={email}
                   aria-describedby={error ? 'workbench-sign-in-error' : undefined}
                   onChange={event => setEmail(event.target.value)}
                 />
-              </div>
+              </div>}
 
-              <div className={styles.fieldGroup}>
-                <label htmlFor="workbench-password" className={styles.fieldLabel}>Password</label>
+              {mode !== 'forgot' && <div className={styles.fieldGroup}>
+                <label htmlFor="workbench-password" className={styles.fieldLabel}>{mode === 'reset' ? 'New password' : 'Password'}</label>
                 <input
                   id="workbench-password"
                   className={styles.input}
                   type="password"
-                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                  placeholder="At least 6 characters"
-                  minLength={6}
+                  autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                  minLength={mode === 'signin' ? undefined : 6}
                   required
+                  readOnly={busy}
                   value={password}
                   aria-describedby={error ? 'workbench-sign-in-error' : undefined}
                   onChange={event => setPassword(event.target.value)}
                 />
-              </div>
+              </div>}
+
+              {mode === 'reset' && <div className={styles.fieldGroup}>
+                <label htmlFor="workbench-confirm-password" className={styles.fieldLabel}>Confirm new password</label>
+                <input id="workbench-confirm-password" className={styles.input} type="password" autoComplete="new-password"
+                  required readOnly={busy} value={confirmPassword} aria-invalid={Boolean(error && password !== confirmPassword)}
+                  aria-describedby={error ? 'workbench-sign-in-error' : undefined}
+                  onChange={event => setConfirmPassword(event.target.value)} />
+              </div>}
 
               <button type="submit" className={styles.primaryCta} disabled={busy}>
-                {busy
-                  ? (mode === 'signup' ? 'Creating account…' : 'Signing in…')
-                  : (mode === 'signup' ? 'Create account' : 'Sign in')}
+                {busy ? pending : action}
               </button>
 
               {error && <p id="workbench-sign-in-error" className={styles.alertBox} role="alert">{error}</p>}
               {status && <p className={styles.statusBox} role="status">{status}</p>}
-            </form>
+            </form>}
+            {mode === 'signin' && <button type="button" className={styles.authTextButton} disabled={busy} onClick={() => switchMode('forgot')}>Forgot password?</button>}
+            {mode === 'invalid' && <button type="button" className={styles.primaryCta} onClick={() => switchMode('forgot')}>Request a new link</button>}
+            {(mode === 'forgot' || mode === 'invalid') && <button type="button" className={styles.authTextButton} disabled={busy} onClick={backToSignIn}>Back to sign in</button>}
+            {mode === 'updated' && <button type="button" className={styles.primaryCta} onClick={onCloseRecovery}>Continue to workspace</button>}
           </div>
         </div>
 
-        <footer className={styles.authFooter}>
-          proto.dsgn · Shared interactive prototypes for design &amp; engineering teams
-        </footer>
       </section>
 
       <aside className={styles.authRight} aria-label="Proto.dsgn interactive brand canvas">
