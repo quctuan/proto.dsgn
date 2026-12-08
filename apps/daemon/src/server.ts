@@ -3571,7 +3571,7 @@ export async function startServer({
 
     // Local AI Bridge routes perform their own strict loopback-peer + trusted-cloud-origin check.
     // NOTE: `req.path` is mount-relative (`/api` prefix stripped).
-    if (/^\/workbench\/(?:bridge-health|codex-login|claude-login|antigravity-login)$/.test(req.path)) {
+    if (/^\/workbench\/(?:bridge-health|bridge-pair|codex-login|claude-login|antigravity-login)$/.test(req.path)) {
       return next();
     }
 

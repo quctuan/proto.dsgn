@@ -6,6 +6,13 @@ import { createInterface } from 'node:readline';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { sendApiError } from '../http/api-errors.js';
 import {
+  isValidBridgeChannel,
+  WorkbenchCloudBridge,
+  type BridgeLoginResult,
+  type BridgeProviderId,
+  type BridgeProviderStatus,
+} from './workbench-cloud-bridge.js';
+import {
   isLoopbackHostname,
   isLoopbackPeerAddress,
   localOriginFromHeader,
@@ -144,10 +151,140 @@ function beginCodexLogin(cwd: string) {
   return { url, stop };
 }
 
+function renderPairHtml(title: string, body: string, autoClose: boolean): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${title}</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0a0a0a; color: #fafafa; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    .card { max-width: 360px; padding: 22px 24px; border-radius: 12px; border: 1px solid #262626; background: #141414; text-align: center; }
+    h1 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+    p { margin: 0; font-size: 13px; color: #a3a3a3; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="card"><h1>${title}</h1><p>${body}</p></div>
+  ${autoClose ? '<script>setTimeout(function(){ window.close(); }, 350);</script>' : ''}
+</body>
+</html>`;
+}
+
 export function registerWorkbenchLocalRoutes(app: Express, dataDir: string) {
   const directory = path.join(dataDir, 'workbench');
   const writes = new Map<string, Promise<unknown>>();
   let login: ReturnType<typeof beginCodexLogin> | undefined;
+
+  const checkCodexStatus = (): Promise<BridgeProviderStatus> =>
+    new Promise((resolve) => {
+      execFile('codex', ['login', 'status'], { cwd: dataDir, timeout: 5_000 }, (error, stdout, stderr) => {
+        const code = (error as NodeJS.ErrnoException | null)?.code;
+        const installed = code !== 'ENOENT';
+        const connected = !error && /logged in using chatgpt/i.test(stdout + '\n' + stderr);
+        resolve({ installed, connected });
+      });
+    });
+
+  const checkClaudeStatus = (): Promise<BridgeProviderStatus> =>
+    new Promise((resolve) => {
+      execFile('claude', ['auth', 'status'], { cwd: dataDir, timeout: 5_000 }, (error, stdout, stderr) => {
+        const code = (error as NodeJS.ErrnoException | null)?.code;
+        const installed = code !== 'ENOENT';
+        const output = stdout + '\n' + stderr;
+        const connected = !error && /loggedIn["']?\s*:\s*true|logged in|authenticated/i.test(output);
+        resolve({ installed, connected });
+      });
+    });
+
+  const checkAntigravityStatus = (): Promise<BridgeProviderStatus> =>
+    new Promise((resolve) => {
+      execFile('agy', ['--version'], { cwd: dataDir, timeout: 4_000 }, (error) => {
+        const code = (error as NodeJS.ErrnoException | null)?.code;
+        const installed = code !== 'ENOENT';
+        resolve({ installed, connected: false });
+      });
+    });
+
+  const startProviderLogin = async (provider: BridgeProviderId): Promise<BridgeLoginResult> => {
+    if (provider === 'codex') {
+      try {
+        login?.stop();
+        login = beginCodexLogin(dataDir);
+        return { ok: true, status: 200, data: { url: await login.url } };
+      } catch (error) {
+        return { ok: false, status: 503, data: { error: (error as Error).message } };
+      }
+    }
+    if (provider === 'claude') {
+      return new Promise((resolve) => {
+        execFile('claude', ['--version'], { cwd: dataDir, timeout: 4_000 }, (error) => {
+          const code = (error as NodeJS.ErrnoException | null)?.code;
+          if (code === 'ENOENT') {
+            resolve({
+              ok: false,
+              status: 503,
+              data: {
+                installed: false,
+                command: 'npm install -g @anthropic-ai/claude-code && claude',
+                error: 'Claude Code CLI is not installed yet. Run the command below in Terminal, sign in with your Claude account, then click Check sign-in.',
+              },
+            });
+            return;
+          }
+          resolve({
+            ok: true,
+            status: 200,
+            data: {
+              installed: true,
+              command: 'claude auth login',
+              message: 'Run `claude auth login` in Terminal to sign in with your Claude subscription, then click Check sign-in.',
+            },
+          });
+        });
+      });
+    }
+    return new Promise((resolve) => {
+      execFile('agy', ['--version'], { cwd: dataDir, timeout: 4_000 }, (error) => {
+        const code = (error as NodeJS.ErrnoException | null)?.code;
+        if (code === 'ENOENT') {
+          resolve({
+            ok: false,
+            status: 503,
+            data: {
+              installed: false,
+              command: 'agy login',
+              error: 'Antigravity CLI (`agy`) was not found on this machine. Install Antigravity CLI, run `agy login` in Terminal, then click Check sign-in.',
+            },
+          });
+          return;
+        }
+        resolve({
+          ok: true,
+          status: 200,
+          data: {
+            installed: true,
+            command: 'agy login',
+            message: 'Run `agy login` in Terminal to sign in with your Antigravity account, then click Check sign-in.',
+          },
+        });
+      });
+    });
+  };
+
+  const cloudBridge = new WorkbenchCloudBridge(dataDir, {
+    getProviders: async () => {
+      const [codex, claude, antigravity] = await Promise.all([
+        checkCodexStatus(),
+        checkClaudeStatus(),
+        checkAntigravityStatus(),
+      ]);
+      return { codex, claude, antigravity };
+    },
+    startLogin: startProviderLogin,
+  });
+  void cloudBridge.start();
 
   app.options('/api/workbench/bridge-health', requireWorkbenchBridgeRequest);
   app.get('/api/workbench/bridge-health', requireWorkbenchBridgeRequest, (_req, res) => {
@@ -155,86 +292,57 @@ export function registerWorkbenchLocalRoutes(app: Express, dataDir: string) {
     res.json({ ok: true, bridge: 'proto-local', version: '0.25.1' });
   });
 
-  app.options('/api/workbench/codex-login', requireWorkbenchBridgeRequest);
-  app.get('/api/workbench/codex-login', requireWorkbenchBridgeRequest, (_req, res) => {
+  app.get('/api/workbench/bridge-pair', requireWorkbenchBridgeRequest, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    execFile('codex', ['login', 'status'], { cwd: dataDir, timeout: 5_000 }, (error, stdout, stderr) => {
-      const code = (error as NodeJS.ErrnoException | null)?.code;
-      const installed = code !== 'ENOENT';
-      const connected = !error && /logged in using chatgpt/i.test(stdout + '\n' + stderr);
-      res.json({ installed, connected });
-    });
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    const channel = typeof req.query.channel === 'string' ? req.query.channel.trim() : '';
+    const requestedOrigin = typeof req.query.origin === 'string' ? req.query.origin.trim() : DEFAULT_TRUSTED_CLOUD_ORIGINS[0]!;
+    const trustedOrigin = allowedBridgeOrigin(requestedOrigin);
+    if (!isValidBridgeChannel(channel) || !trustedOrigin) {
+      return res.status(400).send(renderPairHtml('Invalid pairing request', 'Return to proto.dsgn and try connecting again.', false));
+    }
+    try {
+      await cloudBridge.pair({ channel, origin: trustedOrigin });
+      return res.status(200).send(renderPairHtml('Local Agent connected', 'Returning to proto.dsgn…', true));
+    } catch {
+      return res.status(502).send(renderPairHtml('Could not complete pairing', 'Return to proto.dsgn and try again.', false));
+    }
+  });
+
+  app.options('/api/workbench/codex-login', requireWorkbenchBridgeRequest);
+  app.get('/api/workbench/codex-login', requireWorkbenchBridgeRequest, async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await checkCodexStatus());
   });
 
   app.options('/api/workbench/claude-login', requireWorkbenchBridgeRequest);
-  app.get('/api/workbench/claude-login', requireWorkbenchBridgeRequest, (_req, res) => {
+  app.get('/api/workbench/claude-login', requireWorkbenchBridgeRequest, async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    execFile('claude', ['auth', 'status'], { cwd: dataDir, timeout: 5_000 }, (error, stdout, stderr) => {
-      const code = (error as NodeJS.ErrnoException | null)?.code;
-      const installed = code !== 'ENOENT';
-      const output = stdout + '\n' + stderr;
-      const connected = !error && /loggedIn["']?\s*:\s*true|logged in|authenticated/i.test(output);
-      res.json({ installed, connected });
-    });
+    res.json(await checkClaudeStatus());
   });
 
-  app.post('/api/workbench/claude-login', requireWorkbenchBridgeRequest, (_req, res) => {
+  app.post('/api/workbench/claude-login', requireWorkbenchBridgeRequest, async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    execFile('claude', ['--version'], { cwd: dataDir, timeout: 4_000 }, (error) => {
-      const code = (error as NodeJS.ErrnoException | null)?.code;
-      if (code === 'ENOENT') {
-        return res.status(503).json({
-          installed: false,
-          command: 'npm install -g @anthropic-ai/claude-code && claude',
-          error: 'Claude Code CLI is not installed yet. Run the command below in Terminal, sign in with your Claude account, then click Check sign-in.',
-        });
-      }
-      return res.json({
-        installed: true,
-        command: 'claude auth login',
-        message: 'Run `claude auth login` in Terminal to sign in with your Claude subscription, then click Check sign-in.',
-      });
-    });
+    const result = await startProviderLogin('claude');
+    return res.status(result.status).json(result.data);
   });
 
   app.options('/api/workbench/antigravity-login', requireWorkbenchBridgeRequest);
-  app.get('/api/workbench/antigravity-login', requireWorkbenchBridgeRequest, (_req, res) => {
+  app.get('/api/workbench/antigravity-login', requireWorkbenchBridgeRequest, async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    execFile('agy', ['--version'], { cwd: dataDir, timeout: 4_000 }, (error) => {
-      const code = (error as NodeJS.ErrnoException | null)?.code;
-      const installed = code !== 'ENOENT';
-      res.json({ installed, connected: false });
-    });
+    res.json(await checkAntigravityStatus());
   });
 
-  app.post('/api/workbench/antigravity-login', requireWorkbenchBridgeRequest, (_req, res) => {
+  app.post('/api/workbench/antigravity-login', requireWorkbenchBridgeRequest, async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    execFile('agy', ['--version'], { cwd: dataDir, timeout: 4_000 }, (error) => {
-      const code = (error as NodeJS.ErrnoException | null)?.code;
-      if (code === 'ENOENT') {
-        return res.status(503).json({
-          installed: false,
-          command: 'agy login',
-          error: 'Antigravity CLI (`agy`) was not found on this machine. Install Antigravity CLI, run `agy login` in Terminal, then click Check sign-in.',
-        });
-      }
-      return res.json({
-        installed: true,
-        command: 'agy login',
-        message: 'Run `agy login` in Terminal to sign in with your Antigravity account, then click Check sign-in.',
-      });
-    });
+    const result = await startProviderLogin('antigravity');
+    return res.status(result.status).json(result.data);
   });
 
   app.post('/api/workbench/codex-login', requireWorkbenchBridgeRequest, async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    try {
-      login?.stop();
-      login = beginCodexLogin(dataDir);
-      return res.json({ url: await login.url });
-    } catch (error) {
-      return res.status(503).json({ error: (error as Error).message });
-    }
+    const result = await startProviderLogin('codex');
+    return res.status(result.status).json(result.data);
   });
 
   function fileFor(req: Request, res: Response) {

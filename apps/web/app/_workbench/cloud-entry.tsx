@@ -151,6 +151,7 @@ function CloudWorkspace({
     return (
       <LocalAiOnboarding
         cloudMode
+        supabase={connection.auth}
         canGoBack={aiOnboarded}
         onContinue={(agent) => finishAiOnboarding(agent)}
         onBack={() => finishAiOnboarding(null)}

@@ -188,4 +188,66 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
     expect(await screen.findByTestId('codex-connected')).toHaveTextContent('Connected');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('pairs via top-level localhost popup and Supabase Realtime relay when direct localhost is blocked', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue({ closed: false } as Window);
+    let broadcastListener: ((payload: { payload: Record<string, unknown> }) => void) | null = null;
+    const mockChannel = {
+      on: vi.fn((_type: string, _filter: unknown, cb: (payload: { payload: Record<string, unknown> }) => void) => {
+        broadcastListener = cb;
+        return mockChannel;
+      }),
+      subscribe: vi.fn((cb: (status: string) => void) => {
+        queueMicrotask(() => cb('SUBSCRIBED'));
+        return mockChannel;
+      }),
+      send: vi.fn(),
+    };
+    const mockSupabase = {
+      channel: vi.fn(() => mockChannel),
+      removeChannel: vi.fn(async () => 'ok'),
+    };
+
+    const onContinue = vi.fn();
+    render(
+      <LocalAiOnboarding
+        cloudMode
+        supabase={mockSupabase as never}
+        onContinue={onContinue}
+        onBack={vi.fn()}
+      />,
+    );
+
+    const connectBtn = await screen.findByRole('button', { name: /Connect local agent/i });
+    fireEvent.click(connectBtn);
+
+    expect(openSpy).toHaveBeenCalledWith(
+      expect.stringContaining('http://127.0.0.1:29576/api/workbench/bridge-pair?channel='),
+      'proto-local-bridge-pair',
+      expect.any(String),
+    );
+
+    await waitFor(() => {
+      expect(broadcastListener).not.toBeNull();
+    });
+    broadcastListener!({
+      payload: {
+        ok: true,
+        bridge: 'proto-local',
+        version: '0.25.1',
+        providers: {
+          codex: { installed: true, connected: true },
+          claude: { installed: false, connected: false },
+          antigravity: { installed: false, connected: false },
+        },
+      },
+    });
+
+    expect(await screen.findByTestId('codex-connected')).toHaveTextContent('Connected');
+    const continueBtn = screen.getByRole('button', { name: 'Continue' });
+    expect(continueBtn).toBeEnabled();
+    fireEvent.click(continueBtn);
+    expect(onContinue).toHaveBeenCalledWith('codex');
+  });
 });
