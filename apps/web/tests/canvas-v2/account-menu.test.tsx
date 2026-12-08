@@ -51,13 +51,18 @@ describe('AccountMenu', () => {
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
-  it('omits Home when homeHref is not provided (dashboard sidebar) and closes on Escape', () => {
+  it('omits Home when homeHref is not provided, keeps focus on menu container for pointer click, and closes on Escape', () => {
     render(<AccountMenu userEmail="quoc.tuan@gmail.com" onOpenAiAccounts={vi.fn()} onSignOut={vi.fn()} />);
 
     const trigger = screen.getByRole('button', { name: /Account menu/i });
-    fireEvent.click(trigger);
+    fireEvent.click(trigger, { detail: 1 });
+    const menu = screen.getByRole('menu');
     expect(screen.getByText('Quoc Tuan')).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Home' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(menu);
+
+    fireEvent.keyDown(document, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: /Codex/i }));
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();

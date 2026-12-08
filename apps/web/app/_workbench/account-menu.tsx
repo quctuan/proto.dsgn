@@ -51,6 +51,7 @@ export function AccountMenu({
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const openViaKeyboardRef = useRef(false);
   const menuId = useId();
 
   const displayName = deriveDisplayName(userName, userEmail);
@@ -58,7 +59,12 @@ export function AccountMenu({
 
   useEffect(() => {
     if (!open) return;
-    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    if (openViaKeyboardRef.current) {
+      menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    } else {
+      menuRef.current?.focus({ preventScroll: true });
+    }
+    openViaKeyboardRef.current = false;
 
     function handlePointerDown(event: PointerEvent) {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
@@ -84,7 +90,9 @@ export function AccountMenu({
       const nextIdx =
         event.key === 'ArrowDown'
           ? (currentIdx + 1) % items.length
-          : (currentIdx - 1 + items.length) % items.length;
+          : currentIdx <= 0
+            ? items.length - 1
+            : currentIdx - 1;
       items[nextIdx]?.focus();
     }
 
@@ -120,7 +128,10 @@ export function AccountMenu({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         title={userEmail ?? displayName}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={(event) => {
+          openViaKeyboardRef.current = event.detail === 0;
+          setOpen((prev) => !prev);
+        }}
       >
         <MemberAvatar className={styles.triggerAvatar} userId={userId} label={displayName} decorative />
         {placement === 'sidebar' && <span className={styles.triggerName}>{displayName}</span>}
@@ -132,6 +143,7 @@ export function AccountMenu({
           ref={menuRef}
           id={menuId}
           role="menu"
+          tabIndex={-1}
           aria-label="Account menu"
           className={styles.menu}
         >

@@ -25,9 +25,7 @@
   border-color: var(--control-stroke, rgba(255, 255, 255, 0.18));
 }
 
-.trigger:focus-visible,
-.aiRow:focus-visible,
-.menuItem:focus-visible {
+.trigger:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
@@ -71,6 +69,10 @@
   color: var(--text, #f4f4f6);
   overflow: hidden;
   padding: 6px 0;
+}
+
+.menu:focus {
+  outline: none;
 }
 
 .profileSection {
@@ -151,8 +153,10 @@
 }
 
 .aiRow:hover,
-.aiRow:focus-visible {
+.root .menu .aiRow:focus-visible {
   background: var(--hover, #29292e);
+  outline: 2px solid transparent;
+  outline-offset: -2px;
 }
 
 .aiPill {
@@ -221,8 +225,10 @@
 }
 
 .menuItem:hover,
-.menuItem:focus-visible {
+.root .menu .menuItem:focus-visible {
   background: var(--hover, #29292e);
+  outline: 2px solid transparent;
+  outline-offset: -2px;
 }
 
 .menuItem svg {
