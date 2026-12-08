@@ -18,7 +18,6 @@ export interface AccountMenuProps {
   activeAgentId?: WorkbenchAgentId;
   activeAgentReady?: boolean;
   onOpenAiAccounts?: () => void;
-  onGoHome?: () => void;
   homeHref?: string;
   onSignOut?: () => void | Promise<void>;
 }
@@ -44,8 +43,7 @@ export function AccountMenu({
   activeAgentId = 'codex',
   activeAgentReady = false,
   onOpenAiAccounts,
-  onGoHome,
-  homeHref = '/',
+  homeHref,
   onSignOut,
 }: AccountMenuProps) {
   const [open, setOpen] = useState(false);
@@ -176,34 +174,17 @@ export function AccountMenu({
             </>
           )}
 
-          <div className={styles.divider} role="separator" />
-          <div className={styles.section}>
-            {onGoHome ? (
-              <button
-                type="button"
-                role="menuitem"
-                className={styles.menuItem}
-                onClick={() => {
-                  setOpen(false);
-                  onGoHome();
-                  triggerRef.current?.focus();
-                }}
-              >
-                <HouseIcon aria-hidden="true" />
-                <span>Home</span>
-              </button>
-            ) : (
-              <a
-                role="menuitem"
-                href={homeHref}
-                className={styles.menuItem}
-                onClick={() => setOpen(false)}
-              >
-                <HouseIcon aria-hidden="true" />
-                <span>Home</span>
-              </a>
-            )}
-          </div>
+          {homeHref && (
+            <>
+              <div className={styles.divider} role="separator" />
+              <div className={styles.section}>
+                <a role="menuitem" href={homeHref} className={styles.menuItem} onClick={() => setOpen(false)}>
+                  <HouseIcon aria-hidden="true" />
+                  <span>Home</span>
+                </a>
+              </div>
+            </>
+          )}
 
           {onSignOut && (
             <>

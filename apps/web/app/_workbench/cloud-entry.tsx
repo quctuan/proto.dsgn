@@ -22,6 +22,7 @@ import { isWorkbenchAgent, type WorkbenchAgentId } from './agent-options';
 import { AccountMenu } from './account-menu';
 import { MemberAvatar } from './member-avatar';
 import { NewCloudProject } from './new-cloud-project';
+import { StarfieldButton } from './starfield-button';
 import { readProjectRecents, recordProjectVisit } from './project-recents';
 import { LOCAL_AI_ONBOARDED_KEY, LocalAiOnboarding } from './local-ai-onboarding';
 import { loadLocalState, resetWorkbenchSnapshots } from './local-state';
@@ -639,16 +640,16 @@ function ProjectList({
         <div className={styles.sidebarAccount}>
           <AccountMenu placement="sidebar" userId={userId} userEmail={userEmail} userName={userName}
             activeAgentId={readStoredAgentId()} activeAgentReady={readAiOnboarded()}
-            onOpenAiAccounts={onOpenAiAccounts} onGoHome={() => navigate('files')} onSignOut={signOut} />
+            onOpenAiAccounts={onOpenAiAccounts} onSignOut={signOut} />
         </div>
       </aside>
       <main className={styles.dashboardContent} aria-labelledby="dashboard-projects-heading">
         <header className={styles.dashboardTopbar}>
           <span><Folder size={16} aria-hidden="true" />{workspaceName}</span>
-          <button ref={newProjectButton} type="button" className={styles.starfieldButton} disabled={!workspaces || busy}
+          <StarfieldButton ref={newProjectButton} disabled={!workspaces || busy}
             onClick={() => { setCreatingWorkspace(false); setCreatingProject(true); }}>
-            <span><Plus size={17} aria-hidden="true" /> New project</span>
-          </button>
+            <Plus size={17} aria-hidden="true" /> New project
+          </StarfieldButton>
         </header>
         <div className={styles.dashboardBody}>
           <div className={styles.heading}>

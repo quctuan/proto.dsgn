@@ -9,7 +9,7 @@ afterEach(() => {
 });
 
 describe('AccountMenu', () => {
-  it('opens Magic Pattern-style dropdown with user info, active AI account, Home, and Log out', () => {
+  it('opens dropdown with user info, active AI account, Home when homeHref is provided, and Log out', () => {
     const onOpenAiAccounts = vi.fn();
     const onSignOut = vi.fn();
 
@@ -20,6 +20,7 @@ describe('AccountMenu', () => {
         userName="Tuấn Vương"
         activeAgentId="codex"
         activeAgentReady={true}
+        homeHref="/?view=files"
         onOpenAiAccounts={onOpenAiAccounts}
         onSignOut={onSignOut}
       />,
@@ -43,19 +44,20 @@ describe('AccountMenu', () => {
 
     fireEvent.click(trigger);
     const homeLink = screen.getByRole('menuitem', { name: 'Home' });
-    expect(homeLink).toHaveAttribute('href', '/');
+    expect(homeLink).toHaveAttribute('href', '/?view=files');
 
     const logoutBtn = screen.getByRole('menuitem', { name: 'Log out' });
     fireEvent.click(logoutBtn);
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
-  it('closes on Escape and restores focus to trigger', () => {
+  it('omits Home when homeHref is not provided (dashboard sidebar) and closes on Escape', () => {
     render(<AccountMenu userEmail="quoc.tuan@gmail.com" onOpenAiAccounts={vi.fn()} onSignOut={vi.fn()} />);
 
     const trigger = screen.getByRole('button', { name: /Account menu/i });
     fireEvent.click(trigger);
     expect(screen.getByText('Quoc Tuan')).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Home' })).not.toBeInTheDocument();
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
