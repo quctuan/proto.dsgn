@@ -1,4 +1,5 @@
 import type { AgentInfo } from '@open-design/contracts';
+import { fetchThroughCompanion, getLocalCompanion, resumeLocalCompanion } from './local-ai-companion';
 
 export const LOCAL_BRIDGE_ORIGIN = 'http://127.0.0.1:29576';
 const CONNECTED_SESSION_KEY = 'proto.dsgn:local-bridge-connected';
@@ -25,6 +26,7 @@ run_pnpm exec tsx scripts/install-local-workbench.ts'`;
 export interface LocalBridgeStatus {
   reachable: boolean;
   baseUrl: string;
+  preferCompanion?: boolean;
   version?: string;
   reason?: 'permission-required' | 'permission-denied' | 'offline' | 'timeout' | 'update-required' | 'unresponsive';
   transport?: 'direct';
@@ -61,23 +63,27 @@ export interface BridgePromptRunResult {
 async function loopbackPermission(): Promise<PermissionState | 'unsupported'> {
   const permissions = typeof navigator !== 'undefined' ? navigator.permissions : undefined;
   if (permissions?.query) {
-    try {
-      return (await permissions.query({ name: 'loopback-network' as PermissionName })).state;
-    } catch { /* Some browsers only request access when the button is pressed. */ }
+    for (const name of ['loopback-network', 'local-network-access']) {
+      try {
+        return (await permissions.query({ name: name as PermissionName })).state;
+      } catch { /* Older browsers may only support the broader permission. */ }
+    }
   }
   return 'unsupported';
 }
 
 export function fetchLocalBridge(path: string, baseUrl: string, init: RequestInit = {}): Promise<Response> {
   if (!baseUrl) return fetch(path, init);
-  const request: RequestInit & { targetAddressSpace: 'loopback' } = {
+  const companion = baseUrl === LOCAL_BRIDGE_ORIGIN && getLocalCompanion();
+  if (companion) return fetchThroughCompanion(companion, baseUrl, path, init);
+  // Browsers recognize the numeric loopback URL directly. The experimental
+  // targetAddressSpace enum differs across Chromium releases.
+  return fetch(new URL(path, baseUrl).href, {
     ...init,
     mode: 'cors',
     credentials: 'omit',
     redirect: 'error',
-    targetAddressSpace: 'loopback',
-  };
-  return fetch(new URL(path, baseUrl).href, request);
+  });
 }
 
 function parseAgents(raw: unknown): AgentInfo[] | undefined {
@@ -101,6 +107,7 @@ export async function probeLocalBridge(options?: {
   userInitiated?: boolean;
   timeoutMs?: number;
   origin?: string;
+  signal?: AbortSignal;
 }): Promise<LocalBridgeStatus> {
   const cloudMode = options?.cloudMode ?? false;
   if (!cloudMode) {
@@ -108,16 +115,26 @@ export async function probeLocalBridge(options?: {
   }
 
   const origin = options?.origin ?? LOCAL_BRIDGE_ORIGIN;
-  if (!options?.userInitiated) {
+  options?.signal?.throwIfAborted();
+  const pendingCompanion = origin === LOCAL_BRIDGE_ORIGIN && resumeLocalCompanion(origin, options?.signal);
+  const companion = pendingCompanion && await pendingCompanion;
+  options?.signal?.throwIfAborted();
+  if (!options?.userInitiated && !companion) {
     const permission = await loopbackPermission();
     let connectedBefore = false;
     try { connectedBefore = sessionStorage.getItem(CONNECTED_SESSION_KEY) === '1'; } catch { /* Optional. */ }
     if (permission === 'denied') return { reachable: false, baseUrl: origin, reason: 'permission-denied' };
-    if (permission === 'prompt' || (permission === 'unsupported' && !connectedBefore)) {
-      return { reachable: false, baseUrl: origin, reason: 'permission-required' };
+    if (!connectedBefore && permission !== 'granted') {
+      return {
+        reachable: false,
+        baseUrl: origin,
+        reason: 'permission-required',
+        preferCompanion: permission === 'unsupported',
+      };
     }
   }
-  const signal = AbortSignal.timeout(options?.timeoutMs ?? (options?.userInitiated ? 45_000 : 5_000));
+  const timeout = AbortSignal.timeout(options?.timeoutMs ?? (options?.userInitiated ? 45_000 : 5_000));
+  const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
 
   try {
     const response = await fetchLocalBridge('/api/workbench/bridge-health', origin, {
@@ -128,32 +145,40 @@ export async function probeLocalBridge(options?: {
       return { reachable: false, baseUrl: origin, reason: response.status === 404 ? 'update-required' : 'unresponsive' };
     }
     const payload = (await response.json().catch(() => null)) as { ok?: boolean; bridge?: string; version?: string } | null;
+    options?.signal?.throwIfAborted();
     if (payload?.ok === true && payload.bridge === 'proto-local') {
       return { reachable: true, baseUrl: origin, transport: 'direct', version: payload.version };
     }
     return { reachable: false, baseUrl: origin, reason: 'update-required' };
   } catch {
+    options?.signal?.throwIfAborted();
     const permission = await loopbackPermission();
     return {
       reachable: false,
       baseUrl: origin,
-      reason: permission === 'denied' ? 'permission-denied' : signal.aborted ? 'timeout' : 'offline',
+      reason: permission === 'denied' ? 'permission-denied'
+        : signal.aborted ? 'timeout'
+        : permission === 'prompt' ? 'permission-required'
+        : 'offline',
     };
   }
 }
 
-export async function discoverLocalBridge(options?: { userInitiated?: boolean }): Promise<LocalBridgeStatus> {
-  const health = await probeLocalBridge({ cloudMode: true, userInitiated: options?.userInitiated });
+export async function discoverLocalBridge(options?: { userInitiated?: boolean; signal?: AbortSignal }): Promise<LocalBridgeStatus> {
+  const health = await probeLocalBridge({ cloudMode: true, ...options });
+  options?.signal?.throwIfAborted();
   if (!health.reachable) return health;
 
   try {
+    const timeout = AbortSignal.timeout(15_000);
     const response = await fetchLocalBridge('/api/workbench/bridge-agents', health.baseUrl, {
       cache: 'no-store',
-      signal: AbortSignal.timeout(15_000),
+      signal: options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
     });
     if (response.status === 404) return { ...health, reachable: false, reason: 'update-required' };
     if (response.ok) {
       const payload = (await response.json().catch(() => null)) as { ok?: boolean; agents?: unknown } | null;
+      options?.signal?.throwIfAborted();
       const agents = parseAgents(payload?.agents);
       if (payload?.ok === true && agents) {
         try { sessionStorage.setItem(CONNECTED_SESSION_KEY, '1'); } catch { /* Optional. */ }
@@ -162,6 +187,7 @@ export async function discoverLocalBridge(options?: { userInitiated?: boolean })
       return { ...health, reachable: false, reason: 'update-required' };
     }
   } catch {
+    options?.signal?.throwIfAborted();
     if (await loopbackPermission() === 'denied') return { ...health, reachable: false, reason: 'permission-denied' };
   }
   return { ...health, reachable: false, reason: 'unresponsive' };

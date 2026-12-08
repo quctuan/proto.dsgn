@@ -82,8 +82,9 @@ describe('Cloud Workbench', () => {
       await fetchLocalBridge('/api/workbench/codex-login', '', { method: 'POST' });
       await fetchLocalBridge('/api/workbench/codex-login', LOCAL_BRIDGE_ORIGIN, { method: 'POST' });
       expect(fetchSpy).toHaveBeenNthCalledWith(1, '/api/workbench/codex-login', { method: 'POST' });
-      expect(fetchSpy).toHaveBeenNthCalledWith(2, `${LOCAL_BRIDGE_ORIGIN}/api/workbench/codex-login`,
-        expect.objectContaining({ method: 'POST', targetAddressSpace: 'loopback', credentials: 'omit' }));
+      expect(fetchSpy).toHaveBeenNthCalledWith(2, `${LOCAL_BRIDGE_ORIGIN}/api/workbench/codex-login`, {
+        method: 'POST', mode: 'cors', credentials: 'omit', redirect: 'error',
+      });
     } finally { fetchSpy.mockRestore(); }
   });
 
@@ -103,8 +104,8 @@ describe('Cloud Workbench', () => {
     fetchSpy.mockRestore();
   });
 
-  it('waits for a click before the first loopback request and only queries the granular permission', async () => {
-    const query = vi.fn();
+  it('waits for a click and checks the legacy permission only if loopback permission is unsupported', async () => {
+    const query = vi.fn().mockRejectedValue(new TypeError('Unsupported permission'));
     vi.stubGlobal('navigator', { permissions: { query } });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
     try {
@@ -118,11 +119,29 @@ describe('Cloud Workbench', () => {
       query.mockRejectedValueOnce(new TypeError('Unsupported permission'));
       expect(await probeLocalBridge({ cloudMode: true })).toMatchObject({ reason: 'permission-required' });
       expect(fetchSpy).not.toHaveBeenCalled();
-      expect(query.mock.calls).toEqual(Array.from({ length: 3 }, () => [{ name: 'loopback-network' }]));
+      expect(query).toHaveBeenCalledTimes(4);
+      expect(query).toHaveBeenNthCalledWith(4, { name: 'local-network-access' });
 
       await probeLocalBridge({ cloudMode: true, userInitiated: true });
       expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(`${LOCAL_BRIDGE_ORIGIN}/api/workbench/bridge-health`,
-        expect.objectContaining({ targetAddressSpace: 'loopback' }));
+        expect.objectContaining({ mode: 'cors', credentials: 'omit' }));
+    } finally {
+      vi.unstubAllGlobals();
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('recognizes a browser permission prompt after a failed connection', async () => {
+    const query = vi.fn().mockImplementation(async ({ name }) => {
+      if (name === 'loopback-network') throw new TypeError('Unsupported permission');
+      return { state: 'prompt' };
+    });
+    vi.stubGlobal('navigator', { permissions: { query } });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
+    try {
+      expect(await probeLocalBridge({ cloudMode: true, userInitiated: true })).toMatchObject({
+        reason: 'permission-required',
+      });
     } finally {
       vi.unstubAllGlobals();
       fetchSpy.mockRestore();

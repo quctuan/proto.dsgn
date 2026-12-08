@@ -11,6 +11,7 @@ import { FolderIcon as Folder } from '@phosphor-icons/react/dist/ssr/Folder';
 import { MagnifyingGlassIcon as MagnifyingGlass } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
 import { XIcon } from '@phosphor-icons/react/dist/ssr/X';
 import { UsersIcon as Users } from '@phosphor-icons/react/dist/ssr/Users';
+import { Button } from '@open-design/components';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { ProtoWordmark } from '../../src/components/ProtoBrand';
@@ -18,11 +19,11 @@ import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { SvgParticles } from '../../src/components/SvgParticles';
 import { cloudConnection, cloudEndpoint, cloudError, cloudJson, cloudRequest, finishPasswordRecovery, passwordRecoveryUrl } from '../../src/runtime/workbench-cloud';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
-import { defaultWorkbenchModel, isWorkbenchAgent, type WorkbenchAgentId } from './agent-options';
+import { probeCloudLocalBridge, readWorkbenchModel, storeWorkbenchModel } from './agent-connection';
+import { defaultWorkbenchModel, workbenchAgentStatus, type WorkbenchAgentId } from './agent-options';
 import { AccountMenu } from './account-menu';
 import { MemberAvatar } from './member-avatar';
 import { NewCloudProject } from './new-cloud-project';
-import { StarfieldButton } from './starfield-button';
 import { readProjectRecents, recordProjectVisit } from './project-recents';
 import { LOCAL_AI_ONBOARDED_KEY, LocalAiOnboarding } from './local-ai-onboarding';
 import { loadLocalState, resetWorkbenchSnapshots } from './local-state';
@@ -63,21 +64,16 @@ export function CloudWorkbenchEntry({
   return <CloudWorkspace project={project} invite={invite} signin={signin} showFiles={showFiles} />;
 }
 
-function readAiOnboarded(): boolean {
+function cloudAiOnboardingKey(userId: string) {
+  return `${LOCAL_AI_ONBOARDED_KEY}:cloud:${userId}`;
+}
+
+function readAiOnboarded(userId: string): boolean {
   try {
-    return window.localStorage.getItem(LOCAL_AI_ONBOARDED_KEY) === '1';
+    return window.localStorage.getItem(cloudAiOnboardingKey(userId)) === '1';
   } catch {
     return false;
   }
-}
-
-function readStoredAgentId(): WorkbenchAgentId {
-  try {
-    const raw = window.localStorage.getItem('proto.dsgn:model');
-    const parsed = raw ? (JSON.parse(raw) as { agentId?: unknown } | null) : null;
-    if (isWorkbenchAgent(parsed?.agentId)) return parsed.agentId;
-  } catch { /* ignore storage errors */ }
-  return 'codex';
 }
 
 function readSessionUserName(session: Session | null): string | undefined {
@@ -101,7 +97,7 @@ function CloudWorkspace({
   const [connection, setConnection] = useState<Connection>();
   const [recovery, setRecovery] = useState<{ userId: string | null }>();
   const [error, setError] = useState('');
-  const [aiOnboarded, setAiOnboarded] = useState<boolean>(() => readAiOnboarded());
+  const [onboardedUserId, setOnboardedUserId] = useState<string>();
   const [showAiOnboarding, setShowAiOnboarding] = useState<boolean>(signin);
   useEffect(() => {
     let active = true;
@@ -121,17 +117,7 @@ function CloudWorkspace({
     return () => { active = false; unsubscribe?.(); };
   }, []);
 
-  function finishAiOnboarding(preferredAgent: WorkbenchAgentId | null) {
-    try {
-      window.localStorage.setItem(LOCAL_AI_ONBOARDED_KEY, '1');
-      if (preferredAgent) {
-        const previous = readStoredAgentId();
-        if (previous !== preferredAgent || !window.localStorage.getItem('proto.dsgn:model')) {
-          window.localStorage.setItem('proto.dsgn:model', JSON.stringify(defaultWorkbenchModel(preferredAgent)));
-        }
-      }
-    } catch { /* ignore storage errors */ }
-    setAiOnboarded(true);
+  function closeAiOnboarding() {
     setShowAiOnboarding(false);
     const url = new URL(window.location.href);
     if (url.searchParams.has('signin')) {
@@ -164,15 +150,29 @@ function CloudWorkspace({
   }
   // Step 1: Email + Password Sign in / Create account
   if (!connection.session) return <SignIn auth={connection.auth} hasInvite={Boolean(invite)} />;
+  const userId = connection.session.user.id;
+  const aiOnboarded = onboardedUserId === userId || readAiOnboarded(userId);
+
+  function finishAiOnboarding(preferredAgent: WorkbenchAgentId | null) {
+    if (preferredAgent) {
+      const current = readWorkbenchModel(true);
+      storeWorkbenchModel(current.agentId === preferredAgent ? current : defaultWorkbenchModel(preferredAgent));
+    }
+    try { window.localStorage.setItem(cloudAiOnboardingKey(userId), '1'); } catch { /* Optional. */ }
+    setOnboardedUserId(userId);
+    closeAiOnboarding();
+  }
 
   // Step 2: Choose AI Agent ("Use your own AI" via Local AI Bridge)
-  if (showAiOnboarding || (!project && !aiOnboarded && !showFiles)) {
+  if (showAiOnboarding || !aiOnboarded) {
     return (
       <LocalAiOnboarding
         cloudMode
-        canGoBack={aiOnboarded || showFiles}
-        onContinue={(agent) => finishAiOnboarding(agent)}
-        onBack={() => finishAiOnboarding(null)}
+        key={userId}
+        canGoBack={aiOnboarded}
+        preferredAgent={aiOnboarded ? readWorkbenchModel(true).agentId : undefined}
+        onContinue={finishAiOnboarding}
+        onBack={aiOnboarded ? closeAiOnboarding : () => finishAiOnboarding(null)}
       />
     );
   }
@@ -484,6 +484,30 @@ function ProjectList({
   const [view, setView] = useState<'recents' | 'shared' | 'files'>(() => !showFiles && recentIds.length ? 'recents' : 'files');
   const [inviteStatus, setInviteStatus] = useState('');
   const [error, setError] = useState('');
+  const activeAgentId = readWorkbenchModel(true).agentId;
+  const [localAgentReady, setLocalAgentReady] = useState(false);
+
+  useEffect(() => {
+    if (activeAgentId === 'api') return;
+    let active = true;
+    let checking = false;
+    async function checkAgent() {
+      if (checking) return;
+      checking = true;
+      try {
+        const { agents } = await probeCloudLocalBridge();
+        if (active) setLocalAgentReady(workbenchAgentStatus(agents, activeAgentId) === 'ready');
+      } finally {
+        checking = false;
+      }
+    }
+    void checkAgent();
+    window.addEventListener('focus', checkAgent);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', checkAgent);
+    };
+  }, [activeAgentId]);
 
   async function loadAll(preferredWorkspaceId?: string | null, signal?: AbortSignal) {
     try {
@@ -559,6 +583,7 @@ function ProjectList({
   const userEmail = connection.session?.user.email;
   const userName = readSessionUserName(connection.session);
   const workspaceName = activeWorkspace?.name ?? 'All workspaces';
+  const otherMembers = activeWorkspace?.members.filter(member => member.user_id !== userId) ?? [];
   const search = searchText.trim();
   const normalize = (value: string) => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
   const recentProjects = recentIds.flatMap(id => {
@@ -634,37 +659,35 @@ function ProjectList({
         </nav>
         <div className={styles.sidebarAccount}>
           <AccountMenu placement="sidebar" userId={userId} userEmail={userEmail} userName={userName}
-            activeAgentId={readStoredAgentId()} activeAgentReady={readAiOnboarded()}
+            activeAgentId={activeAgentId} activeAgentReady={activeAgentId === 'api' ? connection.aiAvailable : localAgentReady}
             onOpenAiAccounts={onOpenAiAccounts} onSignOut={signOut} />
         </div>
       </aside>
       <main className={styles.dashboardContent} aria-labelledby="dashboard-projects-heading">
         <header className={styles.dashboardTopbar}>
-          <span><Folder size={16} aria-hidden="true" />{workspaceName}</span>
-          <StarfieldButton ref={newProjectButton} disabled={!workspaces || busy}
+          <div className={styles.workspaceContext}>
+            <span className={styles.workspaceTitle}><Folder size={16} aria-hidden="true" />{workspaceName}</span>
+            {otherMembers.length > 0 && (
+              <div className={styles.memberAvatars} role="group" aria-label="Other workspace members">
+                {otherMembers.slice(0, 6).map(member => (
+                  <MemberAvatar key={member.user_id} userId={member.user_id} className={styles.memberAvatar}
+                    label={`${member.email || 'Member'} (${member.role})`} />
+                ))}
+                {otherMembers.length > 6 && (
+                  <span className={styles.additionalMembers} aria-label={`${otherMembers.length - 6} more members`}>
+                    +{otherMembers.length - 6}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+          <Button ref={newProjectButton} className={styles.newProjectButton} disabled={!workspaces || busy}
             onClick={() => { setCreatingWorkspace(false); setCreatingProject(true); }}>
             <Plus size={17} aria-hidden="true" /> New project
-          </StarfieldButton>
+          </Button>
         </header>
         <div className={styles.dashboardBody}>
-          <div className={styles.heading}>
-            <h1 id="dashboard-projects-heading" className={styles.headingTitle}>{heading}</h1>
-            <div className={styles.headingActions}>
-              {!search && view === 'files' && Boolean(activeWorkspace?.members.length) && (
-                <div className={styles.memberAvatars} role="group" aria-label="Workspace members">
-                  {activeWorkspace?.members.slice(0, 6).map(member => (
-                    <MemberAvatar key={member.user_id} userId={member.user_id} className={styles.memberAvatar}
-                      label={`${member.email || 'Member'} (${member.role})`} />
-                  ))}
-                  {activeWorkspace && activeWorkspace.members.length > 6 && (
-                    <span className={styles.additionalMembers} aria-label={`${activeWorkspace.members.length - 6} more members`}>
-                      +{activeWorkspace.members.length - 6}
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
+          <h1 id="dashboard-projects-heading" className={styles.headingTitle}>{heading}</h1>
 
           {creatingWorkspace && (
             <form className={styles.createCard} onSubmit={event => void createWorkspace(event)}>

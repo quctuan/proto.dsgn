@@ -6,8 +6,10 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Express, NextFunction, Request, Response } from 'express';
+import { WORKBENCH_COMPANION_PATH } from '@open-design/contracts';
 import { isAntigravityAuthFailureText } from '../runtimes/auth.js';
 import { sendApiError } from '../http/api-errors.js';
+import { renderWorkbenchCompanion } from './workbench-companion.js';
 import {
   isValidBridgeChannel,
   WorkbenchCloudBridge,
@@ -987,6 +989,18 @@ export function registerWorkbenchLocalRoutes(
   app.get('/api/workbench/bridge-health', requireWorkbenchBridgeRequest, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true, bridge: 'proto-local', version: '0.25.1' });
+  });
+
+  app.get(WORKBENCH_COMPANION_PATH, requireWorkbenchBridgeRequest, (req, res) => {
+    const origin = allowedBridgeOrigin(typeof req.query.origin === 'string' ? req.query.origin : undefined);
+    if (!origin?.startsWith('https://')) {
+      return res.status(403).type('text').send('A trusted Proto Cloud origin is required.');
+    }
+    const nonce = randomUUID();
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Content-Security-Policy', `default-src 'none'; connect-src 'self'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'`);
+    return res.type('html').send(renderWorkbenchCompanion(origin, nonce));
   });
 
   app.options('/api/workbench/bridge-agents', requireWorkbenchBridgeRequest);

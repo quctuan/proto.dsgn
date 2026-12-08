@@ -243,7 +243,7 @@ export function NewCloudProject({ workspace, aiAvailable, onBack }: {
   }
 
   return (<>
-    {showAccounts && <LocalAiOnboarding cloudMode canGoBack onBack={closeAccounts}
+    {showAccounts && <LocalAiOnboarding cloudMode canGoBack preferredAgent={choice.agentId} onBack={closeAccounts}
       onContinue={id => {
         if (id) storeWorkbenchModel({ agentId: id, modelId: '', reasoning: '', serviceTier: '' });
         closeAccounts();

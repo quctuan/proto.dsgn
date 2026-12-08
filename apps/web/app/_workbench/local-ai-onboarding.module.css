@@ -115,11 +115,42 @@
   padding: 14px 16px;
   min-height: 62px;
   box-sizing: border-box;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
 }
 
-.providerRow:last-child {
-  border-bottom: 0;
+.providerItem + .providerItem {
+  border-top: 1px solid var(--workbench-stroke);
+}
+
+.providerRow[data-selected='true'] {
+  background: var(--workbench-accent-surface);
+}
+
+.providerChoice {
+  display: grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  cursor: pointer;
+}
+
+.providerChoice input {
+  accent-color: var(--workbench-accent);
+  inline-size: 16px;
+  block-size: 16px;
+  margin: 0;
+  cursor: inherit;
+}
+
+.providerChoice input:focus-visible {
+  outline: 2px solid var(--workbench-accent);
+  outline-offset: 3px;
+}
+
+@media (pointer: coarse) {
+  .providerChoice {
+    inline-size: 44px;
+    block-size: 44px;
+  }
 }
 
 .providerInfo {
@@ -201,6 +232,10 @@
   outline-offset: 2px;
 }
 
+@media (pointer: coarse) {
+  .signInButton { min-height: 44px; }
+}
+
 @media (hover: hover) {
   .signInButton:hover:not(:disabled) {
     background: #e4e4e7;
@@ -243,6 +278,20 @@
   color: #fca5a5;
 }
 
+.providerHelp {
+  display: grid;
+  gap: 8px;
+  padding: 0 16px 14px;
+  color: var(--workbench-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.providerHelp[data-tone='error'] > [role='alert'] { color: #fca5a5; }
+.providerHelp > .helperLink { justify-self: start; }
+.helperBox > :is(.helperButton, .helperLink) { align-self: start; }
+
 .commandRow {
   display: flex;
   align-items: center;
@@ -274,46 +323,6 @@
 .setupCommand { flex: 1; min-width: 0; }
 .setupCommand summary { cursor: pointer; }
 .setupCommand code { display: block; margin-top: 8px; }
-
-.helperActions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.helperPrimaryButton {
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: #fafafa;
-  color: #09090b;
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  transition: transform 150ms ease-out, background-color 150ms ease-out, opacity 150ms ease-out;
-}
-
-.helperPrimaryButton:disabled {
-  opacity: 0.6;
-  cursor: progress;
-}
-
-.helperPrimaryButton:focus-visible {
-  outline: 2px solid #0d99ff;
-  outline-offset: 2px;
-}
-
-@media (hover: hover) {
-  .helperPrimaryButton:hover:not(:disabled) {
-    background: #e4e4e7;
-  }
-}
 
 .helperLink,
 .helperButton {
