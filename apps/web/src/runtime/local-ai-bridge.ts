@@ -7,6 +7,18 @@ export interface LocalBridgeStatus {
   reachable: boolean;
   baseUrl: string;
   version?: string;
+  reason?: 'permission-denied' | 'offline';
+}
+
+async function isLocalNetworkPermissionDenied(): Promise<boolean> {
+  try {
+    const permissions = typeof navigator !== 'undefined' ? navigator.permissions : undefined;
+    if (!permissions || typeof permissions.query !== 'function') return false;
+    const status = await permissions.query({ name: 'local-network-access' as PermissionName });
+    return status?.state === 'denied';
+  } catch {
+    return false;
+  }
 }
 
 export function bridgeUrl(path: string, baseUrl: string): string {
@@ -52,7 +64,10 @@ export async function probeLocalBridge(options?: {
     }
     return { reachable: false, baseUrl: origin };
   } catch {
-    return { reachable: false, baseUrl: origin };
+    const denied = await isLocalNetworkPermissionDenied();
+    return denied
+      ? { reachable: false, baseUrl: origin, reason: 'permission-denied' }
+      : { reachable: false, baseUrl: origin };
   } finally {
     clearTimeout(timer);
   }

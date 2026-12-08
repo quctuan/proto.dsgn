@@ -43,6 +43,7 @@ export function LocalAiOnboarding({
   const [bridgeState, setBridgeState] = useState<'checking' | 'connected' | 'offline'>(
     cloudMode ? 'checking' : 'connected',
   );
+  const [bridgeReason, setBridgeReason] = useState<'permission-denied' | 'offline' | null>(null);
   const bridgeBaseRef = useRef<string>('');
   const [claude, setClaude] = useState<ProviderState>({ status: 'checking', installed: false });
   const [codex, setCodex] = useState<ProviderState>({ status: 'checking', installed: false });
@@ -65,6 +66,7 @@ export function LocalAiOnboarding({
 
       if (cloudMode && !bridge.reachable) {
         setBridgeState('offline');
+        setBridgeReason(bridge.reason ?? 'offline');
         setCodex({ installed: false, status: 'unavailable' });
         setClaude({ installed: false, status: 'unavailable' });
         setAntigravity({ installed: false, status: 'unavailable' });
@@ -72,6 +74,7 @@ export function LocalAiOnboarding({
       }
 
       setBridgeState('connected');
+      setBridgeReason(null);
       const base = bridge.baseUrl;
       const [agents, codexRes, claudeRes, agyRes] = await Promise.all([
         cloudMode ? Promise.resolve([]) : fetchAgents({ throwOnError: false }),
@@ -158,12 +161,21 @@ export function LocalAiOnboarding({
     bridgeBaseRef.current = bridge.baseUrl;
     if (!bridge.reachable) {
       setBridgeState('offline');
-      setHelper({
-        tone: 'info',
-        message:
-          'Start Proto Local Agent on your computer to connect your personal Claude, ChatGPT, or Antigravity subscription, then click Check connection.',
-        command: LOCAL_BRIDGE_INSTALL_COMMAND,
-      });
+      setBridgeReason(bridge.reason ?? 'offline');
+      setHelper(
+        bridge.reason === 'permission-denied'
+          ? {
+              tone: 'error',
+              message:
+                'Browser blocked Local network access. Allow it from the site icon next to the address bar, then click Check connection.',
+            }
+          : {
+              tone: 'info',
+              message:
+                'Start Proto Local Agent on your computer to connect your personal Claude, ChatGPT, or Antigravity subscription, then click Check connection.',
+              command: LOCAL_BRIDGE_INSTALL_COMMAND,
+            },
+      );
       return null;
     }
     setBridgeState('connected');
@@ -342,9 +354,6 @@ export function LocalAiOnboarding({
         <div className={styles.main}>
           <div className={styles.headingBlock}>
             <h1 className={styles.title}>Use your own AI</h1>
-            <p className={styles.subtitle}>
-              Bring the subscription you already pay for. No API keys, no extra fees for usage.
-            </p>
           </div>
 
           <div className={styles.providerCard} role="list" aria-label="AI subscription providers">
@@ -449,12 +458,20 @@ export function LocalAiOnboarding({
           </div>
 
           {(helper || (cloudMode && bridgeState === 'offline')) && (() => {
-            const activeHelper = helper ?? {
-              tone: 'info' as const,
-              message:
-                'Start Proto Local Agent on your computer to connect your personal Claude, ChatGPT, or Antigravity subscription — or click Skip for now to enter your Team Workspace.',
-              command: LOCAL_BRIDGE_INSTALL_COMMAND,
-            };
+            const activeHelper = helper ?? (
+              bridgeReason === 'permission-denied'
+                ? {
+                    tone: 'error' as const,
+                    message:
+                      'Browser blocked Local network access. Allow it from the site icon next to the address bar, then click Check connection.',
+                  }
+                : {
+                    tone: 'info' as const,
+                    message:
+                      'Start Proto Local Agent on your computer to connect your personal Claude, ChatGPT, or Antigravity subscription — or click Skip for now to enter your Team Workspace.',
+                    command: LOCAL_BRIDGE_INSTALL_COMMAND,
+                  }
+            );
             const isBridgeOffline = cloudMode && bridgeState === 'offline';
             return (
               <div
