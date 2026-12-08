@@ -505,11 +505,15 @@
   flex: none;
 }
 
+.headerLeft,
 .headerRight {
   display: flex;
   align-items: center;
   gap: 10px;
 }
+
+.headerLeft { min-width: 0; }
+.headerLeft .brandLink, .headerRight { flex-shrink: 0; }
 
 .userEmail {
   font-size: 0.75rem;

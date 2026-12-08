@@ -1,4 +1,8 @@
 import { CloudAPIDriver } from '../../src/runtime/cloud-api-driver';
+import {
+  runDirectBridgePrompt,
+  type BridgeAttachmentInput,
+} from '../../src/runtime/local-ai-bridge';
 import type { ChatMessage, ChatRunStatus, ChatSessionMode } from '@open-design/contracts';
 import { OD_DONE_TAG_RE } from '@open-design/contracts';
 import { SHADCN_UI_PROMPT_GUIDE } from '@open-design/tailwind-ast-engine';
@@ -13,6 +17,68 @@ const modes: Record<ComposerOptions['mode'], ChatSessionMode> = { Build: 'design
 
 export type WorkbenchProject = { id: string; conversationId: string; synced: Partial<Files> };
 export type WorkbenchTurnRequest = { id: string; message: string; mentions: ElementMention[]; context: string[]; options: ComposerOptions };
+export type LocalBridgeTransport =
+  | { transport: 'direct'; baseUrl: string }
+  | { transport: 'relay' };
+
+const MAX_BRIDGE_ATTACHMENTS = 6;
+const MAX_BRIDGE_FILE_BYTES = 1_500_000;
+const TEXT_FILE_RE = /\.(txt|md|markdown|json|csv|svg|html?|css|scss|less|js|mjs|cjs|ts|tsx|jsx|xml|ya?ml|toml|sql|sh|py|rb|go|rs)$/i;
+
+function isTextAttachment(file: File): boolean {
+  if (file.type && (file.type.startsWith('text/') || file.type === 'application/json' || file.type === 'image/svg+xml')) {
+    return true;
+  }
+  return TEXT_FILE_RE.test(file.name);
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function encodeFilesForBridge(files: File[]): Promise<BridgeAttachmentInput[]> {
+  if (!files.length) return [];
+  const encoded: BridgeAttachmentInput[] = [];
+  for (const file of files.slice(0, MAX_BRIDGE_ATTACHMENTS)) {
+    if (file.size > MAX_BRIDGE_FILE_BYTES) {
+      throw new Error(`"${file.name}" is larger than 1.5 MB. Please attach a smaller file.`);
+    }
+    if (isTextAttachment(file)) {
+      const text = (await file.text()).slice(0, 120_000);
+      encoded.push({ name: file.name, mimeType: file.type || undefined, text });
+    } else {
+      const buffer = await file.arrayBuffer();
+      encoded.push({
+        name: file.name,
+        mimeType: file.type || undefined,
+        base64: arrayBufferToBase64(buffer),
+      });
+    }
+  }
+  return encoded;
+}
+
+async function encodeFilesForCloudPrompt(files: File[]): Promise<string> {
+  if (!files.length) return '';
+  const sections: string[] = [];
+  let budget = 16_000;
+  for (const file of files.slice(0, MAX_BRIDGE_ATTACHMENTS)) {
+    if (isTextAttachment(file) && budget > 256) {
+      const text = (await file.text()).slice(0, budget);
+      budget -= text.length;
+      sections.push(`File: ${file.name}\n\`\`\`\n${text}\n\`\`\``);
+    } else {
+      sections.push(`Attached file: ${file.name} (${file.type || 'binary'}, ${Math.max(1, Math.round(file.size / 1024))} KB)`);
+    }
+  }
+  return sections.length ? `Attached files:\n${sections.join('\n\n')}` : '';
+}
 
 function visibleReply(text: string, streaming = false) {
   return stripInternalControlMarkers(text, { streaming })
@@ -106,6 +172,80 @@ function workbenchAgentPrompt(turn: WorkbenchTurnRequest, fileNames: string[]) {
   return guidance;
 }
 
+export async function runLocalBridgeWorkbenchAgent(
+  transport: LocalBridgeTransport,
+  turn: WorkbenchTurnRequest,
+  history: ChatMessage[],
+  files: Files,
+  signal: AbortSignal,
+  onDelta: (text: string) => void,
+): Promise<{ text: string; error?: Error; status: ChatRunStatus; files: Files }> {
+  const { options } = turn;
+  if (options.agentId === 'api') {
+    throw new Error('Cloud API does not run through the local bridge.');
+  }
+  if (transport.transport === 'relay') {
+    return {
+      text: '', status: 'failed', files,
+      error: new Error('Allow this site to access the local agent in your browser before sending a prompt.'),
+    };
+  }
+  const attachments = await encodeFilesForBridge(options.files);
+  if (signal.aborted) {
+    return { text: '', status: 'canceled', files };
+  }
+
+  const guidance = workbenchAgentPrompt(turn, Object.keys(files));
+  const prior = history.slice(-6).map(message => ({ role: message.role, content: message.content.slice(0, 1200) }));
+  const attachmentNote = attachments.length
+    ? 'Attached files saved in attachments/: ' + attachments.map(item => item.name).join(', ')
+    : '';
+  const prompt = [
+    prior.length ? 'Previous discussion (context only):\n' + JSON.stringify(prior) : '',
+    attachmentNote,
+    guidance,
+  ].filter(Boolean).join('\n\n');
+
+  let hasText = false;
+  const handleDelta = (patch: { text?: string; stage?: string }) => {
+    if (patch.text) {
+      hasText = true;
+      onDelta(visibleReply(patch.text, true));
+    } else if (!hasText && patch.stage) {
+      onDelta(patch.stage);
+    }
+  };
+
+  onDelta('Connecting to local agent…');
+  const input = {
+    runId: turn.id,
+    agentId: options.agentId,
+    mode: options.mode,
+    prompt,
+    model: options.model.id || null,
+    reasoning: options.reasoning || null,
+    serviceTier: options.serviceTier || null,
+    files,
+    attachments,
+  };
+
+  const result = await runDirectBridgePrompt({ input, origin: transport.baseUrl, signal, onDelta: handleDelta });
+
+  const cleanText = visibleReply(result.text).trim();
+  if (cleanText) onDelta(cleanText);
+  const nextFiles: Files =
+    result.status === 'succeeded' && options.mode === 'Build' && Object.keys(result.files).length > 0
+      ? { ...files, ...result.files }
+      : files;
+
+  return {
+    text: cleanText,
+    error: result.error ? new Error(result.error) : undefined,
+    status: result.status,
+    files: nextFiles,
+  };
+}
+
 export async function runCloudWorkbenchAgent(projectId: string, revision: number, turn: WorkbenchTurnRequest,
   history: ChatMessage[], files: Files, signal: AbortSignal, onDelta: (text: string) => void) {
   const driver = new CloudAPIDriver(revision, turn.options.mode);
@@ -118,7 +258,12 @@ export async function runCloudWorkbenchAgent(projectId: string, revision: number
     if (!signal.aborted) {
       const guidance = workbenchAgentPrompt(turn, Object.keys(files));
       const prior = history.slice(-6).map(message => ({ role: message.role, content: message.content.slice(0, 1200) }));
-      const prompt = prior.length ? 'Previous discussion (context only):\n' + JSON.stringify(prior) + '\n\n' + guidance : guidance;
+      const attachedText = await encodeFilesForCloudPrompt(turn.options.files);
+      const prompt = [
+        prior.length ? 'Previous discussion (context only):\n' + JSON.stringify(prior) : '',
+        attachedText,
+        guidance,
+      ].filter(Boolean).join('\n\n');
       for await (const event of driver.runEditTask({ taskId: turn.id, projectId, prompt })) {
         if (signal.aborted) stop();
         if (event.type === 'file-updated' && event.content !== undefined) next[event.filePath] = event.content;

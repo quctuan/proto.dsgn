@@ -120,6 +120,12 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
     active?.abort();
   }, []);
 
+  function addPickedFiles(picked: File[]) {
+    if (!picked.length) return;
+    const entries = picked.map((file) => ({ id: ++picks.current, file }));
+    setFiles((current) => [...current, ...entries]);
+  }
+
   function closeCommands() {
     if (slashQuery.test(value.trimStart())) onChange('');
     setMenu(null);
@@ -239,14 +245,23 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
         return true;
       }}
       placeholder={mentions.length ? 'Describe changes to the selected elements…' : 'Describe a change…'}
-      inputProps={{ 'aria-label': 'Message Agent', onKeyDown: event => {
-        if (!menu || event.nativeEvent.isComposing) return;
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') return;
-        if (event.key === 'Enter' && menu === 'actions' && slashQuery.test(value.trimStart())) {
-          event.preventDefault();
-          popup.current?.querySelector('button')?.click();
-        }
-      } }}
+      inputProps={{
+        'aria-label': 'Message Agent',
+        onPaste: event => {
+          const items = Array.from(event.clipboardData?.files ?? []);
+          if (items.length > 0) {
+            addPickedFiles(items);
+          }
+        },
+        onKeyDown: event => {
+          if (!menu || event.nativeEvent.isComposing) return;
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') return;
+          if (event.key === 'Enter' && menu === 'actions' && slashQuery.test(value.trimStart())) {
+            event.preventDefault();
+            popup.current?.querySelector('button')?.click();
+          }
+        },
+      }}
       efforts={efforts} disabled={listening || readOnly} sendDisabled={!ready || runState === 'preparing'}
       status={runState === 'running' ? 'streaming' : 'idle'} onStop={onStop} hint={null}
       leading={hasContext ? <div className={styles.composerContext}>
@@ -262,10 +277,9 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
         {mode !== 'Build' && <button type="button" aria-label="Reset chat mode" onClick={() => setMode('Build')}><span>{mode}</span><X size={13} /></button>}
       </div> : null}
       actions={<>
-        {!cloud && <button className={styles.iconButton} type="button" aria-label="Attach files" title="Attach files" onClick={() => fileInput.current?.click()}><Plus /></button>}
+        <button className={styles.iconButton} type="button" aria-label="Attach files" title="Attach files" onClick={() => fileInput.current?.click()}><Plus /></button>
         <input ref={fileInput} type="file" hidden multiple onChange={event => {
-          const selected = Array.from(event.target.files ?? []).map(file => ({ id: ++picks.current, file }));
-          setFiles(current => [...current, ...selected]);
+          addPickedFiles(Array.from(event.target.files ?? []));
           event.target.value = '';
           inputRef.current?.focus();
         }} />
@@ -293,7 +307,7 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
     />
     </div>
     {!ready && menu !== 'models' && <p className={styles.voiceStatus} role="status">Open the model picker to check your agent connection.</p>}
-    {menu === 'models' && <WorkbenchModelPicker id={modelPickerId} trigger={modelButton} agents={agents} value={choice}
+    {menu === 'models' && <WorkbenchModelPicker id={modelPickerId} trigger={modelButton} agents={agents} cloud={cloud} value={choice}
       onChange={onChoiceChange} onClose={() => setMenu(null)} renderConnection={renderConnection} />}
     {voiceStatus && <p className={styles.voiceStatus} role="status">{voiceStatus}</p>}
   </div>;

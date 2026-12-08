@@ -1,6 +1,8 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Express, NextFunction, Request, Response } from 'express';
@@ -8,9 +10,14 @@ import { sendApiError } from '../http/api-errors.js';
 import {
   isValidBridgeChannel,
   WorkbenchCloudBridge,
+  type BridgeAgentInfo,
+  type BridgeAttachmentPayload,
   type BridgeLoginResult,
+  type BridgeModelOption,
   type BridgeProviderId,
   type BridgeProviderStatus,
+  type BridgeRunRequest,
+  type BridgeRunResult,
 } from './workbench-cloud-bridge.js';
 import {
   isLoopbackHostname,
@@ -21,6 +28,36 @@ import {
 } from '../http/local-daemon-request.js';
 
 const DEFAULT_TRUSTED_CLOUD_ORIGINS = ['https://proto-dsgn-cloud.vercel.app'];
+const BRIDGE_AGENT_IDS: readonly BridgeProviderId[] = ['codex', 'claude', 'antigravity'];
+const SAFE_PROJECT_FILE_RE = /^(?:[a-z0-9_-]+\/)*[a-z0-9_-][a-z0-9_.-]*\.(?:[jt]sx?|html?|css)$/i;
+const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif)$/i;
+const MAX_BRIDGE_FILES = 80;
+const MAX_BRIDGE_PROJECT_BYTES = 550_000;
+const MAX_ATTACHMENT_BYTES = 2_000_000;
+const RUN_TIMEOUT_MS = 180_000;
+
+type BridgeRunState = { child?: ChildProcess; canceled: boolean };
+
+interface DetectAgentsEntry {
+  id: string;
+  name?: string;
+  bin?: string;
+  available?: boolean;
+  authStatus?: string;
+  models?: Array<{
+    id?: string;
+    label?: string;
+    enabled?: boolean;
+    default?: boolean;
+    reasoningOptions?: Array<{ id?: string; label?: string; enabled?: boolean }>;
+    serviceTierOptions?: Array<{ id?: string; label?: string; enabled?: boolean }>;
+  }>;
+  reasoningOptions?: Array<{ id?: string; label?: string; enabled?: boolean }>;
+}
+
+export interface WorkbenchLocalRouteOptions {
+  detectAgents?: () => Promise<DetectAgentsEntry[]>;
+}
 
 function allowedBridgeOrigin(originHeader: string | undefined): string | null {
   if (originHeader === undefined) return null;
@@ -172,10 +209,190 @@ function renderPairHtml(title: string, body: string, autoClose: boolean): string
 </html>`;
 }
 
-export function registerWorkbenchLocalRoutes(app: Express, dataDir: string) {
+function sanitizeAttachmentName(raw: string, index: number): string {
+  const base = path.basename(raw || `attachment-${index + 1}`).replace(/[^a-zA-Z0-9._-]/g, '_');
+  const trimmed = base.replace(/^\.+/, '').slice(0, 80);
+  return trimmed || `attachment-${index + 1}`;
+}
+
+function formatEffortLabel(id: string): string {
+  if (id === 'xhigh') return 'XHigh';
+  return id.charAt(0).toUpperCase() + id.slice(1);
+}
+
+/**
+ * Queries clean Codex account-accessible models (ignoring third-party proxy
+ * catalog overrides like Magpie's `model_catalog_json` in `~/.codex/config.toml`)
+ * so every model surfaced to Cloud Workbench is directly executable via `codex exec`.
+ */
+async function probeCleanCodexModels(): Promise<BridgeModelOption[] | null> {
+  const codexDir = process.env.CODEX_HOME || path.join(homedir(), '.codex');
+  const authPath = path.join(codexDir, 'auth.json');
+  if (!existsSync(authPath)) return null;
+
+  let tmpHome = '';
+  try {
+    tmpHome = await mkdtemp(path.join(tmpdir(), 'proto-codex-models-'));
+    await symlink(authPath, path.join(tmpHome, 'auth.json'));
+
+    return await new Promise<BridgeModelOption[] | null>((resolve) => {
+      const child = spawn('codex', ['app-server'], {
+        env: { ...process.env, CODEX_HOME: tmpHome },
+        stdio: ['pipe', 'pipe', 'ignore'],
+      });
+      const rl = createInterface({ input: child.stdout });
+      let done = false;
+      const finish = (result: BridgeModelOption[] | null) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        rl.close();
+        try { child.kill(); } catch { /* ignore */ }
+        resolve(result);
+      };
+      const timer = setTimeout(() => finish(null), 6_000);
+      timer.unref?.();
+
+      const send = (msg: Record<string, unknown>) => {
+        try { child.stdin.write(JSON.stringify(msg) + '\n'); } catch { finish(null); }
+      };
+
+      child.once('error', () => finish(null));
+      child.once('exit', () => finish(null));
+      rl.on('line', (line) => {
+        try {
+          const ev = JSON.parse(line) as {
+            id?: number;
+            error?: unknown;
+            result?: {
+              data?: Array<{
+                id?: string;
+                displayName?: string;
+                hidden?: boolean;
+                isDefault?: boolean;
+                supportedReasoningEfforts?: Array<{ reasoningEffort?: string }>;
+                serviceTiers?: Array<{ id?: string; name?: string }>;
+              }>;
+            };
+          };
+          if (ev.id === 1) {
+            if (ev.error) return finish(null);
+            send({ method: 'initialized' });
+            send({ id: 2, method: 'model/list', params: {} });
+            return;
+          }
+          if (ev.id === 2) {
+            const list = (ev.result?.data ?? [])
+              .filter((item) => typeof item.id === 'string' && item.id.trim() && item.hidden !== true)
+              .map<BridgeModelOption>((item) => ({
+                id: item.id!,
+                label: item.displayName || item.id!,
+                enabled: true,
+                ...(item.isDefault ? { default: true } : {}),
+                ...(Array.isArray(item.supportedReasoningEfforts) && item.supportedReasoningEfforts.length > 0
+                  ? {
+                      reasoningOptions: item.supportedReasoningEfforts
+                        .filter((e) => typeof e.reasoningEffort === 'string' && e.reasoningEffort)
+                        .map((e) => ({ id: e.reasoningEffort!, label: formatEffortLabel(e.reasoningEffort!) })),
+                    }
+                  : {}),
+                ...(Array.isArray(item.serviceTiers) && item.serviceTiers.length > 0
+                  ? {
+                      serviceTierOptions: item.serviceTiers
+                        .filter((t) => typeof t.id === 'string' && t.id)
+                        .map((t) => ({ id: t.id!, label: t.name || t.id! })),
+                    }
+                  : {}),
+              }));
+            finish(list.length > 0 ? list : null);
+          }
+        } catch {
+          // ignore non-json lines
+        }
+      });
+
+      send({
+        id: 1,
+        method: 'initialize',
+        params: { clientInfo: { name: 'proto-dsgn', title: 'proto.dsgn', version: '0.25.1' } },
+      });
+    });
+  } catch {
+    return null;
+  } finally {
+    if (tmpHome) {
+      void rm(tmpHome, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+}
+
+async function hasCustomCodexCatalogOverride(): Promise<boolean> {
+  const codexDir = process.env.CODEX_HOME || path.join(homedir(), '.codex');
+  try {
+    const raw = await readFile(path.join(codexDir, 'config.toml'), 'utf8');
+    return /^\s*(?:model_catalog_json|openai_base_url)\s*=/m.test(raw);
+  } catch {
+    return false;
+  }
+}
+
+async function readPreviewFilesRecursive(rootDir: string, relDir = ''): Promise<Record<string, string>> {
+  const result: Record<string, string> = {};
+  const entries = await readdir(path.join(rootDir, relDir), { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.name.startsWith('.') || entry.name === 'node_modules' || entry.name === 'attachments') continue;
+    const relPath = relDir ? `${relDir}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      Object.assign(result, await readPreviewFilesRecursive(rootDir, relPath));
+    } else if (entry.isFile() && SAFE_PROJECT_FILE_RE.test(relPath)) {
+      result[relPath] = await readFile(path.join(rootDir, relPath), 'utf8');
+    }
+  }
+  return result;
+}
+
+function compactModelOptions(raw: DetectAgentsEntry['models']): BridgeModelOption[] {
+  if (!Array.isArray(raw)) return [];
+  const out: BridgeModelOption[] = [];
+  for (const item of raw) {
+    if (!item || typeof item.id !== 'string' || !item.id.trim() || item.id === 'default' || item.enabled === false) {
+      continue;
+    }
+    const reasoningOptions = Array.isArray(item.reasoningOptions)
+      ? item.reasoningOptions
+          .filter((r): r is { id: string; label: string; enabled?: boolean } =>
+            Boolean(r && typeof r.id === 'string' && r.id !== 'default' && r.enabled !== false),
+          )
+          .map((r) => ({ id: r.id, label: r.label || r.id }))
+      : undefined;
+    const serviceTierOptions = Array.isArray(item.serviceTierOptions)
+      ? item.serviceTierOptions
+          .filter((t): t is { id: string; label: string; enabled?: boolean } =>
+            Boolean(t && typeof t.id === 'string' && t.id !== 'default' && t.enabled !== false),
+          )
+          .map((t) => ({ id: t.id, label: t.label || t.id }))
+      : undefined;
+    out.push({
+      id: item.id,
+      label: item.label || item.id,
+      enabled: true,
+      ...(item.default ? { default: true } : {}),
+      ...(reasoningOptions?.length ? { reasoningOptions } : {}),
+      ...(serviceTierOptions?.length ? { serviceTierOptions } : {}),
+    });
+  }
+  return out;
+}
+
+export function registerWorkbenchLocalRoutes(
+  app: Express,
+  dataDir: string,
+  options?: WorkbenchLocalRouteOptions,
+) {
   const directory = path.join(dataDir, 'workbench');
   const writes = new Map<string, Promise<unknown>>();
   let login: ReturnType<typeof beginCodexLogin> | undefined;
+  let cleanCodexModelsCache: { models: BridgeModelOption[]; fetchedAt: number } | null = null;
 
   const checkCodexStatus = (): Promise<BridgeProviderStatus> =>
     new Promise((resolve) => {
@@ -206,6 +423,481 @@ export function registerWorkbenchLocalRoutes(app: Express, dataDir: string) {
         resolve({ installed, connected: false });
       });
     });
+
+  const getBridgeAgents = async (): Promise<BridgeAgentInfo[]> => {
+    const [detected, codexStatus, claudeStatus, agyStatus] = await Promise.all([
+      options?.detectAgents ? options.detectAgents().catch(() => []) : Promise.resolve([]),
+      checkCodexStatus(),
+      checkClaudeStatus(),
+      checkAntigravityStatus(),
+    ]);
+
+    const statusById: Record<BridgeProviderId, BridgeProviderStatus> = {
+      codex: codexStatus,
+      claude: claudeStatus,
+      antigravity: agyStatus,
+    };
+    const defaultMeta: Record<BridgeProviderId, { name: string; bin: string }> = {
+      codex: { name: 'Codex', bin: 'codex' },
+      claude: { name: 'Claude Code', bin: 'claude' },
+      antigravity: { name: 'Antigravity', bin: 'agy' },
+    };
+
+    let cleanCodexModels: BridgeModelOption[] | null = null;
+    if (codexStatus.installed && codexStatus.connected) {
+      const now = Date.now();
+      if (cleanCodexModelsCache && now - cleanCodexModelsCache.fetchedAt < 5 * 60_000) {
+        cleanCodexModels = cleanCodexModelsCache.models;
+      } else if (await hasCustomCodexCatalogOverride()) {
+        const probed = await probeCleanCodexModels();
+        if (probed && probed.length > 0) {
+          cleanCodexModelsCache = { models: probed, fetchedAt: now };
+          cleanCodexModels = probed;
+        }
+      }
+    }
+
+    return BRIDGE_AGENT_IDS.map<BridgeAgentInfo>((id) => {
+      const entry = detected.find((a) => a.id === id);
+      const status = statusById[id];
+      const available = Boolean(entry?.available ?? status.installed);
+      const authStatus: 'ok' | 'missing' | 'unknown' =
+        status.connected
+          ? 'ok'
+          : entry?.authStatus === 'ok'
+            ? 'ok'
+            : available
+              ? 'missing'
+              : 'unknown';
+      const detectedModels = compactModelOptions(entry?.models);
+      const models = id === 'codex' && cleanCodexModels ? cleanCodexModels : detectedModels;
+      const reasoningOptions = Array.isArray(entry?.reasoningOptions)
+        ? entry.reasoningOptions
+            .filter((r): r is { id: string; label: string; enabled?: boolean } =>
+              Boolean(r && typeof r.id === 'string' && r.id !== 'default' && r.enabled !== false),
+            )
+            .map((r) => ({ id: r.id, label: r.label || r.id }))
+        : undefined;
+
+      return {
+        id,
+        name: entry?.name || defaultMeta[id].name,
+        bin: entry?.bin || defaultMeta[id].bin,
+        available,
+        authStatus,
+        models,
+        ...(reasoningOptions?.length ? { reasoningOptions } : {}),
+      };
+    });
+  };
+
+  const cancelCloudPrompt = (state: BridgeRunState) => {
+    state.canceled = true;
+    const child = state.child;
+    if (child && !child.killed) {
+      try { child.kill('SIGTERM'); } catch { /* ignore */ }
+      const killer = setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch { /* ignore */ }
+      }, 2_000);
+      killer.unref?.();
+    }
+  };
+
+  const runCodexExec = async (
+    tmpDir: string,
+    req: BridgeRunRequest,
+    imagePaths: string[],
+    overrideModel: string | null,
+    state: BridgeRunState,
+    onDelta: (patch: { text?: string; stage?: string }) => void,
+  ): Promise<{ ok: boolean; text: string; error?: string; modelNotFound?: boolean }> => {
+    const args = [
+      'exec',
+      '--json',
+      '--ephemeral',
+      '--skip-git-repo-check',
+      '--ignore-user-config',
+      '--sandbox',
+      req.mode === 'Build' ? 'workspace-write' : 'read-only',
+      '-C',
+      tmpDir,
+    ];
+    if (overrideModel && overrideModel !== 'default') {
+      args.push('-m', overrideModel);
+    }
+    if (req.reasoning && req.reasoning !== 'default') {
+      args.push('-c', `model_reasoning_effort="${req.reasoning.replace(/"/g, '')}"`);
+    }
+    if (req.serviceTier && req.serviceTier !== 'default') {
+      args.push('-c', `service_tier="${req.serviceTier.replace(/"/g, '')}"`);
+    }
+    for (const img of imagePaths) {
+      args.push('-i', img);
+    }
+
+    return new Promise((resolve) => {
+      const child = spawn('codex', args, { cwd: tmpDir, stdio: ['pipe', 'pipe', 'pipe'] });
+      state.child = child;
+      const rl = createInterface({ input: child.stdout });
+      let finalText = '';
+      let lastError = '';
+      let stderrTail = '';
+      let settled = false;
+
+      const finish = (result: { ok: boolean; text: string; error?: string; modelNotFound?: boolean }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        rl.close();
+        resolve(result);
+      };
+
+      const timer = setTimeout(() => {
+        try { child.kill('SIGTERM'); } catch { /* ignore */ }
+        finish({ ok: false, text: finalText, error: 'Codex timed out after 3 minutes.' });
+      }, RUN_TIMEOUT_MS);
+      timer.unref?.();
+
+      child.stderr.on('data', (chunk: Buffer) => {
+        stderrTail = (stderrTail + chunk.toString('utf8')).slice(-2000);
+      });
+
+      rl.on('line', (line) => {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('{')) return;
+        try {
+          const ev = JSON.parse(trimmed) as {
+            type?: string;
+            message?: string;
+            error?: { message?: string };
+            item?: {
+              type?: string;
+              text?: string;
+              command?: string;
+              changes?: Array<{ path?: string }>;
+            };
+          };
+          if (ev.type === 'turn.started') {
+            onDelta({ stage: 'Thinking…' });
+          } else if (ev.type === 'item.completed' || ev.type === 'item.updated') {
+            const item = ev.item;
+            if (item?.type === 'agent_message' && typeof item.text === 'string' && item.text.trim()) {
+              finalText = item.text.trim();
+              onDelta({ text: finalText });
+            } else if (item?.type === 'file_change' && Array.isArray(item.changes)) {
+              const first = item.changes[0]?.path;
+              onDelta({ stage: first ? `Editing ${path.basename(first)}…` : 'Editing files…' });
+            } else if (item?.type === 'command_execution') {
+              onDelta({ stage: 'Inspecting project files…' });
+            }
+          } else if (ev.type === 'error' && typeof ev.message === 'string') {
+            lastError = ev.message;
+          } else if (ev.type === 'turn.failed' && typeof ev.error?.message === 'string') {
+            lastError = ev.error.message;
+          }
+        } catch {
+          // ignore malformed JSONL
+        }
+      });
+
+      child.once('error', (err) => {
+        finish({ ok: false, text: finalText, error: `Could not launch Codex CLI: ${err.message}` });
+      });
+
+      child.once('close', (code) => {
+        if (state.canceled) {
+          finish({ ok: false, text: finalText, error: 'Stopped.' });
+          return;
+        }
+        const modelNotFound = /model_not_found|model_not_in_accessible_catalog/i.test(lastError);
+        if (code === 0 && !lastError) {
+          finish({ ok: true, text: finalText });
+          return;
+        }
+        let cleanError = lastError || stderrTail.trim() || `Codex exited with code ${code ?? 'unknown'}.`;
+        try {
+          const nested = JSON.parse(lastError) as { error?: { message?: string } };
+          if (nested.error?.message) cleanError = nested.error.message;
+        } catch {
+          // keep raw error
+        }
+        finish({ ok: false, text: finalText, error: cleanError, modelNotFound });
+      });
+
+      child.stdin.on('error', () => {});
+      child.stdin.end(req.prompt);
+    });
+  };
+
+  const runClaudeExec = async (
+    tmpDir: string,
+    req: BridgeRunRequest,
+    state: BridgeRunState,
+    onDelta: (patch: { text?: string; stage?: string }) => void,
+  ): Promise<{ ok: boolean; text: string; error?: string }> => {
+    const args = ['-p', '--output-format', 'stream-json', '--verbose'];
+    if (req.mode === 'Build') {
+      args.push('--permission-mode', 'acceptEdits');
+    }
+    if (req.model && req.model !== 'default') {
+      args.push('--model', req.model);
+    }
+
+    return new Promise((resolve) => {
+      const child = spawn('claude', args, { cwd: tmpDir, stdio: ['pipe', 'pipe', 'pipe'] });
+      state.child = child;
+      const rl = createInterface({ input: child.stdout });
+      let finalText = '';
+      let stderrTail = '';
+      let settled = false;
+
+      const finish = (result: { ok: boolean; text: string; error?: string }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        rl.close();
+        resolve(result);
+      };
+
+      const timer = setTimeout(() => {
+        try { child.kill('SIGTERM'); } catch { /* ignore */ }
+        finish({ ok: false, text: finalText, error: 'Claude Code timed out after 3 minutes.' });
+      }, RUN_TIMEOUT_MS);
+      timer.unref?.();
+
+      child.stderr.on('data', (chunk: Buffer) => {
+        stderrTail = (stderrTail + chunk.toString('utf8')).slice(-2000);
+      });
+
+      rl.on('line', (line) => {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('{')) return;
+        try {
+          const ev = JSON.parse(trimmed) as {
+            type?: string;
+            result?: string;
+            is_error?: boolean;
+            message?: { content?: Array<{ type?: string; text?: string; name?: string }> };
+          };
+          if (ev.type === 'assistant' && Array.isArray(ev.message?.content)) {
+            const parts = ev.message.content
+              .filter((c) => c.type === 'text' && typeof c.text === 'string')
+              .map((c) => c.text!)
+              .join('');
+            if (parts.trim()) {
+              finalText = parts.trim();
+              onDelta({ text: finalText });
+            } else if (ev.message.content.some((c) => c.type === 'tool_use')) {
+              onDelta({ stage: 'Editing files…' });
+            }
+          } else if (ev.type === 'result' && typeof ev.result === 'string' && ev.result.trim()) {
+            finalText = ev.result.trim();
+            onDelta({ text: finalText });
+          }
+        } catch {
+          // ignore malformed lines
+        }
+      });
+
+      child.once('error', (err) => {
+        finish({ ok: false, text: finalText, error: `Could not launch Claude Code CLI: ${err.message}` });
+      });
+
+      child.once('close', (code) => {
+        if (state.canceled) return finish({ ok: false, text: finalText, error: 'Stopped.' });
+        if (code === 0) return finish({ ok: true, text: finalText });
+        finish({ ok: false, text: finalText, error: stderrTail.trim() || `Claude Code exited with code ${code ?? 'unknown'}.` });
+      });
+
+      child.stdin.on('error', () => {});
+      child.stdin.end(req.prompt);
+    });
+  };
+
+  const runAntigravityExec = async (
+    tmpDir: string,
+    req: BridgeRunRequest,
+    state: BridgeRunState,
+    onDelta: (patch: { text?: string; stage?: string }) => void,
+  ): Promise<{ ok: boolean; text: string; error?: string }> => {
+    const args = ['--input-format', 'stream-json', '--output-format', 'stream-json'];
+
+    return new Promise((resolve) => {
+      const child = spawn('agy', args, { cwd: tmpDir, stdio: ['pipe', 'pipe', 'pipe'] });
+      state.child = child;
+      const rl = createInterface({ input: child.stdout });
+      let finalText = '';
+      let stderrTail = '';
+      let settled = false;
+
+      const finish = (result: { ok: boolean; text: string; error?: string }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        rl.close();
+        resolve(result);
+      };
+
+      const timer = setTimeout(() => {
+        try { child.kill('SIGTERM'); } catch { /* ignore */ }
+        finish({ ok: false, text: finalText, error: 'Antigravity timed out after 3 minutes.' });
+      }, RUN_TIMEOUT_MS);
+      timer.unref?.();
+
+      child.stderr.on('data', (chunk: Buffer) => {
+        stderrTail = (stderrTail + chunk.toString('utf8')).slice(-2000);
+      });
+
+      rl.on('line', (line) => {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('{')) return;
+        try {
+          const ev = JSON.parse(trimmed) as {
+            event?: string;
+            type?: string;
+            text?: string;
+            delta?: string;
+            message?: { content?: string };
+          };
+          const chunk =
+            typeof ev.delta === 'string'
+              ? ev.delta
+              : typeof ev.text === 'string'
+                ? ev.text
+                : typeof ev.message?.content === 'string'
+                  ? ev.message.content
+                  : '';
+          if (chunk) {
+            finalText = ev.delta ? finalText + chunk : chunk;
+            onDelta({ text: finalText.trim() });
+          }
+        } catch {
+          // ignore malformed lines
+        }
+      });
+
+      child.once('error', (err) => {
+        finish({ ok: false, text: finalText, error: `Could not launch Antigravity CLI: ${err.message}` });
+      });
+
+      child.once('close', (code) => {
+        if (state.canceled) return finish({ ok: false, text: finalText, error: 'Stopped.' });
+        if (code === 0) return finish({ ok: true, text: finalText.trim() });
+        finish({ ok: false, text: finalText.trim(), error: stderrTail.trim() || `Antigravity exited with code ${code ?? 'unknown'}.` });
+      });
+
+      child.stdin.on('error', () => {});
+      child.stdin.end(`${JSON.stringify({ event: 'user', message: { content: req.prompt } })}\n`);
+    });
+  };
+
+  const runCloudPrompt = async (
+    req: BridgeRunRequest,
+    runState: BridgeRunState,
+    onDelta: (patch: { text?: string; stage?: string }) => void,
+  ): Promise<BridgeRunResult> => {
+    const entries = Object.entries(req.files ?? {});
+    if (entries.length === 0 || entries.length > MAX_BRIDGE_FILES) {
+      return { ok: false, status: 'failed', text: '', files: {}, error: 'Invalid project files.' };
+    }
+    let totalBytes = 0;
+    for (const [filePath, content] of entries) {
+      if (!SAFE_PROJECT_FILE_RE.test(filePath) || typeof content !== 'string') {
+        return { ok: false, status: 'failed', text: '', files: {}, error: `Unsupported file path: ${filePath}` };
+      }
+      totalBytes += Buffer.byteLength(content, 'utf8');
+      if (totalBytes > MAX_BRIDGE_PROJECT_BYTES) {
+        return { ok: false, status: 'failed', text: '', files: {}, error: 'Project files exceed the local bridge size limit.' };
+      }
+    }
+
+    const runsRoot = path.join(directory, 'cloud-runs');
+    await mkdir(runsRoot, { recursive: true, mode: 0o700 });
+    const tmpDir = await mkdtemp(path.join(runsRoot, 'run-'));
+
+    try {
+      onDelta({ stage: 'Preparing local workspace…' });
+      for (const [filePath, content] of entries) {
+        const dest = path.join(tmpDir, filePath);
+        await mkdir(path.dirname(dest), { recursive: true });
+        await writeFile(dest, content, 'utf8');
+      }
+
+      const imagePaths: string[] = [];
+      const attachmentRefs: string[] = [];
+      if (Array.isArray(req.attachments) && req.attachments.length > 0) {
+        const attachDir = path.join(tmpDir, 'attachments');
+        await mkdir(attachDir, { recursive: true });
+        for (let i = 0; i < Math.min(req.attachments.length, 10); i += 1) {
+          const item = req.attachments[i] as BridgeAttachmentPayload;
+          const safeName = `${i + 1}-${sanitizeAttachmentName(typeof item?.name === 'string' ? item.name : '', i)}`;
+          const dest = path.join(attachDir, safeName);
+          if (typeof item?.base64 === 'string' && item.base64) {
+            const buf = Buffer.from(item.base64, 'base64');
+            if (buf.length <= MAX_ATTACHMENT_BYTES) {
+              await writeFile(dest, buf);
+              attachmentRefs.push(`attachments/${safeName}`);
+              if (IMAGE_EXT_RE.test(safeName) || (typeof item.mimeType === 'string' && item.mimeType.startsWith('image/'))) {
+                imagePaths.push(dest);
+              }
+            }
+          } else if (typeof item?.text === 'string') {
+            if (Buffer.byteLength(item.text, 'utf8') <= MAX_ATTACHMENT_BYTES) {
+              await writeFile(dest, item.text, 'utf8');
+              attachmentRefs.push(`attachments/${safeName}`);
+            }
+          }
+        }
+      }
+
+      if (runState.canceled) {
+        return { ok: false, status: 'canceled', text: 'Stopped.', files: {} };
+      }
+
+      const effectivePrompt = attachmentRefs.length > 0
+        ? `${req.prompt}\n\nAttached files saved in workspace: ${attachmentRefs.join(', ')}. Inspect them as reference material.`
+        : req.prompt;
+      const effectiveReq: BridgeRunRequest = { ...req, prompt: effectivePrompt };
+
+      onDelta({ stage: `Running ${req.agentId === 'codex' ? 'Codex' : req.agentId === 'claude' ? 'Claude Code' : 'Antigravity'}…` });
+
+      let outcome: { ok: boolean; text: string; error?: string; modelNotFound?: boolean };
+      if (req.agentId === 'codex') {
+        outcome = await runCodexExec(tmpDir, effectiveReq, imagePaths, req.model ?? null, runState, onDelta);
+        if (!outcome.ok && outcome.modelNotFound && req.model && !runState.canceled) {
+          onDelta({ stage: 'Retrying with default ChatGPT Codex model…' });
+          outcome = await runCodexExec(tmpDir, effectiveReq, imagePaths, null, runState, onDelta);
+        }
+      } else if (req.agentId === 'claude') {
+        outcome = await runClaudeExec(tmpDir, effectiveReq, runState, onDelta);
+      } else {
+        outcome = await runAntigravityExec(tmpDir, effectiveReq, runState, onDelta);
+      }
+
+      if (runState.canceled) {
+        return { ok: false, status: 'canceled', text: outcome.text || 'Stopped.', files: {} };
+      }
+      if (!outcome.ok) {
+        return { ok: false, status: 'failed', text: outcome.text, files: {}, error: outcome.error };
+      }
+
+      const changedFiles: Record<string, string> = {};
+      if (req.mode === 'Build') {
+        const afterFiles = await readPreviewFilesRecursive(tmpDir);
+        for (const [filePath, content] of Object.entries(afterFiles)) {
+          if (req.files[filePath] !== content) {
+            changedFiles[filePath] = content;
+          }
+        }
+      }
+
+      const changedCount = Object.keys(changedFiles).length;
+      const summary = outcome.text || (changedCount > 0 ? `Updated ${changedCount} ${changedCount === 1 ? 'file' : 'files'}.` : 'Done.');
+      return { ok: true, status: 'succeeded', text: summary, files: changedFiles };
+    } finally {
+      void rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+  };
 
   const startProviderLogin = async (provider: BridgeProviderId): Promise<BridgeLoginResult> => {
     if (provider === 'codex') {
@@ -282,6 +974,7 @@ export function registerWorkbenchLocalRoutes(app: Express, dataDir: string) {
       ]);
       return { codex, claude, antigravity };
     },
+    getAgents: getBridgeAgents,
     startLogin: startProviderLogin,
   });
   void cloudBridge.start();
@@ -290,6 +983,69 @@ export function registerWorkbenchLocalRoutes(app: Express, dataDir: string) {
   app.get('/api/workbench/bridge-health', requireWorkbenchBridgeRequest, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true, bridge: 'proto-local', version: '0.25.1' });
+  });
+
+  app.options('/api/workbench/bridge-agents', requireWorkbenchBridgeRequest);
+  app.get('/api/workbench/bridge-agents', requireWorkbenchBridgeRequest, async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const agents = await getBridgeAgents();
+    res.json({ ok: true, agents });
+  });
+
+  app.options('/api/workbench/bridge-run', requireWorkbenchBridgeRequest);
+  app.post('/api/workbench/bridge-run', requireWorkbenchBridgeRequest, async (req, res) => {
+    if (!allowedBridgeOrigin(req.get('origin')) || !req.is('application/json')) {
+      return sendApiError(res, 403, 'FORBIDDEN', 'A trusted Workbench origin is required to run the local agent.');
+    }
+    const body = (req.body ?? {}) as Partial<BridgeRunRequest>;
+    const runId = typeof body.runId === 'string' && body.runId.trim() ? body.runId.trim() : randomUUID();
+    const agentId = body.agentId;
+    const mode = body.mode;
+    const prompt = typeof body.prompt === 'string' ? body.prompt : '';
+    const files = body.files && typeof body.files === 'object' && !Array.isArray(body.files)
+      ? body.files as Record<string, string>
+      : {};
+    if (
+      (agentId !== 'codex' && agentId !== 'claude' && agentId !== 'antigravity') ||
+      (mode !== 'Build' && mode !== 'Ask' && mode !== 'Plan') ||
+      !prompt.trim()
+    ) {
+      return res.status(400).json({ ok: false, error: 'Invalid prompt request.' });
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+    res.flushHeaders?.();
+
+    const writeLine = (frame: Record<string, unknown>) => {
+      if (res.writableEnded) return;
+      try { res.write(`${JSON.stringify(frame)}\n`); } catch { /* ignore */ }
+    };
+
+    const runState: BridgeRunState = { canceled: false };
+    res.on('close', () => {
+      if (!res.writableEnded) cancelCloudPrompt(runState);
+    });
+
+    const result = await runCloudPrompt(
+      {
+        runId,
+        agentId,
+        mode,
+        prompt,
+        model: typeof body.model === 'string' ? body.model : null,
+        reasoning: typeof body.reasoning === 'string' ? body.reasoning : null,
+        serviceTier: typeof body.serviceTier === 'string' ? body.serviceTier : null,
+        files,
+        attachments: Array.isArray(body.attachments) ? body.attachments : undefined,
+      },
+      runState,
+      (patch) => writeLine({ type: 'delta', ...patch }),
+    ).catch((): BridgeRunResult => ({
+      ok: false, status: 'failed', text: '', files: {}, error: 'Could not complete the local agent run.',
+    }));
+    writeLine({ type: 'done', ...result });
+    res.end();
   });
 
   app.get('/api/workbench/bridge-pair', requireWorkbenchBridgeRequest, async (req, res) => {

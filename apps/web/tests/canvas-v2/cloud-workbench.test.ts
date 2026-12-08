@@ -89,7 +89,7 @@ describe('Cloud Workbench', () => {
       new Response(JSON.stringify({ ok: true, version: '0.25.1' }), { status: 200 }),
     );
     const cloudReachable = await probeLocalBridge({ cloudMode: true });
-    expect(cloudReachable).toEqual({ reachable: true, baseUrl: LOCAL_BRIDGE_ORIGIN, version: '0.25.1' });
+    expect(cloudReachable).toEqual({ reachable: true, baseUrl: LOCAL_BRIDGE_ORIGIN, transport: 'direct', version: '0.25.1' });
 
     fetchSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     const cloudOffline = await probeLocalBridge({ cloudMode: true });

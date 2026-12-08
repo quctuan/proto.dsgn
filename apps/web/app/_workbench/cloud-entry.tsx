@@ -103,8 +103,9 @@ function CloudWorkspace({
     try {
       window.localStorage.setItem(LOCAL_AI_ONBOARDED_KEY, '1');
       if (preferredAgent) {
-        const existing = window.localStorage.getItem('proto.dsgn:model');
-        if (!existing) {
+        const raw = window.localStorage.getItem('proto.dsgn:model');
+        const parsed = raw ? (JSON.parse(raw) as { agentId?: string } | null) : null;
+        if (!parsed || !parsed.agentId || parsed.agentId === 'api') {
           window.localStorage.setItem(
             'proto.dsgn:model',
             JSON.stringify({ agentId: preferredAgent, modelId: '', reasoning: '', serviceTier: '' }),
@@ -166,6 +167,9 @@ function CloudWorkspace({
         key={connection.session.user.id + project}
         id={project}
         aiAvailable={connection.aiAvailable}
+        supabase={connection.auth}
+        userId={connection.session.user.id}
+        userEmail={connection.session.user.email}
         onOpenAiAccounts={() => setShowAiOnboarding(true)}
       />
     )
@@ -193,22 +197,24 @@ function WorkspaceShell({
   return (
     <main className={styles.workspace}>
       <header className={styles.header}>
-        <a href="/" aria-label="proto.dsgn" className={styles.brandLink}>
-          <ProtoWordmark size={19} fontSize={15} />
-        </a>
-        {(email || onOpenAiAccounts || onSignOut) && (
+        <div className={styles.headerLeft}>
+          {email && <span className={styles.userEmail} title={email}>{email}</span>}
+          <a href="/" aria-label="proto.dsgn" className={styles.brandLink}>
+            <ProtoWordmark size={19} fontSize={15} />
+          </a>
+        </div>
+        {(onOpenAiAccounts || onSignOut) && (
           <div className={styles.headerRight}>
-            {email && <span className={styles.userEmail} title={email}>{email}</span>}
-            {onOpenAiAccounts && (
-              <button type="button" className={styles.ghostCta} onClick={onOpenAiAccounts}>
-                <UserCircle size={15} />
-                <span>AI accounts</span>
-              </button>
-            )}
             {onSignOut && (
               <button type="button" className={styles.ghostCta} onClick={onSignOut}>
                 <SignOut size={14} />
                 <span>Sign out</span>
+              </button>
+            )}
+            {onOpenAiAccounts && (
+              <button type="button" className={styles.ghostCta} onClick={onOpenAiAccounts}>
+                <UserCircle size={15} />
+                <span>AI accounts</span>
               </button>
             )}
           </div>
@@ -726,10 +732,16 @@ function ProjectList({
 function CloudProjectEntry({
   id,
   aiAvailable,
+  supabase,
+  userId,
+  userEmail,
   onOpenAiAccounts,
 }: {
   id: string;
   aiAvailable: boolean;
+  supabase: SupabaseClient;
+  userId: string;
+  userEmail?: string;
   onOpenAiAccounts: () => void;
 }) {
   const [source, setSource] = useState<WorkbenchSource>();
@@ -743,11 +755,18 @@ function CloudProjectEntry({
       if (!active) return;
       const files = revisions?.[0]?.files;
       if (!files) throw new Error('This project has no saved version.');
-      setSource({ id, title: project.title, entry: project.entry_file, catalog: [], files, cloud: { aiAvailable } });
+      setSource({
+        id,
+        title: project.title,
+        entry: project.entry_file,
+        catalog: [],
+        files,
+        cloud: { aiAvailable, userId, userEmail },
+      });
     }).catch(cause => { if (active) setError(message(cause)); });
     return () => { active = false; };
-  }, [id, aiAvailable]);
-  if (source) return <Workbench source={source} onOpenAiAccounts={onOpenAiAccounts} />;
+  }, [id, aiAvailable, userId, userEmail]);
+  if (source) return <Workbench source={source} supabase={supabase} onOpenAiAccounts={onOpenAiAccounts} />;
   return (
     <WorkspaceShell>
       {error ? (

@@ -16,14 +16,61 @@ export interface BridgeProvidersSnapshot {
   antigravity: BridgeProviderStatus;
 }
 
+export interface BridgeModelOption {
+  id: string;
+  label: string;
+  enabled?: boolean;
+  default?: boolean;
+  reasoningOptions?: Array<{ id: string; label: string; enabled?: boolean }>;
+  serviceTierOptions?: Array<{ id: string; label: string; enabled?: boolean }>;
+}
+
+export interface BridgeAgentInfo {
+  id: BridgeProviderId;
+  name: string;
+  bin: string;
+  available: boolean;
+  authStatus?: 'ok' | 'missing' | 'unknown';
+  models: BridgeModelOption[];
+  reasoningOptions?: Array<{ id: string; label: string; enabled?: boolean }>;
+}
+
 export interface BridgeLoginResult {
   ok: boolean;
   status: number;
   data: Record<string, unknown>;
 }
 
+export interface BridgeAttachmentPayload {
+  name: string;
+  mimeType?: string;
+  text?: string;
+  base64?: string;
+}
+
+export interface BridgeRunRequest {
+  runId: string;
+  agentId: BridgeProviderId;
+  mode: 'Build' | 'Ask' | 'Plan';
+  prompt: string;
+  model?: string | null;
+  reasoning?: string | null;
+  serviceTier?: string | null;
+  files: Record<string, string>;
+  attachments?: BridgeAttachmentPayload[] | undefined;
+}
+
+export interface BridgeRunResult {
+  ok: boolean;
+  status: 'succeeded' | 'failed' | 'canceled';
+  text: string;
+  files: Record<string, string>;
+  error?: string | undefined;
+}
+
 export interface BridgeHandlers {
   getProviders: () => Promise<BridgeProvidersSnapshot>;
+  getAgents?: () => Promise<BridgeAgentInfo[]>;
   startLogin: (provider: BridgeProviderId) => Promise<BridgeLoginResult>;
 }
 
@@ -117,7 +164,12 @@ class SupabaseRelayConnection {
     return this.waitForJoin(topic, 6_000);
   }
 
-  broadcastStatus(channel: string, providers: BridgeProvidersSnapshot, requestId?: string): void {
+  broadcastStatus(
+    channel: string,
+    providers: BridgeProvidersSnapshot,
+    agents?: BridgeAgentInfo[],
+    requestId?: string,
+  ): void {
     const topic = `realtime:proto:bridge:${channel}`;
     this.sendBroadcast(topic, 'bridge:status', {
       ...(requestId ? { requestId } : {}),
@@ -125,6 +177,7 @@ class SupabaseRelayConnection {
       bridge: 'proto-local',
       version: '0.25.1',
       providers,
+      ...(agents ? { agents } : {}),
     });
   }
 
@@ -298,13 +351,27 @@ class SupabaseRelayConnection {
     const requestId = typeof inner.requestId === 'string' ? inner.requestId : undefined;
 
     if (event === 'bridge:ping') {
-      const providers = await this.handlers.getProviders();
+      const [providers, agents] = await Promise.all([
+        this.handlers.getProviders(),
+        this.handlers.getAgents ? this.handlers.getAgents().catch(() => undefined) : Promise.resolve(undefined),
+      ]);
       this.sendBroadcast(topic, 'bridge:status', {
         ...(requestId ? { requestId } : {}),
         ok: true,
         bridge: 'proto-local',
         version: '0.25.1',
         providers,
+        ...(agents ? { agents } : {}),
+      });
+      return;
+    }
+
+    if (event === 'bridge:agents') {
+      const agents = this.handlers.getAgents ? await this.handlers.getAgents().catch(() => []) : [];
+      this.sendBroadcast(topic, 'bridge:agents-result', {
+        ...(requestId ? { requestId } : {}),
+        ok: true,
+        agents,
       });
       return;
     }
@@ -381,11 +448,14 @@ export class WorkbenchCloudBridge {
 
     const conn = this.getOrCreateConnection(config.url, config.key);
     await conn.addChannel(options.channel);
-    const providers = await this.handlers.getProviders();
-    conn.broadcastStatus(options.channel, providers);
+    const [providers, agents] = await Promise.all([
+      this.handlers.getProviders(),
+      this.handlers.getAgents ? this.handlers.getAgents().catch(() => undefined) : Promise.resolve(undefined),
+    ]);
+    conn.broadcastStatus(options.channel, providers, agents);
     // Broadcast once more briefly afterward in case the browser subscribed slightly after popup opened.
     const followUp = setTimeout(() => {
-      conn.broadcastStatus(options.channel, providers);
+      conn.broadcastStatus(options.channel, providers, agents);
     }, 600);
     followUp.unref?.();
     return providers;

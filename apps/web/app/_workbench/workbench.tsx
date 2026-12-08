@@ -44,9 +44,26 @@ import {
 import type { ManualEditTarget } from '../../src/edit-mode/types';
 import { isVisualEditAttribute, visualEditCssName, type VisualEditChange } from '../../src/edit-mode/visual-edit';
 import type { ProjectFile } from '../../src/types';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentInfo, ChatMessage } from '@open-design/contracts';
 import { fetchAgents, writeProjectTextFileDetailed } from '../../src/providers/registry';
-import { createWorkbenchProject, readWorkbenchFiles, runCloudWorkbenchAgent, runWorkbenchAgent, syncWorkbenchFiles, type WorkbenchProject, type WorkbenchTurnRequest } from './agent-run';
+import {
+  fetchDirectBridgeAgents,
+  getExistingBridgeChannelId,
+  probeLocalBridge,
+  probeRelayBridge,
+} from '../../src/runtime/local-ai-bridge';
+import {
+  createWorkbenchProject,
+  readWorkbenchFiles,
+  runCloudWorkbenchAgent,
+  runLocalBridgeWorkbenchAgent,
+  runWorkbenchAgent,
+  syncWorkbenchFiles,
+  type LocalBridgeTransport,
+  type WorkbenchProject,
+  type WorkbenchTurnRequest,
+} from './agent-run';
 import { atlasScreens, initialFiles, renderScreen, screenFile, screenName, type FileName, type Files, type Screen } from './fixture';
 import {
   findOidByStructuralPath,
@@ -57,7 +74,7 @@ import {
 } from './react-screen-bridge';
 import styles from './workbench.module.css';
 import { applyRemoteSnapshot, loadLocalState, saveLocalState } from './local-state';
-import { subscribeProjectRealtime, type OnlineCollaborator, type ProjectRealtimeHandle } from '../../src/runtime/cloud-realtime';
+import { collaboratorColor, collaboratorInitials, subscribeProjectRealtime, type OnlineCollaborator, type ProjectRealtimeHandle } from '../../src/runtime/cloud-realtime';
 import { Button as ArcButton } from './arc/button';
 import { AgentComposer, type ComposerOptions, type ElementMention } from './agent-composer';
 import { loadWorkbenchBoard, ScreensBoard } from './screens-board';
@@ -100,7 +117,58 @@ export interface WorkbenchSource {
   entry: string;
   previewBase?: string;
   conversationId?: string;
-  cloud?: { aiAvailable: boolean };
+  cloud?: { aiAvailable: boolean; userId?: string; userEmail?: string };
+}
+
+const LOCAL_AGENT_PLACEHOLDERS: readonly Pick<AgentInfo, 'id' | 'name' | 'bin'>[] = [
+  { id: 'codex', name: 'Codex', bin: 'codex' },
+  { id: 'claude', name: 'Claude Code', bin: 'claude' },
+  { id: 'antigravity', name: 'Antigravity', bin: 'antigravity' },
+];
+
+function buildCloudAgentList(localAgents: AgentInfo[], aiAvailable: boolean): AgentInfo[] {
+  const byId = new Map<string, AgentInfo>();
+  for (const agent of localAgents) byId.set(agent.id, agent);
+  const merged: AgentInfo[] = LOCAL_AGENT_PLACEHOLDERS.map((placeholder) => {
+    const found = byId.get(placeholder.id);
+    return found ?? { ...placeholder, available: false, models: [] };
+  });
+  merged.push({
+    id: 'api',
+    name: 'Cloud API',
+    bin: '',
+    available: aiAvailable,
+    models: aiAvailable ? [{ id: 'gpt-5-mini', label: 'Cloud Default' }] : [],
+  });
+  return merged;
+}
+
+function resolvePreferredModelChoice(
+  agents: AgentInfo[],
+  current: WorkbenchModelChoice,
+  cloud: boolean,
+): WorkbenchModelChoice {
+  const priority: WorkbenchAgentId[] = cloud
+    ? ['codex', 'claude', 'antigravity', 'api']
+    : ['codex', 'claude', 'antigravity'];
+  let targetAgent = current.agentId;
+  if (workbenchAgentStatus(agents, targetAgent) !== 'ready') {
+    const ready = priority.find((id) => workbenchAgentStatus(agents, id) === 'ready');
+    if (ready) targetAgent = ready;
+  }
+  const agent = agents.find((item) => item.id === targetAgent);
+  const models = (agent?.models ?? []).filter((item) => item.id !== 'default' && item.enabled !== false);
+  const hasCurrentModel = targetAgent === current.agentId && Boolean(current.modelId) && models.some((item) => item.id === current.modelId);
+  const nextModelId = hasCurrentModel ? current.modelId : (models[0]?.id ?? '');
+  if (targetAgent === current.agentId && nextModelId === current.modelId) {
+    return current;
+  }
+  return {
+    agentId: targetAgent,
+    modelId: nextModelId,
+    reasoning: targetAgent === current.agentId && nextModelId === current.modelId ? current.reasoning : '',
+    serviceTier: targetAgent === current.agentId && nextModelId === current.modelId ? current.serviceTier : '',
+  };
 }
 const panelTabs = [
   { id: 'agent', title: 'Agent', icon: MessageSquare },
@@ -145,10 +213,12 @@ function IconButton({ children, label, active, onClick }: { children: ReactNode;
 export function Workbench({
   initialTab = 'Preview',
   source,
+  supabase,
   onOpenAiAccounts,
 }: {
   initialTab?: Tab;
   source?: WorkbenchSource;
+  supabase?: SupabaseClient;
   onOpenAiAccounts?: () => void;
 }) {
   const cloud = source?.cloud;
@@ -183,15 +253,17 @@ export function Workbench({
   const registerVisual = useCallback((controls: VisualEditControls | null) => { visualControls.current = controls; }, []);
   const [prompt, setPrompt] = useState('');
   const [mentions, setMentions] = useState<ElementMention[]>([]);
-  const [modelChoice, setModelChoice] = useState(() => defaultWorkbenchModel(cloud ? 'api' : 'codex'));
+  const [modelChoice, setModelChoice] = useState(() => defaultWorkbenchModel(cloud ? 'codex' : 'codex'));
+  const modelChoiceRef = useRef(modelChoice);
+  modelChoiceRef.current = modelChoice;
   const { agentId } = modelChoice;
-  const [agents, setAgents] = useState<AgentInfo[] | null>(() => cloud
-    ? [{ id: 'api', name: 'Cloud API', bin: '', available: cloud.aiAvailable }]
-    : null);
+  const [agents, setAgents] = useState<AgentInfo[] | null>(null);
   const [agentCheckFailed, setAgentCheckFailed] = useState(false);
   const agentCheck = useRef<Promise<void> | null>(null);
+  const bridgeTransportRef = useRef<LocalBridgeTransport | null>(null);
   const agentConnection = workbenchAgentStatus(agents, agentId);
   const [runState, setRunState] = useState<'idle' | 'preparing' | 'running'>('idle');
+  const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const projectRef = useRef<WorkbenchProject | null>(source?.conversationId ? {
     id: source.id, conversationId: source.conversationId, synced: { ...source.files },
   } : null);
@@ -293,17 +365,64 @@ export function Workbench({
     });
   }, []);
 
+  const probeCloudLocalBridge = useCallback(async (): Promise<{ agents: AgentInfo[]; transport: LocalBridgeTransport | null }> => {
+    const direct = await probeLocalBridge({ cloudMode: true, timeoutMs: 1_500 });
+    if (direct.reachable) {
+      const directAgents = await fetchDirectBridgeAgents({ origin: direct.baseUrl, timeoutMs: 4_000 });
+      if (directAgents !== null) {
+        return {
+          agents: directAgents,
+          transport: { transport: 'direct', baseUrl: direct.baseUrl },
+        };
+      }
+    }
+    if (supabase) {
+      const channelId = getExistingBridgeChannelId();
+      if (channelId) {
+        const relay = await probeRelayBridge({ supabase, channelId, timeoutMs: 4_000 });
+        if (relay.reachable) {
+          return {
+            agents: relay.agents ?? [],
+            transport: { transport: 'relay' },
+          };
+        }
+      }
+    }
+    return { agents: [], transport: null };
+  }, [supabase]);
+
   const checkConnection = useCallback(() => {
-    if (cloud || agentCheck.current) return;
+    if (agentCheck.current) return;
     setAgentCheckFailed(false);
+    if (cloud) {
+      agentCheck.current = probeCloudLocalBridge().then(({ agents: localAgents, transport }) => {
+        bridgeTransportRef.current = transport;
+        const merged = buildCloudAgentList(localAgents, cloud.aiAvailable);
+        setAgents(merged);
+        const preferred = resolvePreferredModelChoice(merged, modelChoiceRef.current, true);
+        if (preferred !== modelChoiceRef.current) {
+          setModelChoice(preferred);
+        }
+      }).catch(() => {
+        bridgeTransportRef.current = null;
+        const fallback = buildCloudAgentList([], cloud.aiAvailable);
+        setAgents(fallback);
+        setAgentCheckFailed(true);
+      }).finally(() => { agentCheck.current = null; });
+      return;
+    }
     agentCheck.current = fetchAgents({ throwOnError: true }).then(next => {
       setAgents(next);
+      const preferred = resolvePreferredModelChoice(next, modelChoiceRef.current, false);
+      if (preferred !== modelChoiceRef.current) {
+        setModelChoice(preferred);
+      }
       if (workbenchAgentStatus(next, 'codex') === 'ready') setLoginUrl('');
     }).catch(() => {
       setAgents([]);
       setAgentCheckFailed(true);
     }).finally(() => { agentCheck.current = null; });
-  }, [cloud]);
+  }, [cloud, probeCloudLocalBridge]);
 
   function changeModel(choice: WorkbenchModelChoice) {
     if (pendingRun.current) return;
@@ -313,6 +432,19 @@ export function Workbench({
 
   function renderAgentConnection(id: WorkbenchAgentId) {
     const status = workbenchAgentStatus(agents, id);
+    if (cloud) {
+      return <p role="status">
+        {status === 'checking' ? 'Checking local AI bridge…'
+          : id === 'api' ? 'Cloud API is not configured. Connect a local AI account to use your own subscription.'
+          : status === 'signed-out' ? 'Sign in to this local AI account in AI accounts.'
+          : 'Connect Proto Local Agent in AI accounts to use this provider.'}
+        {' '}
+        {onOpenAiAccounts && status !== 'checking' && (
+          <button type="button" onClick={onOpenAiAccounts}>Open AI accounts</button>
+        )}
+        {status !== 'checking' && <> <button type="button" onClick={checkConnection}>Check again</button></>}
+      </p>;
+    }
     return <p role="status">
       {agentCheckFailed ? 'Could not check local agents.'
         : status === 'checking' ? 'Checking connection…'
@@ -349,7 +481,7 @@ export function Workbench({
     try {
       const stored = JSON.parse(localStorage.getItem('proto.dsgn:model') ?? 'null');
       const storedAgent = stored?.agentId ?? localStorage.getItem('proto.dsgn:agent');
-      if (!cloud && isWorkbenchAgent(storedAgent) && storedAgent !== 'api') {
+      if (isWorkbenchAgent(storedAgent) && (cloud || storedAgent !== 'api')) {
         setModelChoice({
           agentId: storedAgent,
           modelId: typeof stored?.modelId === 'string' ? stored.modelId : '',
@@ -470,11 +602,15 @@ export function Workbench({
     // The bridge reads the active tool from the iframe and only rebinds on navigation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc, tab, frameEpoch, localLoaded, panel]);
+  const lastTurnResponse = turns.length ? turns[turns.length - 1]!.response : '';
   useEffect(() => {
-    if (turns.length && conversationRef.current) {
-      conversationRef.current.scrollTop = conversationRef.current.scrollHeight;
+    const el = conversationRef.current;
+    if (!turns.length || !el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distanceFromBottom < 180 || activeTurnId !== null) {
+      el.scrollTop = el.scrollHeight;
     }
-  }, [turns.length, panel, collapsed]);
+  }, [turns.length, lastTurnResponse, panel, collapsed, activeTurnId]);
   useEffect(() => {
     if (!cloud || !source?.id || !localLoaded) return;
     const handle = subscribeProjectRealtime({
@@ -1210,18 +1346,26 @@ export function Workbench({
       response: '',
     };
     let project: WorkbenchProject | undefined;
+    let bridgeTransport: LocalBridgeTransport | null = bridgeTransportRef.current;
     try {
       if (!cloud) {
         project = projectRef.current ?? await createWorkbenchProject(projectTitle);
         projectRef.current = project;
         setAgentProject(project);
         await syncWorkbenchFiles(project, files);
+        await saveLocalState('agent', {
+          project: project ?? null, history: chatHistory.current,
+          turns: [...turns, { ...savedTurn, response: `The conversation was interrupted before ${runAgentName} returned a response.` }],
+        }, source?.id);
+        reportStorageError('Agent');
+      } else if (options.agentId !== 'api' && !bridgeTransport) {
+        const probed = await probeCloudLocalBridge();
+        bridgeTransport = probed.transport;
+        bridgeTransportRef.current = probed.transport;
+        if (!bridgeTransport) {
+          throw new Error('Proto Local Agent is offline. Open AI accounts to reconnect.');
+        }
       }
-      await saveLocalState('agent', {
-        project: project ?? null, history: chatHistory.current,
-        turns: [...turns, { ...savedTurn, response: `The conversation was interrupted before ${runAgentName} returned a response.` }],
-      }, source?.id);
-      reportStorageError('Agent');
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not prepare the agent project.');
       pendingRun.current = null;
@@ -1232,18 +1376,31 @@ export function Workbench({
     const updateTurn = (patch: Partial<Turn>) =>
       setTurns(previous => previous.map(item => item.id === turn.id ? { ...item, ...patch } : item));
     showPanel('Agent');
+    setActiveTurnId(turn.id);
     setTurns(previous => [...previous, savedTurn]);
     setMentions([]);
     setContext([]);
     setRunState('running');
+    if (cloud) {
+      void saveLocalState('agent', {
+        project: null,
+        history: chatHistory.current,
+        turns: [...turns, { ...savedTurn, response: `The conversation was interrupted before ${runAgentName} returned a response.` }],
+      }, source?.id).then(
+        () => reportStorageError('Agent'),
+        error => reportStorageError('Agent', error),
+      );
+    }
 
     void (async () => {
       try {
         const onDelta = (response: string) => updateTurn({ response });
+        const combinedSignal = AbortSignal.any([active.stream.signal, active.cancel.signal]);
         const result = project
           ? await runWorkbenchAgent(project, turn, chatHistory.current, active.stream.signal, active.cancel.signal, onDelta)
-          : await runCloudWorkbenchAgent(projectKey, latest.id, turn, chatHistory.current, files,
-            AbortSignal.any([active.stream.signal, active.cancel.signal]), onDelta);
+          : cloud && options.agentId !== 'api' && bridgeTransport
+            ? await runLocalBridgeWorkbenchAgent(bridgeTransport, turn, chatHistory.current, files, combinedSignal, onDelta)
+            : await runCloudWorkbenchAgent(projectKey, latest.id, turn, chatHistory.current, files, combinedSignal, onDelta);
         const reply = result.error?.message || result.text || (result.status === 'canceled' ? 'Stopped.' : `${runAgentName} returned no message.`);
         updateTurn({ response: reply });
         if (result.status === 'succeeded') {
@@ -1266,6 +1423,7 @@ export function Workbench({
         updateTurn({ response: error instanceof Error ? error.message : `Could not complete the ${runAgentName} run.` });
       } finally {
         pendingRun.current = null;
+        setActiveTurnId(null);
         setRunState('idle');
       }
     })();
@@ -1449,6 +1607,9 @@ export function Workbench({
     [annotations],
   );
 
+  const self = collaborators.find(person => person.isSelf);
+  const teammates = collaborators.filter(person => !person.isSelf).slice(0, 4);
+
   const codeValue = codeDrafts[codeFile] ?? files[codeFile] ?? '';
 
   if (!localLoaded) return (
@@ -1496,28 +1657,32 @@ export function Workbench({
       }
     }}>
       <header className={styles.header}>
-        <div className={styles.breadcrumb}><a href="/" aria-label="Dashboard" className={styles.brand}><ProtoWordmark size={19} fontSize={15} /></a><span className={styles.slash}>/</span><strong>{projectTitle}</strong></div>
-        <div className={styles.headerActions}>
-          {agentProject && agentProject.id !== source?.id && <a className={styles.agentProjectLink} href={`/workbench-demo?project=${encodeURIComponent(agentProject.id)}`}>Agent project</a>}
-          {onOpenAiAccounts && (
-            <ArcButton variant="ghost" size="sm" className={styles.button} aria-label="Use your own AI accounts" title="AI accounts" onClick={onOpenAiAccounts}>
-              <UserCircle size={15} /> <span>AI accounts</span>
-            </ArcButton>
+        <div className={styles.breadcrumb}>
+          {cloud && (
+            <span className={styles.presenceAvatar} style={{ backgroundColor: self?.color ?? collaboratorColor(cloud.userId ?? cloud.userEmail ?? 'You') }}
+              title={cloud.userEmail ?? 'You'} aria-label={cloud.userEmail ?? 'You'} role="img">
+              {self?.initials ?? collaboratorInitials(cloud.userEmail ?? 'You')}
+            </span>
           )}
-          {cloud && collaborators.length > 0 && (
+          <a href="/" aria-label="Dashboard" className={styles.brand}><ProtoWordmark size={19} fontSize={15} /></a>
+          <span className={styles.slash}>/</span><strong>{projectTitle}</strong>
+        </div>
+        <div className={styles.headerActions}>
+          {cloud && teammates.length > 0 && (
             <div className={styles.presenceStrip} aria-label="Online teammates">
-              {collaborators.slice(0, 5).map(person => (
+              {teammates.map(person => (
                 <span
                   key={person.userId}
                   className={styles.presenceAvatar}
                   style={{ backgroundColor: person.color }}
-                  title={`${person.email}${person.isSelf ? ' (you)' : ''} · ${person.tab}`}
+                  title={`${person.email} · ${person.tab}`}
                 >
                   {person.initials}
                 </span>
               ))}
             </div>
           )}
+          {agentProject && agentProject.id !== source?.id && <a className={styles.agentProjectLink} href={`/workbench-demo?project=${encodeURIComponent(agentProject.id)}`}>Agent project</a>}
           {cloud && <SharePreview project={projectKey} revision={revisionId} entry={currentFile}
             disabled={!localLoaded || runState !== 'idle'} />}
           <ExportMenu
@@ -1542,6 +1707,11 @@ export function Workbench({
             onRename={renameRevision}
             onToggleBookmark={toggleBookmarkRevision}
           />
+          {onOpenAiAccounts && (
+            <ArcButton variant="ghost" size="sm" className={styles.button} aria-label="Use your own AI accounts" title="AI accounts" onClick={onOpenAiAccounts}>
+              <UserCircle size={15} /> <span>AI accounts</span>
+            </ArcButton>
+          )}
           <IconButton label={collapsed ? 'Show right panel' : 'Hide right panel'} active={!collapsed} onClick={() => afterVisualEdit(() => { clearSelection(); setCollapsed(!collapsed); })}><PanelRight /></IconButton>
         </div>
       </header>
@@ -1907,7 +2077,7 @@ export function Workbench({
                       {turn.options.model.id && <span>{turn.options.model.label}</span>}
                       {turn.options.mode !== 'Build' && <span>{turn.options.mode}</span>}
                     </div>}
-                </div><div className={styles.agentMessage}><span className={styles.agentGlyph}>{turn.response ? '✦' : <ProtoLoader size={14} decorative />}</span><div><b>{workbenchAgents[turn.options.agentId ?? defaultWorkbenchAgent]}</b><p aria-live="polite">{turn.response || "Working…"}</p>{turn.revision && <button className={styles.button} onClick={() => { viewRevision(turn.revision!); changeTab('Preview'); }}>Open v{turn.revision} <ArrowRight size={14} /></button>}</div></div></div>)}
+                </div><div className={styles.agentMessage}><span className={styles.agentGlyph}>{activeTurnId === turn.id || !turn.response ? <ProtoLoader size={14} decorative /> : '✦'}</span><div><b>{workbenchAgents[turn.options.agentId ?? defaultWorkbenchAgent]}</b><p aria-live="polite">{turn.response || "Working…"}</p>{turn.revision && <button className={styles.button} onClick={() => { viewRevision(turn.revision!); changeTab('Preview'); }}>Open v{turn.revision} <ArrowRight size={14} /></button>}</div></div></div>)}
               </div>
             )}
 

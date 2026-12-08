@@ -1,3 +1,4 @@
+import type { AgentInfo } from '@open-design/contracts';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export const LOCAL_BRIDGE_ORIGIN = 'http://127.0.0.1:29576';
@@ -26,6 +27,7 @@ export interface LocalBridgeStatus {
   transport?: 'direct' | 'relay';
   channelId?: string;
   providers?: BridgeProvidersPayload;
+  agents?: AgentInfo[];
   popupBlocked?: boolean;
 }
 
@@ -33,6 +35,33 @@ export interface BridgeLoginRpcResponse {
   ok: boolean;
   status: number;
   data: Record<string, unknown>;
+}
+
+export interface BridgeAttachmentInput {
+  name: string;
+  mimeType?: string;
+  text?: string;
+  base64?: string;
+}
+
+export interface BridgePromptRunInput {
+  runId: string;
+  agentId: 'codex' | 'claude' | 'antigravity';
+  mode: 'Build' | 'Ask' | 'Plan';
+  prompt: string;
+  model?: string | null;
+  reasoning?: string | null;
+  serviceTier?: string | null;
+  files: Record<string, string>;
+  attachments?: BridgeAttachmentInput[];
+}
+
+export interface BridgePromptRunResult {
+  ok: boolean;
+  status: 'succeeded' | 'failed' | 'canceled';
+  text: string;
+  files: Record<string, string>;
+  error?: string;
 }
 
 async function isLocalNetworkPermissionDenied(): Promise<boolean> {
@@ -79,6 +108,15 @@ export function getOrCreateBridgeChannelId(): string {
   }
 }
 
+export function getExistingBridgeChannelId(): string | null {
+  try {
+    const existing = window.localStorage.getItem(LOCAL_BRIDGE_CHANNEL_KEY);
+    return existing && /^[a-zA-Z0-9_-]{24,128}$/.test(existing) ? existing : null;
+  } catch {
+    return null;
+  }
+}
+
 export function buildBridgePairUrl(channelId: string, cloudOrigin?: string, bridgeOrigin = LOCAL_BRIDGE_ORIGIN): string {
   const origin = cloudOrigin || (typeof window !== 'undefined' ? window.location.origin : 'https://proto-dsgn-cloud.vercel.app');
   const params = new URLSearchParams({ channel: channelId, origin });
@@ -99,6 +137,15 @@ function parseProviders(raw: unknown): BridgeProvidersPayload | undefined {
     claude: read('claude'),
     antigravity: read('antigravity'),
   };
+}
+
+function parseAgents(raw: unknown): AgentInfo[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const valid = raw.filter(
+    (entry): entry is AgentInfo =>
+      Boolean(entry) && typeof entry === 'object' && typeof (entry as AgentInfo).id === 'string',
+  );
+  return valid.length > 0 ? valid : undefined;
 }
 
 /**
@@ -133,7 +180,7 @@ export async function probeLocalBridge(options?: {
     }
     const payload = (await response.json().catch(() => null)) as { ok?: boolean; version?: string } | null;
     if (payload?.ok === true) {
-      return { reachable: true, baseUrl: origin, version: payload.version };
+      return { reachable: true, baseUrl: origin, transport: 'direct', version: payload.version };
     }
     return { reachable: false, baseUrl: origin };
   } catch {
@@ -141,6 +188,30 @@ export async function probeLocalBridge(options?: {
     return denied
       ? { reachable: false, baseUrl: origin, reason: 'permission-denied' }
       : { reachable: false, baseUrl: origin };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchDirectBridgeAgents(options?: {
+  origin?: string;
+  timeoutMs?: number;
+}): Promise<AgentInfo[] | null> {
+  const origin = options?.origin ?? LOCAL_BRIDGE_ORIGIN;
+  const timeoutMs = options?.timeoutMs ?? 4_000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(bridgeUrl('/api/workbench/bridge-agents', origin), {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!response.ok) return null;
+    const payload = (await response.json().catch(() => null)) as { ok?: boolean; agents?: unknown } | null;
+    if (payload?.ok !== true) return null;
+    return parseAgents(payload.agents) ?? [];
+  } catch {
+    return null;
   } finally {
     clearTimeout(timer);
   }
@@ -156,7 +227,7 @@ export async function probeRelayBridge(options: {
   channelId: string;
   timeoutMs?: number;
 }): Promise<LocalBridgeStatus> {
-  const { supabase, channelId, timeoutMs = 2_800 } = options;
+  const { supabase, channelId, timeoutMs = 2_500 } = options;
   const requestId = `ping_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
   return new Promise<LocalBridgeStatus>((resolve) => {
@@ -190,6 +261,7 @@ export async function probeRelayBridge(options: {
           channelId,
           version: typeof data.version === 'string' ? data.version : undefined,
           providers: parseProviders(data.providers),
+          agents: parseAgents(data.agents),
         });
       })
       .subscribe((status) => {
@@ -273,6 +345,7 @@ export async function pairRelayBridge(options: {
           channelId,
           version: typeof data.version === 'string' ? data.version : undefined,
           providers: parseProviders(data.providers),
+          agents: parseAgents(data.agents),
         });
       })
       .subscribe((status) => {
@@ -347,4 +420,101 @@ export async function requestRelayLogin(options: {
         }
       });
   });
+}
+
+export async function runDirectBridgePrompt(options: {
+  input: BridgePromptRunInput;
+  origin?: string;
+  signal: AbortSignal;
+  onDelta: (patch: { text?: string; stage?: string }) => void;
+}): Promise<BridgePromptRunResult> {
+  const { input, origin = LOCAL_BRIDGE_ORIGIN, signal, onDelta } = options;
+  const body = JSON.stringify(input);
+  if (new Blob([body]).size > 4 * 1024 * 1024) {
+    return { ok: false, status: 'failed', text: '', files: {}, error: 'This request exceeds 4 MB. Remove some attachments and try again.' };
+  }
+  const response = await fetch(bridgeUrl('/api/workbench/bridge-run', origin), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    signal,
+  });
+
+  if (!response.ok || !response.body) {
+    const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+    return {
+      ok: false,
+      status: 'failed',
+      text: '',
+      files: {},
+      error: payload?.error || `Local agent returned HTTP ${response.status}.`,
+    };
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let finalResult: BridgePromptRunResult | null = null;
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newlineIdx = buffer.indexOf('\n');
+      while (newlineIdx !== -1) {
+        const line = buffer.slice(0, newlineIdx).trim();
+        buffer = buffer.slice(newlineIdx + 1);
+        if (line) {
+          try {
+            const frame = JSON.parse(line) as Record<string, unknown>;
+            if (frame.type === 'delta') {
+              onDelta({
+                text: typeof frame.text === 'string' ? frame.text : undefined,
+                stage: typeof frame.stage === 'string' ? frame.stage : undefined,
+              });
+            } else if (frame.type === 'done') {
+              finalResult = {
+                ok: frame.ok === true,
+                status:
+                  frame.status === 'succeeded' || frame.status === 'canceled' || frame.status === 'failed'
+                    ? frame.status
+                    : frame.ok === true
+                      ? 'succeeded'
+                      : 'failed',
+                text: typeof frame.text === 'string' ? frame.text : '',
+                files:
+                  frame.files && typeof frame.files === 'object' && !Array.isArray(frame.files)
+                    ? (frame.files as Record<string, string>)
+                    : {},
+                error: typeof frame.error === 'string' ? frame.error : undefined,
+              };
+            }
+          } catch {
+            // ignore malformed lines
+          }
+        }
+        newlineIdx = buffer.indexOf('\n');
+      }
+    }
+  } catch (error) {
+    if (signal.aborted) {
+      return { ok: false, status: 'canceled', text: 'Stopped.', files: {} };
+    }
+    return {
+      ok: false,
+      status: 'failed',
+      text: '',
+      files: {},
+      error: error instanceof Error ? error.message : 'Connection to Local Agent dropped.',
+    };
+  }
+
+  return finalResult ?? {
+    ok: false,
+    status: signal.aborted ? 'canceled' : 'failed',
+    text: '',
+    files: {},
+    error: signal.aborted ? undefined : 'Local agent ended without a final response.',
+  };
 }
