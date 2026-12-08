@@ -3,7 +3,13 @@
 import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
 import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
-import { UserPlusIcon as UserPlus } from '@phosphor-icons/react/dist/ssr/UserPlus';
+import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/dist/ssr/CaretDown';
+import { ClockIcon as Clock } from '@phosphor-icons/react/dist/ssr/Clock';
+import { FileIcon } from '@phosphor-icons/react/dist/ssr/File';
+import { FileCodeIcon as FileCode } from '@phosphor-icons/react/dist/ssr/FileCode';
+import { FolderIcon as Folder } from '@phosphor-icons/react/dist/ssr/Folder';
+import { MagnifyingGlassIcon as MagnifyingGlass } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
+import { UsersIcon as Users } from '@phosphor-icons/react/dist/ssr/Users';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { STARTER_APP_TSX, STARTER_GLOBAL_CSS, STARTER_MAIN_TSX } from '../../src/canvas-v2/starter-template';
@@ -12,16 +18,17 @@ import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { SvgParticles } from '../../src/components/SvgParticles';
 import { cloudConnection, cloudEndpoint, cloudError, cloudJson, cloudRequest, finishPasswordRecovery, passwordRecoveryUrl } from '../../src/runtime/workbench-cloud';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
-import { collaboratorColor, collaboratorInitials } from '../../src/runtime/cloud-realtime';
 import { isWorkbenchAgent, type WorkbenchAgentId } from './agent-options';
 import { AccountMenu } from './account-menu';
+import { MemberAvatar } from './member-avatar';
+import { readProjectRecents, recordProjectVisit } from './project-recents';
 import { LOCAL_AI_ONBOARDED_KEY, LocalAiOnboarding } from './local-ai-onboarding';
 import { loadLocalState, resetWorkbenchSnapshots } from './local-state';
 import type { Revision } from './version-history';
 import { Workbench, type WorkbenchSource } from './workbench';
 import styles from './cloud-entry.module.css';
 
-type Project = { id: string; title: string; entry_file: string; workspace_id?: string | null; updated_at: string };
+type Project = { id: string; title: string; entry_file: string; owner_id?: string; workspace_id?: string | null; updated_at: string };
 type WorkspaceMember = { user_id: string; email: string; role: string };
 type Workspace = { id: string; name: string; members: WorkspaceMember[] };
 type Preview = { title: string; html: string; react: boolean };
@@ -206,42 +213,13 @@ function CloudWorkspace({
     );
 }
 
-function WorkspaceShell({
-  children,
-  userId,
-  email,
-  userName,
-  onOpenAiAccounts,
-  onSignOut,
-}: {
-  children: React.ReactNode;
-  userId?: string;
-  email?: string;
-  userName?: string;
-  onOpenAiAccounts?: () => void;
-  onSignOut?: () => void | Promise<void>;
-}) {
+function WorkspaceShell({ children }: { children: React.ReactNode }) {
   return (
     <main className={styles.workspace}>
       <header className={styles.header}>
-        <div className={styles.headerLeft}>
-          <a href="/" aria-label="proto.dsgn" className={styles.brandLink}>
-            <ProtoWordmark size={19} fontSize={15} />
-          </a>
-        </div>
-        {(email || onOpenAiAccounts || onSignOut) && (
-          <div className={styles.headerRight}>
-            <AccountMenu
-              userId={userId}
-              userEmail={email}
-              userName={userName}
-              activeAgentId={readStoredAgentId()}
-              activeAgentReady={readAiOnboarded()}
-              onOpenAiAccounts={onOpenAiAccounts}
-              onSignOut={onSignOut}
-            />
-          </div>
-        )}
+        <a href="/" aria-label="proto.dsgn" className={styles.brandLink}>
+          <ProtoWordmark size={19} fontSize={15} />
+        </a>
       </header>
       <div className={styles.content}>{children}</div>
     </main>
@@ -467,6 +445,17 @@ function SignIn({ auth, hasInvite, recovery, onCloseRecovery }: {
   );
 }
 
+async function loadProjectPages(signal?: AbortSignal) {
+  const projects = new Map<string, Project>();
+  const pageSize = 100;
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await cloudRequest<Project[]>('projects', offset ? { offset: String(offset) } : {}, { signal });
+    const previousCount = projects.size;
+    for (const project of page) projects.set(project.id, project);
+    if (page.length < pageSize || projects.size === previousCount) return Array.from(projects.values());
+  }
+}
+
 function ProjectList({
   connection,
   invite,
@@ -477,28 +466,32 @@ function ProjectList({
   onOpenAiAccounts: () => void;
 }) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>();
-  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>();
   const [projects, setProjects] = useState<Project[]>();
   const [title, setTitle] = useState('');
   const [newWorkspaceName, setNewWorkspaceName] = useState('');
   const [creatingWorkspace, setCreatingWorkspace] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [creatingProject, setCreatingProject] = useState(false);
+  const [searchText, setSearchText] = useState('');
+  const [recentIds] = useState(() => connection.session ? readProjectRecents(connection.session.user.id) : []);
+  const [view, setView] = useState<'recents' | 'shared' | 'files'>(() => recentIds.length ? 'recents' : 'files');
+  const newProjectButton = useRef<HTMLButtonElement>(null);
   const [inviteStatus, setInviteStatus] = useState('');
   const [error, setError] = useState('');
 
   async function loadAll(preferredWorkspaceId?: string | null, signal?: AbortSignal) {
-    setError('');
     try {
       const [wsList, projList] = await Promise.all([
-        cloudRequest<Workspace[]>('workspaces', {}, { signal }).catch(() => [] as Workspace[]),
-        cloudRequest<Project[]>('projects', {}, { signal }),
+        cloudRequest<Workspace[]>('workspaces', {}, { signal }),
+        loadProjectPages(signal),
       ]);
       if (signal?.aborted) return;
       setWorkspaces(wsList);
       setProjects(projList);
       setActiveWorkspaceId(current => {
         if (preferredWorkspaceId && wsList.some(w => w.id === preferredWorkspaceId)) return preferredWorkspaceId;
+        if (current === null) return null;
         if (current && wsList.some(w => w.id === current)) return current;
         return wsList[0]?.id ?? null;
       });
@@ -516,10 +509,12 @@ function ProjectList({
           const joined = await cloudRequest<{ workspace_id: string; name: string; role: string }>(
             'join',
             {},
-            cloudJson('POST', { token: invite }),
+            { ...cloudJson('POST', { token: invite }), signal: controller.signal },
           );
+          if (controller.signal.aborted) return;
           joinedWorkspaceId = joined.workspace_id;
           setInviteStatus(`Joined "${joined.name}" as ${joined.role}.`);
+          setView('files');
           const url = new URL(window.location.href);
           url.searchParams.delete('invite');
           window.history.replaceState(window.history.state, '', url);
@@ -534,7 +529,7 @@ function ProjectList({
 
   async function createWorkspace(event: FormEvent) {
     event.preventDefault();
-    if (!newWorkspaceName.trim()) return;
+    if (!newWorkspaceName.trim() || busy) return;
     setBusy(true);
     setError('');
     try {
@@ -549,32 +544,9 @@ function ProjectList({
     }
   }
 
-  async function copyInviteLink() {
-    if (!activeWorkspaceId) return;
-    setError('');
-    setInviteStatus('');
-    try {
-      const res = await cloudRequest<{ token: string }>(
-        'invite',
-        { workspace: activeWorkspaceId },
-        cloudJson('POST', { role: 'editor' }),
-      );
-      const link = `${window.location.origin}/?invite=${encodeURIComponent(res.token)}`;
-      try {
-        await navigator.clipboard.writeText(link);
-        setCopiedInvite(true);
-        setInviteStatus('Invite link copied to clipboard. Send it to any teammate to join this workspace.');
-        window.setTimeout(() => setCopiedInvite(false), 2200);
-      } catch {
-        setInviteStatus(`Share invite link: ${link}`);
-      }
-    } catch (cause) {
-      setError(message(cause));
-    }
-  }
-
   async function create(event: FormEvent) {
     event.preventDefault();
+    if (!title.trim() || busy) return;
     setBusy(true);
     setError('');
     try {
@@ -597,160 +569,162 @@ function ProjectList({
   }
 
   const activeWorkspace = workspaces?.find(w => w.id === activeWorkspaceId) ?? null;
-  const visibleProjects = projects && activeWorkspaceId
-    ? projects.filter(p => !p.workspace_id || p.workspace_id === activeWorkspaceId)
-    : projects;
   const userId = connection.session?.user.id;
   const userEmail = connection.session?.user.email;
   const userName = readSessionUserName(connection.session);
+  const workspaceName = activeWorkspace?.name ?? 'All workspaces';
+  const search = searchText.trim();
+  const normalize = (value: string) => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+  const recentProjects = recentIds.flatMap(id => {
+    const project = projects?.find(item => item.id === id);
+    return project ? [project] : [];
+  });
+  const visibleProjects = search
+    ? projects?.filter(project => normalize(project.title).includes(normalize(search)))
+    : view === 'recents' ? recentProjects
+    : view === 'shared' ? projects?.filter(project => project.owner_id && project.owner_id !== userId)
+    : projects?.filter(project => !activeWorkspaceId || project.workspace_id === activeWorkspaceId);
+  const heading = search ? 'Search results' : view === 'recents' ? 'Recently viewed' : view === 'shared' ? 'Shared with me' : 'Files';
+
+  function navigate(next: 'recents' | 'shared' | 'files') {
+    setSearchText('');
+    setView(next);
+  }
 
   return (
-    <WorkspaceShell userId={userId} email={userEmail} userName={userName} onOpenAiAccounts={onOpenAiAccounts} onSignOut={signOut}>
-      <div className={styles.heading}>
-        <div className={styles.headingMeta}>
-          <h1 className={styles.headingTitle}>{activeWorkspace ? activeWorkspace.name : 'Team Workspace'}</h1>
-          {activeWorkspace && activeWorkspace.members.length > 0 && (
-            <div className={styles.memberStrip} aria-label="Workspace members">
-              <div className={styles.memberAvatars}>
-                {activeWorkspace.members.slice(0, 6).map(m => (
-                  <span
-                    key={m.user_id}
-                    className={styles.memberAvatar}
-                    style={{ backgroundColor: collaboratorColor(m.user_id) }}
-                    title={`${m.email || 'Member'} (${m.role})`}
-                  >
-                    {collaboratorInitials(m.email || m.user_id)}
-                  </span>
+    <div className={`${styles.workspace} ${styles.dashboard}`}>
+      <aside className={styles.sidebar} aria-label="Project sidebar">
+        <a href="/" aria-label="Proto home" className={styles.brandLink}>
+          <ProtoWordmark size={20} fontSize={16} />
+        </a>
+        <nav className={styles.dashboardNav} aria-label="Projects">
+          <label className={styles.projectSearch}>
+            <MagnifyingGlass size={16} aria-hidden="true" />
+            <input type="search" aria-label="Search projects" placeholder="Search projects" value={searchText}
+              onChange={event => setSearchText(event.target.value)} />
+          </label>
+          <button type="button" className={styles.navItem} aria-current={!search && view === 'recents' ? 'page' : undefined}
+            onClick={() => navigate('recents')}><Clock size={17} aria-hidden="true" /> Recents</button>
+          <button type="button" className={styles.navItem} aria-current={!search && view === 'shared' ? 'page' : undefined}
+            onClick={() => navigate('shared')}><Users size={17} aria-hidden="true" /> Shared with me</button>
+        </nav>
+        <nav className={styles.workspaceNav} aria-label="Workspace">
+          <label className={styles.workspaceSelect} title={workspaceName}>
+            <Folder size={17} aria-hidden="true" />
+            <select aria-label="Workspace" value={activeWorkspaceId ?? ''} disabled={!workspaces}
+              onChange={event => {
+                const selection = event.target.value;
+                if (selection === 'create') {
+                  setCreatingWorkspace(true);
+                  setCreatingProject(false);
+                  navigate('files');
+                  return;
+                }
+                setActiveWorkspaceId(selection || null);
+                navigate('files');
+              }}>
+              <option value="">All workspaces</option>
+              {workspaces?.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
+              <option value="create">New workspace…</option>
+            </select>
+            <CaretDown size={12} aria-hidden="true" />
+          </label>
+          <button type="button" className={styles.navItem} aria-current={!search && view === 'files' ? 'page' : undefined}
+            onClick={() => navigate('files')}><FileIcon size={17} aria-hidden="true" /> Files</button>
+        </nav>
+        <div className={styles.sidebarAccount}>
+          <AccountMenu placement="sidebar" userId={userId} userEmail={userEmail} userName={userName}
+            activeAgentId={readStoredAgentId()} activeAgentReady={readAiOnboarded()}
+            onOpenAiAccounts={onOpenAiAccounts} onGoHome={() => navigate(recentIds.length ? 'recents' : 'files')} onSignOut={signOut} />
+        </div>
+      </aside>
+      <main className={styles.dashboardContent} aria-labelledby="dashboard-projects-heading">
+        <div className={styles.heading}>
+          <h1 id="dashboard-projects-heading" className={styles.headingTitle}>{heading}</h1>
+          <div className={styles.headingActions}>
+            {!search && view === 'files' && Boolean(activeWorkspace?.members.length) && (
+              <div className={styles.memberAvatars} role="group" aria-label="Workspace members">
+                {activeWorkspace?.members.slice(0, 6).map(member => (
+                  <MemberAvatar key={member.user_id} userId={member.user_id} className={styles.memberAvatar}
+                    label={`${member.email || 'Member'} (${member.role})`} />
                 ))}
+                {activeWorkspace && activeWorkspace.members.length > 6 && (
+                  <span className={styles.additionalMembers} aria-label={`${activeWorkspace.members.length - 6} more members`}>
+                    +{activeWorkspace.members.length - 6}
+                  </span>
+                )}
               </div>
-              <span className={styles.memberCount}>
-                {activeWorkspace.members.length} {activeWorkspace.members.length === 1 ? 'member' : 'members'}
-              </span>
+            )}
+            <button ref={newProjectButton} type="button" className={styles.primaryCta} aria-expanded={creatingProject}
+              onClick={() => { setCreatingWorkspace(false); setCreatingProject(current => !current); }}>
+              <Plus size={16} aria-hidden="true" /> New project
+            </button>
+          </div>
+        </div>
+
+        {creatingWorkspace && (
+          <form className={styles.createCard} onSubmit={event => void createWorkspace(event)}>
+            <label htmlFor="workbench-workspace-name" className={styles.fieldLabel}>Workspace name</label>
+            <div className={styles.createRow}>
+              <input id="workbench-workspace-name" className={styles.input} required autoFocus maxLength={80}
+                value={newWorkspaceName} onChange={event => setNewWorkspaceName(event.target.value)} />
+              <button type="submit" className={styles.primaryCta} disabled={busy}>Create workspace</button>
+              <button type="button" className={styles.ghostCta} disabled={busy} onClick={() => setCreatingWorkspace(false)}>Cancel</button>
             </div>
-          )}
-        </div>
-        <div className={styles.headingActions}>
-          {activeWorkspace && (
-            <button type="button" className={styles.secondaryCta} onClick={() => void copyInviteLink()}>
-              {copiedInvite ? <Check size={14} /> : <UserPlus size={14} />}
-              <span>{copiedInvite ? 'Invite copied' : 'Invite teammate'}</span>
-            </button>
-          )}
-        </div>
-      </div>
+          </form>
+        )}
+        {creatingProject && (
+          <form className={styles.createCard} onSubmit={event => void create(event)}>
+            <label htmlFor="workbench-project-title" className={styles.fieldLabel}>Project name</label>
+            <div className={styles.createRow}>
+              <input id="workbench-project-title" className={styles.input} required autoFocus maxLength={100}
+                value={title} onChange={event => setTitle(event.target.value)} />
+              <button type="submit" className={styles.primaryCta} disabled={busy}>{busy ? 'Creating…' : 'Create project'}</button>
+              <button type="button" className={styles.ghostCta} disabled={busy} onClick={() => {
+                setCreatingProject(false);
+                newProjectButton.current?.focus();
+              }}>Cancel</button>
+            </div>
+          </form>
+        )}
 
-      {workspaces && (
-        <div className={styles.workspaceBar}>
-          <div className={styles.workspacePills} role="tablist" aria-label="Team workspaces">
-            {workspaces.map(ws => (
-              <button
-                key={ws.id}
-                type="button"
-                role="tab"
-                aria-selected={ws.id === activeWorkspaceId}
-                className={styles.workspacePill}
-                onClick={() => { setActiveWorkspaceId(ws.id); setInviteStatus(''); }}
-              >
-                {ws.name}
-              </button>
+        {inviteStatus && <p className={styles.statusBox} role="status">{inviteStatus}</p>}
+        {error && <p className={styles.alertBox} role="alert">{error}{' '}
+          {!projects && <button type="button" className={styles.ghostCta} onClick={() => { setError(''); void loadAll(); }}>Retry</button>}
+        </p>}
+        {!projects && !error && (
+          <div className={styles.projectsGrid} role="status" aria-label="Loading projects">
+            {[0, 1, 2].map(key => <div key={key} className={styles.projectCard} aria-hidden="true">
+              <div className={styles.projectCover} /><div className={styles.projectSkeleton} />
+            </div>)}
+          </div>
+        )}
+        {projects && !visibleProjects?.length && (
+          <div className={styles.emptyCard} role="status">
+            {search ? 'No matching projects.' : view === 'recents' ? 'No recently viewed projects.'
+              : view === 'shared' ? 'No projects shared with you.' : 'No projects in this workspace.'}
+          </div>
+        )}
+        {!!visibleProjects?.length && (
+          <ul className={styles.projectsGrid} aria-label={heading}>
+            {visibleProjects.map(project => (
+              <li key={project.id}>
+                <a href={`/?project=${encodeURIComponent(project.id)}`} className={styles.projectCard}>
+                  <div className={styles.projectCover} aria-hidden="true"><FileCode size={28} weight="duotone" /></div>
+                  <div className={styles.projectCardInfo}>
+                    <div className={styles.projectCardTop}>
+                      <span className={styles.projectTitle} title={project.title}>{project.title}</span>
+                      <ArrowUpRight size={15} aria-hidden="true" className={styles.projectArrow} />
+                    </div>
+                    <time dateTime={project.updated_at} className={styles.projectMeta}>{formatUpdatedAt(project.updated_at)}</time>
+                  </div>
+                </a>
+              </li>
             ))}
-            <button
-              type="button"
-              className={styles.workspacePill}
-              onClick={() => setCreatingWorkspace(v => !v)}
-            >
-              <Plus size={13} />
-              <span>New workspace</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {creatingWorkspace && (
-        <form className={styles.createCard} onSubmit={event => void createWorkspace(event)}>
-          <label htmlFor="workbench-workspace-name" className={styles.fieldLabel}>Team workspace name</label>
-          <div className={styles.createRow}>
-            <input
-              id="workbench-workspace-name"
-              className={styles.input}
-              required
-              maxLength={80}
-              placeholder="e.g. Product Design Team"
-              value={newWorkspaceName}
-              onChange={event => setNewWorkspaceName(event.target.value)}
-            />
-            <button type="submit" className={styles.primaryCta} disabled={busy}>
-              Create workspace
-            </button>
-          </div>
-        </form>
-      )}
-
-      {inviteStatus && <p className={styles.statusBox} role="status">{inviteStatus}</p>}
-      {error && (
-        <p className={styles.alertBox} role="alert">
-          {error}{' '}
-          {!projects && (
-            <button type="button" className={styles.ghostCta} onClick={() => void loadAll()}>
-              Retry
-            </button>
-          )}
-        </p>
-      )}
-
-      <form className={styles.createCard} onSubmit={event => void create(event)}>
-        <label htmlFor="workbench-project-title" className={styles.fieldLabel}>
-          New prototype in {activeWorkspace?.name ?? 'workspace'}
-        </label>
-        <div className={styles.createRow}>
-          <input
-            id="workbench-project-title"
-            className={styles.input}
-            required
-            maxLength={100}
-            placeholder="e.g. Onboarding Flow v2"
-            value={title}
-            onChange={event => setTitle(event.target.value)}
-          />
-          <button type="submit" className={styles.primaryCta} disabled={busy}>
-            <Plus size={15} />
-            <span>{busy ? 'Creating…' : 'Create project'}</span>
-          </button>
-        </div>
-      </form>
-
-      {!visibleProjects && !error && (
-        <div className={styles.emptyCard} role="status">
-          <strong>Loading projects…</strong>
-        </div>
-      )}
-
-      {visibleProjects?.length === 0 && (
-        <div className={styles.emptyCard}>
-          <strong>No prototypes yet</strong>
-          <span>Create your first React &amp; Tailwind project above to start collaborating with your team.</span>
-        </div>
-      )}
-
-      {!!visibleProjects?.length && (
-        <ul className={styles.projectsGrid}>
-          {visibleProjects.map(project => (
-            <li key={project.id}>
-              <a href={`/?project=${encodeURIComponent(project.id)}`} className={styles.projectCard}>
-                <div className={styles.projectCardTop}>
-                  <span className={styles.projectTitle}>{project.title}</span>
-                  <ArrowUpRight size={16} className={styles.projectArrow} />
-                </div>
-                <div className={styles.projectMeta}>
-                  <span className={styles.projectEntryTag}>{project.entry_file}</span>
-                  <span>{formatUpdatedAt(project.updated_at)}</span>
-                </div>
-              </a>
-            </li>
-          ))}
-        </ul>
-      )}
-    </WorkspaceShell>
+          </ul>
+        )}
+      </main>
+    </div>
   );
 }
 
@@ -784,6 +758,7 @@ function CloudProjectEntry({
       if (!active) return;
       const files = revisions?.[0]?.files;
       if (!files) throw new Error('This project has no saved version.');
+      recordProjectVisit(userId, id);
       setSource({
         id,
         title: project.title,

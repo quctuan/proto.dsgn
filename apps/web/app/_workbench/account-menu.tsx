@@ -6,7 +6,7 @@ import { HouseIcon } from '@phosphor-icons/react/dist/ssr/House';
 import { SignOutIcon } from '@phosphor-icons/react/dist/ssr/SignOut';
 import { useEffect, useId, useRef, useState } from 'react';
 import { AgentIcon } from '../../src/components/AgentIcon';
-import { collaboratorColor, collaboratorInitials } from '../../src/runtime/cloud-realtime';
+import { MemberAvatar } from './member-avatar';
 import { workbenchAgents, type WorkbenchAgentId } from './agent-options';
 import styles from './account-menu.module.css';
 
@@ -14,8 +14,7 @@ export interface AccountMenuProps {
   userId?: string;
   userEmail?: string;
   userName?: string;
-  avatarColor?: string;
-  avatarInitials?: string;
+  placement?: 'header' | 'sidebar';
   activeAgentId?: WorkbenchAgentId;
   activeAgentReady?: boolean;
   onOpenAiAccounts?: () => void;
@@ -40,8 +39,7 @@ export function AccountMenu({
   userId,
   userEmail,
   userName,
-  avatarColor,
-  avatarInitials,
+  placement = 'header',
   activeAgentId = 'codex',
   activeAgentReady = false,
   onOpenAiAccounts,
@@ -55,14 +53,12 @@ export function AccountMenu({
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
 
-  const identity = userEmail || userId || 'Account';
-  const initials = avatarInitials || collaboratorInitials(identity);
-  const color = avatarColor || collaboratorColor(userId || identity);
   const displayName = deriveDisplayName(userName, userEmail);
   const activeAgentLabel = workbenchAgents[activeAgentId] ?? 'Local AI';
 
   useEffect(() => {
     if (!open) return;
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
 
     function handlePointerDown(event: PointerEvent) {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
@@ -71,6 +67,7 @@ export function AccountMenu({
     }
 
     function handleKeyDown(event: KeyboardEvent) {
+      if (!rootRef.current?.contains(document.activeElement)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         setOpen(false);
@@ -111,7 +108,9 @@ export function AccountMenu({
   }
 
   return (
-    <div ref={rootRef} className={styles.root}>
+    <div ref={rootRef} className={styles.root} data-placement={placement} onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }}>
       <button
         ref={triggerRef}
         type="button"
@@ -123,9 +122,8 @@ export function AccountMenu({
         title={userEmail ?? displayName}
         onClick={() => setOpen((prev) => !prev)}
       >
-        <span className={styles.triggerAvatar} style={{ backgroundColor: color }}>
-          {initials}
-        </span>
+        <MemberAvatar className={styles.triggerAvatar} userId={userId} label={displayName} decorative />
+        {placement === 'sidebar' && <span className={styles.triggerName}>{displayName}</span>}
         <CaretDownIcon className={styles.chevron} aria-hidden="true" />
       </button>
 
@@ -138,9 +136,7 @@ export function AccountMenu({
           className={styles.menu}
         >
           <div className={styles.profileSection}>
-            <span className={styles.profileAvatar} style={{ backgroundColor: color }}>
-              {initials}
-            </span>
+            <MemberAvatar className={styles.profileAvatar} userId={userId} label={displayName} decorative />
             <div className={styles.profileMeta}>
               <span className={styles.profileName}>{displayName}</span>
               {userEmail && <span className={styles.profileEmail}>{userEmail}</span>}
@@ -188,6 +184,7 @@ export function AccountMenu({
                 onClick={() => {
                   setOpen(false);
                   onGoHome();
+                  triggerRef.current?.focus();
                 }}
               >
                 <HouseIcon aria-hidden="true" />

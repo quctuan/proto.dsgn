@@ -25,6 +25,13 @@
   border-color: var(--control-stroke, rgba(255, 255, 255, 0.18));
 }
 
+.trigger:focus-visible,
+.aiRow:focus-visible,
+.menuItem:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
 .triggerAvatar {
   width: 24px;
   height: 24px;
@@ -235,4 +242,29 @@
 
 .logoutItem:hover svg {
   color: #fca5a5;
+}
+
+.root[data-placement='sidebar'] { display: flex; width: 100%; }
+.root[data-placement='sidebar'] .trigger {
+  width: 100%;
+  min-height: 44px;
+  gap: 9px;
+  padding-inline: 8px 10px;
+  border-radius: var(--proto-radius-md);
+  font: inherit;
+  text-align: start;
+}
+.triggerName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.root[data-placement='sidebar'] .menu { inset: auto auto calc(100% + 8px) 0; }
+.root[data-placement='sidebar'] .trigger[aria-expanded='false'] .chevron { transform: rotate(180deg); }
+.root[data-placement='sidebar'] .trigger[aria-expanded='true'] .chevron { transform: none; }
+
+@media (max-width: 680px) {
+  .root[data-placement='sidebar'] .menu { inset: calc(100% + 8px) 0 auto auto; }
+  .root[data-placement='sidebar'] .trigger[aria-expanded='false'] .chevron { transform: none; }
+  .root[data-placement='sidebar'] .trigger[aria-expanded='true'] .chevron { transform: rotate(180deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trigger, .chevron, .aiRow, .menuItem { transition: none; }
 }

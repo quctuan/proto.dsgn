@@ -295,12 +295,19 @@ export default async function handler(req: Request, res: ServerResponse) {
 
     if (action === 'projects' && method === 'GET') {
       const workspaceId = query.get('workspace');
-      let path = '/rest/v1/proto_projects?select=id,title,entry_file,workspace_id,updated_at&order=updated_at.desc&limit=100';
+      const offset = Number(query.get('offset') ?? 0);
+      requireValue(Number.isSafeInteger(offset) && offset >= 0, 'Invalid project offset.');
+      const params = new URLSearchParams({
+        select: 'id,title,entry_file,owner_id,workspace_id,updated_at',
+        order: 'updated_at.desc,id.asc',
+        limit: '100',
+        offset: String(offset),
+      });
       if (workspaceId) {
         requireValue(uuid.test(workspaceId), 'Workspace not found.', 404);
-        path = `/rest/v1/proto_projects?workspace_id=eq.${workspaceId}&select=id,title,entry_file,workspace_id,updated_at&order=updated_at.desc&limit=100`;
+        params.set('workspace_id', `eq.${workspaceId}`);
       }
-      const projects = await database(session, path);
+      const projects = await database(session, `/rest/v1/proto_projects?${params}`);
       res.end(JSON.stringify(projects));
       return;
     }

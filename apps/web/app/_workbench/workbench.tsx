@@ -75,6 +75,7 @@ import styles from './workbench.module.css';
 import { applyRemoteSnapshot, loadLocalState, saveLocalState } from './local-state';
 import { subscribeProjectRealtime, type OnlineCollaborator, type ProjectRealtimeHandle } from '../../src/runtime/cloud-realtime';
 import { AccountMenu } from './account-menu';
+import { MemberAvatar } from './member-avatar';
 import { Button as ArcButton } from './arc/button';
 import { AgentComposer, type ComposerOptions, type ElementMention } from './agent-composer';
 import { loadWorkbenchBoard, ScreensBoard } from './screens-board';
@@ -1609,7 +1610,6 @@ export function Workbench({
     [annotations],
   );
 
-  const self = collaborators.find(person => person.isSelf);
   const teammates = collaborators.filter(person => !person.isSelf).slice(0, 4);
 
   const codeValue = codeDrafts[codeFile] ?? files[codeFile] ?? '';
@@ -1667,14 +1667,8 @@ export function Workbench({
           {cloud && teammates.length > 0 && (
             <div className={styles.presenceStrip} aria-label="Online teammates">
               {teammates.map(person => (
-                <span
-                  key={person.userId}
-                  className={styles.presenceAvatar}
-                  style={{ backgroundColor: person.color }}
-                  title={`${person.email} · ${person.tab}`}
-                >
-                  {person.initials}
-                </span>
+                <MemberAvatar key={person.userId} userId={person.userId} className={styles.presenceAvatar}
+                  label={`${person.email} · ${person.tab}`} />
               ))}
             </div>
           )}
@@ -1684,8 +1678,6 @@ export function Workbench({
               userId={cloud?.userId}
               userEmail={cloud?.userEmail}
               userName={cloud?.userName}
-              avatarColor={self?.color}
-              avatarInitials={self?.initials}
               activeAgentId={agentId}
               activeAgentReady={agentConnection === 'ready'}
               onOpenAiAccounts={onOpenAiAccounts}
