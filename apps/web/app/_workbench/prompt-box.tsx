@@ -160,6 +160,7 @@ export type PromptBoxProps = Omit<React.ComponentProps<'div'>, 'onSubmit' | 'chi
     leading?: React.ReactNode
     disabled?: boolean
     sendDisabled?: boolean
+    hasAttachment?: boolean
     inputRef?: React.Ref<HTMLTextAreaElement>
     inputProps?: Omit<React.ComponentProps<'textarea'>, 'ref' | 'value' | 'defaultValue' | 'onChange' | 'disabled' | 'rows'>
 }
@@ -183,6 +184,7 @@ function PromptBox({
     leading,
     disabled = false,
     sendDisabled = false,
+    hasAttachment = false,
     inputRef,
     inputProps,
     className,
@@ -197,7 +199,7 @@ function PromptBox({
     const [inner, setInner] = useState(defaultValue)
     const value = valueProp ?? inner
     const streaming = status === 'streaming'
-    const canSend = !disabled && !sendDisabled && !streaming && value.trim().length > 0
+    const canSend = !disabled && !sendDisabled && !streaming && (value.trim().length > 0 || hasAttachment)
 
     const fieldRef = useRef<HTMLDivElement>(null)
     const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -341,7 +343,7 @@ function PromptBox({
 
     const submit = async (effort: PromptEffort) => {
         const prompt = value.trim()
-        if (!prompt || disabled || streaming || submitting.current) {
+        if (!canSend || submitting.current) {
             return
         }
         submitting.current = true
@@ -350,7 +352,7 @@ function PromptBox({
         } finally {
             submitting.current = false
         }
-        if (!reduced) {
+        if (!reduced && prompt) {
             ghostCount.current += 1
             const el = textareaRef.current
             setGhost({
@@ -420,7 +422,7 @@ function PromptBox({
 
     const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
         inputProps?.onKeyDown?.(event)
-        if (event.defaultPrevented || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) {
+        if (event.defaultPrevented || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) {
             return
         }
         event.preventDefault()

@@ -49,14 +49,14 @@ const modes = [
 const slashQuery = /^\/([^\s/]*)$/;
 
 export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, picking, onComment, mentions,
-  onRemoveMention, context, onRemoveContext, readOnly, ready, runState, onStop, agents, choice, onChoiceChange, renderConnection, cloud = false }: {
+  onRemoveMention, context, onRemoveContext, readOnly, ready, runState, onStop, agents, choice, onChoiceChange, renderConnection, cloud = false, newProject = false }: {
   inputRef: RefObject<HTMLTextAreaElement>;
   value: string;
   onChange: (value: string) => void;
   onSubmit: (message: string, options: ComposerOptions) => Promise<boolean>;
-  onPick: () => void;
-  picking: boolean;
-  onComment: () => void;
+  onPick?: () => void;
+  picking?: boolean;
+  onComment?: () => void;
   mentions: ElementMention[];
   onRemoveMention: (mention: ElementMention) => void;
   context: string[];
@@ -67,6 +67,7 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
   onStop: () => void;
   agents: AgentInfo[] | null;
   cloud?: boolean;
+  newProject?: boolean;
   choice: WorkbenchModelChoice;
   onChoiceChange: (choice: WorkbenchModelChoice) => void;
   renderConnection: (id: WorkbenchAgentId) => ReactNode;
@@ -134,7 +135,7 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
 
   function changeValue(next: string) {
     onChange(next);
-    if (slashQuery.test(next.trimStart())) setMenu('actions');
+    if (!newProject && slashQuery.test(next.trimStart())) setMenu('actions');
     else if (menu === 'actions') setMenu(null);
   }
 
@@ -223,7 +224,7 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
       buttons[index < 0 ? (step > 0 ? 0 : buttons.length - 1) : (index + step + buttons.length) % buttons.length]?.focus();
     }
   }}>
-    <div className={styles.suggestionLabel}>Suggestion</div>
+    {!newProject && <><div className={styles.suggestionLabel}>Suggestion</div>
     <div className={styles.quickActions}>
       <button type="button" onClick={onComment}><MessageSquareCode /> Annotate UI</button>
       <button type="button" aria-pressed={picking} onClick={onPick}><Scan /> {picking ? 'Done selecting' : 'Select elements'}</button>
@@ -232,7 +233,7 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
         setMenu(null);
         inputRef.current?.focus();
       }}><ArrowUpRight /> Try a prompt</button>
-    </div>
+    </div></>}
     <div className={styles.composerAnchor}>
     {commands}
     <PromptBox inputRef={inputRef} value={value} onValueChange={changeValue}
@@ -244,10 +245,13 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
         setMenu(null);
         return true;
       }}
-      placeholder={mentions.length ? 'Describe changes to the selected elements…' : 'Describe a change…'}
+      hasAttachment={newProject && files.length > 0}
+      placeholder={newProject ? 'Describe what you want to build…' : mentions.length ? 'Describe changes to the selected elements…' : 'Describe a change…'}
       inputProps={{
         'aria-label': 'Message Agent',
+        readOnly: newProject && readOnly,
         onPaste: event => {
+          if (newProject && readOnly) return;
           const items = Array.from(event.clipboardData?.files ?? []);
           if (items.length > 0) {
             addPickedFiles(items);
@@ -262,7 +266,7 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
           }
         },
       }}
-      efforts={efforts} disabled={listening || readOnly} sendDisabled={!ready || runState === 'preparing'}
+      efforts={efforts} disabled={listening || (!newProject && readOnly)} sendDisabled={!ready || readOnly || runState === 'preparing'}
       status={runState === 'running' ? 'streaming' : 'idle'} onStop={onStop} hint={null}
       leading={hasContext ? <div className={styles.composerContext}>
         {mentions.map(mention => <button type="button" key={mention.file + ':' + mention.id}
@@ -271,19 +275,19 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
           <span>Editing @{mention.file} · {mention.tag}</span><X size={13} />
         </button>)}
         {context.map(item => <button type="button" key={item} aria-label={'Remove ' + item} title={item} onClick={() => onRemoveContext(item)}><span>{item}</span><X size={13} /></button>)}
-        {files.map(item => <button type="button" key={item.id} aria-label={'Remove file ' + item.file.name} title={item.file.name}
+        {files.map(item => <button type="button" key={item.id} aria-label={'Remove file ' + item.file.name} title={item.file.name} disabled={newProject && runState !== 'idle'}
           onClick={() => setFiles(current => current.filter(file => file.id !== item.id))}><span>{item.file.name}</span><X size={13} /></button>)}
         {skill && <button type="button" aria-label="Remove skill" onClick={() => setSkill(null)}><span>/{skill.displayName?.en || skill.name}</span><X size={13} /></button>}
         {mode !== 'Build' && <button type="button" aria-label="Reset chat mode" onClick={() => setMode('Build')}><span>{mode}</span><X size={13} /></button>}
       </div> : null}
       actions={<>
-        <button className={styles.iconButton} type="button" aria-label="Attach files" title="Attach files" onClick={() => fileInput.current?.click()}><Plus /></button>
+        <button className={styles.iconButton} type="button" disabled={newProject && runState !== 'idle'} aria-label="Attach files" title="Attach files" onClick={() => fileInput.current?.click()}><Plus /></button>
         <input ref={fileInput} type="file" hidden multiple onChange={event => {
           addPickedFiles(Array.from(event.target.files ?? []));
           event.target.value = '';
           inputRef.current?.focus();
         }} />
-        <button ref={slashButton} className={styles.iconButton} type="button" aria-label={cloud ? 'Choose chat mode' : 'Choose a skill'} title={cloud ? 'Choose chat mode' : 'Choose a skill'}
+        {!newProject && <><button ref={slashButton} className={styles.iconButton} type="button" aria-label={cloud ? 'Choose chat mode' : 'Choose a skill'} title={cloud ? 'Choose chat mode' : 'Choose a skill'}
           aria-expanded={menu === 'actions'} aria-controls={menu === 'actions' ? menuId : undefined}
           onClick={() => {
             if (menu === 'actions') { closeCommands(); return; }
@@ -292,7 +296,7 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
             inputRef.current?.focus();
           }}><Slash /></button>
         <button className={styles.iconButton} type="button" aria-label={picking ? 'Done selecting elements' : 'Select elements in the preview'} title={picking ? 'Done selecting' : 'Select elements'}
-          aria-pressed={picking} onClick={() => { setMenu(null); onPick(); }}><Scan /></button>
+          aria-pressed={picking} onClick={() => { setMenu(null); onPick?.(); }}><Scan /></button></>}
         <div className={styles.composerEnd}>
           <button ref={modelButton} className={styles.composerModel} type="button" title={modelLabel} aria-label={'Choose model: ' + modelLabel}
             disabled={runState !== 'idle'} aria-haspopup="dialog"
@@ -300,13 +304,13 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
             onClick={() => setMenu(current => current === 'models' ? null : 'models')}>
             <AgentIcon id={agentId} size={14} /><span>{modelLabel}</span><ChevronDown size={13} aria-hidden="true" />
           </button>
-          <button className={styles.iconButton} type="button" aria-label={listening ? 'Stop voice input' : 'Start voice input'}
-            title={listening ? 'Stop voice input' : 'Voice input'} aria-pressed={listening} onClick={toggleVoice}><Mic /></button>
+          {!newProject && <button className={styles.iconButton} type="button" aria-label={listening ? 'Stop voice input' : 'Start voice input'}
+            title={listening ? 'Stop voice input' : 'Voice input'} aria-pressed={listening} onClick={toggleVoice}><Mic /></button>}
         </div>
       </>}
     />
     </div>
-    {!ready && menu !== 'models' && <p className={styles.voiceStatus} role="status">Open the model picker to check your agent connection.</p>}
+    {!ready && !newProject && menu !== 'models' && <p className={styles.voiceStatus} role="status">Open the model picker to check your agent connection.</p>}
     {menu === 'models' && <WorkbenchModelPicker id={modelPickerId} trigger={modelButton} agents={agents} cloud={cloud} value={choice}
       onChange={onChoiceChange} onClose={() => setMenu(null)} renderConnection={renderConnection} />}
     {voiceStatus && <p className={styles.voiceStatus} role="status">{voiceStatus}</p>}

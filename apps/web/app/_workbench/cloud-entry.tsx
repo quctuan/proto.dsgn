@@ -9,10 +9,10 @@ import { FileIcon } from '@phosphor-icons/react/dist/ssr/File';
 import { FileCodeIcon as FileCode } from '@phosphor-icons/react/dist/ssr/FileCode';
 import { FolderIcon as Folder } from '@phosphor-icons/react/dist/ssr/Folder';
 import { MagnifyingGlassIcon as MagnifyingGlass } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
+import { XIcon } from '@phosphor-icons/react/dist/ssr/X';
 import { UsersIcon as Users } from '@phosphor-icons/react/dist/ssr/Users';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
-import { STARTER_APP_TSX, STARTER_GLOBAL_CSS, STARTER_MAIN_TSX } from '../../src/canvas-v2/starter-template';
 import { ProtoWordmark } from '../../src/components/ProtoBrand';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { SvgParticles } from '../../src/components/SvgParticles';
@@ -21,6 +21,7 @@ import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { isWorkbenchAgent, type WorkbenchAgentId } from './agent-options';
 import { AccountMenu } from './account-menu';
 import { MemberAvatar } from './member-avatar';
+import { NewCloudProject } from './new-cloud-project';
 import { readProjectRecents, recordProjectVisit } from './project-recents';
 import { LOCAL_AI_ONBOARDED_KEY, LocalAiOnboarding } from './local-ai-onboarding';
 import { loadLocalState, resetWorkbenchSnapshots } from './local-state';
@@ -33,12 +34,6 @@ type WorkspaceMember = { user_id: string; email: string; role: string };
 type Workspace = { id: string; name: string; members: WorkspaceMember[] };
 type Preview = { title: string; html: string; react: boolean };
 type Connection = { auth: SupabaseClient; aiAvailable: boolean; session: Session | null };
-
-const starter = {
-  'src/App.tsx': STARTER_APP_TSX,
-  'src/main.tsx': STARTER_MAIN_TSX,
-  'src/globals.css': STARTER_GLOBAL_CSS,
-};
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Could not open the cloud workspace.';
@@ -475,15 +470,22 @@ function ProjectList({
   const [workspaces, setWorkspaces] = useState<Workspace[]>();
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>();
   const [projects, setProjects] = useState<Project[]>();
-  const [title, setTitle] = useState('');
   const [newWorkspaceName, setNewWorkspaceName] = useState('');
   const [creatingWorkspace, setCreatingWorkspace] = useState(false);
   const [busy, setBusy] = useState(false);
   const [creatingProject, setCreatingProject] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const newProjectButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  useEffect(() => {
+    if (!creatingProject && restoreFocus.current) {
+      restoreFocus.current = false;
+      newProjectButton.current?.focus();
+    }
+  }, [creatingProject]);
   const [searchText, setSearchText] = useState('');
   const [recentIds] = useState(() => connection.session ? readProjectRecents(connection.session.user.id) : []);
   const [view, setView] = useState<'recents' | 'shared' | 'files'>(() => !showFiles && recentIds.length ? 'recents' : 'files');
-  const newProjectButton = useRef<HTMLButtonElement>(null);
   const [inviteStatus, setInviteStatus] = useState('');
   const [error, setError] = useState('');
 
@@ -551,25 +553,6 @@ function ProjectList({
     }
   }
 
-  async function create(event: FormEvent) {
-    event.preventDefault();
-    if (!title.trim() || busy) return;
-    setBusy(true);
-    setError('');
-    try {
-      const project = await cloudRequest<Project>('projects', {}, cloudJson('POST', {
-        title: title.trim(),
-        entry: 'src/App.tsx',
-        files: starter,
-        ...(activeWorkspaceId ? { workspace: activeWorkspaceId } : {}),
-      }));
-      window.location.assign('/?project=' + encodeURIComponent(project.id));
-    } catch (cause) {
-      setError(message(cause));
-      setBusy(false);
-    }
-  }
-
   async function signOut() {
     const { error: problem } = await connection.auth.auth.signOut({ scope: 'local' });
     if (problem) setError('Could not sign out. Try again.');
@@ -598,18 +581,33 @@ function ProjectList({
     setView(next);
   }
 
+  if (creatingProject) {
+    return <NewCloudProject workspace={activeWorkspaceId ?? null} aiAvailable={connection.aiAvailable} supabase={connection.auth}
+      onBack={created => {
+        restoreFocus.current = true;
+        setCreatingProject(false);
+        if (created) void loadAll();
+      }} />;
+  }
+
   return (
-    <div className={`${styles.workspace} ${styles.dashboard}`}>
+    <div className={`${styles.workspace} ${styles.dashboardTheme} ${styles.dashboard}`}>
       <aside className={styles.sidebar} aria-label="Project sidebar">
-        <a href="/" aria-label="Proto home" className={styles.brandLink}>
+        <a href="/?view=files" aria-label="Proto home" className={`${styles.brandLink} ${styles.sidebarBrand}`}>
           <ProtoWordmark size={20} fontSize={16} />
         </a>
         <nav className={styles.dashboardNav} aria-label="Projects">
-          <label className={styles.projectSearch}>
+          <div className={styles.projectSearch} role="search">
             <MagnifyingGlass size={16} aria-hidden="true" />
-            <input type="search" aria-label="Search projects" placeholder="Search projects" value={searchText}
-              onChange={event => setSearchText(event.target.value)} />
-          </label>
+            <input ref={searchInput} type="search" aria-label="Search projects" placeholder="Search projects" value={searchText}
+              onChange={event => setSearchText(event.target.value)} onKeyDown={event => {
+                if (event.key === 'Escape' && searchText) { event.preventDefault(); setSearchText(''); }
+              }} />
+            {searchText && <button className={styles.clearSearch} type="button" aria-label="Clear search" onClick={() => {
+              setSearchText('');
+              searchInput.current?.focus();
+            }}><XIcon size={14} /></button>}
+          </div>
           <button type="button" className={styles.navItem} aria-current={!search && view === 'recents' ? 'page' : undefined}
             onClick={() => navigate('recents')}><Clock size={17} aria-hidden="true" /> Recents</button>
           <button type="button" className={styles.navItem} aria-current={!search && view === 'shared' ? 'page' : undefined}
@@ -623,7 +621,6 @@ function ProjectList({
                 const selection = event.target.value;
                 if (selection === 'create') {
                   setCreatingWorkspace(true);
-                  setCreatingProject(false);
                   navigate('files');
                   return;
                 }
@@ -646,90 +643,80 @@ function ProjectList({
         </div>
       </aside>
       <main className={styles.dashboardContent} aria-labelledby="dashboard-projects-heading">
-        <div className={styles.heading}>
-          <h1 id="dashboard-projects-heading" className={styles.headingTitle}>{heading}</h1>
-          <div className={styles.headingActions}>
-            {!search && view === 'files' && Boolean(activeWorkspace?.members.length) && (
-              <div className={styles.memberAvatars} role="group" aria-label="Workspace members">
-                {activeWorkspace?.members.slice(0, 6).map(member => (
-                  <MemberAvatar key={member.user_id} userId={member.user_id} className={styles.memberAvatar}
-                    label={`${member.email || 'Member'} (${member.role})`} />
-                ))}
-                {activeWorkspace && activeWorkspace.members.length > 6 && (
-                  <span className={styles.additionalMembers} aria-label={`${activeWorkspace.members.length - 6} more members`}>
-                    +{activeWorkspace.members.length - 6}
-                  </span>
-                )}
+        <header className={styles.dashboardTopbar}>
+          <span><Folder size={16} aria-hidden="true" />{workspaceName}</span>
+          <button ref={newProjectButton} type="button" className={styles.starfieldButton} disabled={!workspaces || busy}
+            onClick={() => { setCreatingWorkspace(false); setCreatingProject(true); }}>
+            <span><Plus size={17} aria-hidden="true" /> New project</span>
+          </button>
+        </header>
+        <div className={styles.dashboardBody}>
+          <div className={styles.heading}>
+            <h1 id="dashboard-projects-heading" className={styles.headingTitle}>{heading}</h1>
+            <div className={styles.headingActions}>
+              {!search && view === 'files' && Boolean(activeWorkspace?.members.length) && (
+                <div className={styles.memberAvatars} role="group" aria-label="Workspace members">
+                  {activeWorkspace?.members.slice(0, 6).map(member => (
+                    <MemberAvatar key={member.user_id} userId={member.user_id} className={styles.memberAvatar}
+                      label={`${member.email || 'Member'} (${member.role})`} />
+                  ))}
+                  {activeWorkspace && activeWorkspace.members.length > 6 && (
+                    <span className={styles.additionalMembers} aria-label={`${activeWorkspace.members.length - 6} more members`}>
+                      +{activeWorkspace.members.length - 6}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {creatingWorkspace && (
+            <form className={styles.createCard} onSubmit={event => void createWorkspace(event)}>
+              <label htmlFor="workbench-workspace-name" className={styles.fieldLabel}>Workspace name</label>
+              <div className={styles.createRow}>
+                <input id="workbench-workspace-name" className={styles.input} required autoFocus maxLength={80}
+                  value={newWorkspaceName} onChange={event => setNewWorkspaceName(event.target.value)} />
+                <button type="submit" className={styles.primaryCta} disabled={busy}>{busy ? 'Creating…' : 'Create workspace'}</button>
+                <button type="button" className={styles.ghostCta} disabled={busy} onClick={() => setCreatingWorkspace(false)}>Cancel</button>
               </div>
-            )}
-            <button ref={newProjectButton} type="button" className={styles.primaryCta} aria-expanded={creatingProject}
-              onClick={() => { setCreatingWorkspace(false); setCreatingProject(current => !current); }}>
-              <Plus size={16} aria-hidden="true" /> New project
-            </button>
-          </div>
-        </div>
-
-        {creatingWorkspace && (
-          <form className={styles.createCard} onSubmit={event => void createWorkspace(event)}>
-            <label htmlFor="workbench-workspace-name" className={styles.fieldLabel}>Workspace name</label>
-            <div className={styles.createRow}>
-              <input id="workbench-workspace-name" className={styles.input} required autoFocus maxLength={80}
-                value={newWorkspaceName} onChange={event => setNewWorkspaceName(event.target.value)} />
-              <button type="submit" className={styles.primaryCta} disabled={busy}>Create workspace</button>
-              <button type="button" className={styles.ghostCta} disabled={busy} onClick={() => setCreatingWorkspace(false)}>Cancel</button>
+            </form>
+          )}
+          {inviteStatus && <p className={styles.statusBox} role="status">{inviteStatus}</p>}
+          {error && <p className={styles.alertBox} role="alert">{error}{' '}
+            {!projects && <button type="button" className={styles.ghostCta} onClick={() => { setError(''); void loadAll(); }}>Retry</button>}
+          </p>}
+          {!projects && !error && (
+            <div className={styles.projectsGrid} role="status" aria-label="Loading projects">
+              {[0, 1, 2].map(key => <div key={key} className={styles.projectCard} aria-hidden="true">
+                <div className={styles.projectCover} /><div className={styles.projectSkeleton} />
+              </div>)}
             </div>
-          </form>
-        )}
-        {creatingProject && (
-          <form className={styles.createCard} onSubmit={event => void create(event)}>
-            <label htmlFor="workbench-project-title" className={styles.fieldLabel}>Project name</label>
-            <div className={styles.createRow}>
-              <input id="workbench-project-title" className={styles.input} required autoFocus maxLength={100}
-                value={title} onChange={event => setTitle(event.target.value)} />
-              <button type="submit" className={styles.primaryCta} disabled={busy}>{busy ? 'Creating…' : 'Create project'}</button>
-              <button type="button" className={styles.ghostCta} disabled={busy} onClick={() => {
-                setCreatingProject(false);
-                newProjectButton.current?.focus();
-              }}>Cancel</button>
+          )}
+          {projects && !visibleProjects?.length && (
+            <div className={styles.emptyCard} role="status">
+              {search ? 'No matching projects.' : view === 'recents' ? 'No recently viewed projects.'
+                : view === 'shared' ? 'No projects shared with you.' : 'No projects in this workspace.'}
             </div>
-          </form>
-        )}
-
-        {inviteStatus && <p className={styles.statusBox} role="status">{inviteStatus}</p>}
-        {error && <p className={styles.alertBox} role="alert">{error}{' '}
-          {!projects && <button type="button" className={styles.ghostCta} onClick={() => { setError(''); void loadAll(); }}>Retry</button>}
-        </p>}
-        {!projects && !error && (
-          <div className={styles.projectsGrid} role="status" aria-label="Loading projects">
-            {[0, 1, 2].map(key => <div key={key} className={styles.projectCard} aria-hidden="true">
-              <div className={styles.projectCover} /><div className={styles.projectSkeleton} />
-            </div>)}
-          </div>
-        )}
-        {projects && !visibleProjects?.length && (
-          <div className={styles.emptyCard} role="status">
-            {search ? 'No matching projects.' : view === 'recents' ? 'No recently viewed projects.'
-              : view === 'shared' ? 'No projects shared with you.' : 'No projects in this workspace.'}
-          </div>
-        )}
-        {!!visibleProjects?.length && (
-          <ul className={styles.projectsGrid} aria-label={heading}>
-            {visibleProjects.map(project => (
-              <li key={project.id}>
-                <a href={`/?project=${encodeURIComponent(project.id)}`} className={styles.projectCard}>
-                  <div className={styles.projectCover} aria-hidden="true"><FileCode size={28} weight="duotone" /></div>
-                  <div className={styles.projectCardInfo}>
-                    <div className={styles.projectCardTop}>
-                      <span className={styles.projectTitle} title={project.title}>{project.title}</span>
-                      <ArrowUpRight size={15} aria-hidden="true" className={styles.projectArrow} />
+          )}
+          {!!visibleProjects?.length && (
+            <ul className={styles.projectsGrid} aria-label={heading}>
+              {visibleProjects.map(project => (
+                <li key={project.id}>
+                  <a href={`/?project=${encodeURIComponent(project.id)}`} className={styles.projectCard}>
+                    <div className={styles.projectCover} aria-hidden="true"><FileCode size={28} weight="duotone" /></div>
+                    <div className={styles.projectCardInfo}>
+                      <div className={styles.projectCardTop}>
+                        <span className={styles.projectTitle} title={project.title}>{project.title}</span>
+                        <ArrowUpRight size={15} aria-hidden="true" className={styles.projectArrow} />
+                      </div>
+                      <time dateTime={project.updated_at} className={styles.projectMeta}>{formatUpdatedAt(project.updated_at)}</time>
                     </div>
-                    <time dateTime={project.updated_at} className={styles.projectMeta}>{formatUpdatedAt(project.updated_at)}</time>
-                  </div>
-                </a>
-              </li>
-            ))}
-          </ul>
-        )}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       </main>
     </div>
   );

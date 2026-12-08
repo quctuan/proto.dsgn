@@ -46,12 +46,7 @@ import type { ProjectFile } from '../../src/types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentInfo, ChatMessage } from '@open-design/contracts';
 import { fetchAgents, writeProjectTextFileDetailed } from '../../src/providers/registry';
-import {
-  fetchDirectBridgeAgents,
-  getExistingBridgeChannelId,
-  probeLocalBridge,
-  probeRelayBridge,
-} from '../../src/runtime/local-ai-bridge';
+import { buildCloudAgentList, probeCloudLocalBridge, readWorkbenchModel, resolvePreferredModelChoice, storeWorkbenchModel } from './agent-connection';
 import {
   createWorkbenchProject,
   readWorkbenchFiles,
@@ -79,7 +74,7 @@ import { MemberAvatar } from './member-avatar';
 import { Button as ArcButton } from './arc/button';
 import { AgentComposer, type ComposerOptions, type ElementMention } from './agent-composer';
 import { loadWorkbenchBoard, ScreensBoard } from './screens-board';
-import { defaultWorkbenchAgent, defaultWorkbenchModel, isWorkbenchAgent, workbenchAgents, workbenchAgentStatus, type WorkbenchAgentId, type WorkbenchModelChoice } from './agent-options';
+import { defaultWorkbenchAgent, defaultWorkbenchModel, workbenchAgents, workbenchAgentStatus, type WorkbenchAgentId, type WorkbenchModelChoice } from './agent-options';
 import { loadWorkbenchAnnotations } from './workbench-annotations';
 import { ViewportPicker, viewportPreset, type ViewportId } from './viewport-picker';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
@@ -121,56 +116,6 @@ export interface WorkbenchSource {
   cloud?: { aiAvailable: boolean; userId?: string; userEmail?: string; userName?: string };
 }
 
-const LOCAL_AGENT_PLACEHOLDERS: readonly Pick<AgentInfo, 'id' | 'name' | 'bin'>[] = [
-  { id: 'codex', name: 'Codex', bin: 'codex' },
-  { id: 'claude', name: 'Claude Code', bin: 'claude' },
-  { id: 'antigravity', name: 'Antigravity', bin: 'antigravity' },
-];
-
-function buildCloudAgentList(localAgents: AgentInfo[], aiAvailable: boolean): AgentInfo[] {
-  const byId = new Map<string, AgentInfo>();
-  for (const agent of localAgents) byId.set(agent.id, agent);
-  const merged: AgentInfo[] = LOCAL_AGENT_PLACEHOLDERS.map((placeholder) => {
-    const found = byId.get(placeholder.id);
-    return found ?? { ...placeholder, available: false, models: [] };
-  });
-  merged.push({
-    id: 'api',
-    name: 'Cloud API',
-    bin: '',
-    available: aiAvailable,
-    models: aiAvailable ? [{ id: 'gpt-5-mini', label: 'Cloud Default' }] : [],
-  });
-  return merged;
-}
-
-function resolvePreferredModelChoice(
-  agents: AgentInfo[],
-  current: WorkbenchModelChoice,
-  cloud: boolean,
-): WorkbenchModelChoice {
-  const priority: WorkbenchAgentId[] = cloud
-    ? ['codex', 'claude', 'antigravity', 'api']
-    : ['codex', 'claude', 'antigravity'];
-  let targetAgent = current.agentId;
-  if (workbenchAgentStatus(agents, targetAgent) !== 'ready') {
-    const ready = priority.find((id) => workbenchAgentStatus(agents, id) === 'ready');
-    if (ready) targetAgent = ready;
-  }
-  const agent = agents.find((item) => item.id === targetAgent);
-  const models = (agent?.models ?? []).filter((item) => item.id !== 'default' && item.enabled !== false);
-  const hasCurrentModel = targetAgent === current.agentId && Boolean(current.modelId) && models.some((item) => item.id === current.modelId);
-  const nextModelId = hasCurrentModel ? current.modelId : (models[0]?.id ?? '');
-  if (targetAgent === current.agentId && nextModelId === current.modelId) {
-    return current;
-  }
-  return {
-    agentId: targetAgent,
-    modelId: nextModelId,
-    reasoning: targetAgent === current.agentId && nextModelId === current.modelId ? current.reasoning : '',
-    serviceTier: targetAgent === current.agentId && nextModelId === current.modelId ? current.serviceTier : '',
-  };
-}
 const panelTabs = [
   { id: 'agent', title: 'Agent', icon: MessageSquare },
   { id: 'visual-edit', title: 'Visual Edit', icon: Pencil },
@@ -256,7 +201,7 @@ export function Workbench({
   const registerVisual = useCallback((controls: VisualEditControls | null) => { visualControls.current = controls; }, []);
   const [prompt, setPrompt] = useState('');
   const [mentions, setMentions] = useState<ElementMention[]>([]);
-  const [modelChoice, setModelChoice] = useState(() => defaultWorkbenchModel(cloud ? 'codex' : 'codex'));
+  const [modelChoice, setModelChoice] = useState(() => defaultWorkbenchModel());
   const modelChoiceRef = useRef(modelChoice);
   modelChoiceRef.current = modelChoice;
   const { agentId } = modelChoice;
@@ -368,37 +313,11 @@ export function Workbench({
     });
   }, []);
 
-  const probeCloudLocalBridge = useCallback(async (): Promise<{ agents: AgentInfo[]; transport: LocalBridgeTransport | null }> => {
-    const direct = await probeLocalBridge({ cloudMode: true, timeoutMs: 1_500 });
-    if (direct.reachable) {
-      const directAgents = await fetchDirectBridgeAgents({ origin: direct.baseUrl, timeoutMs: 4_000 });
-      if (directAgents !== null) {
-        return {
-          agents: directAgents,
-          transport: { transport: 'direct', baseUrl: direct.baseUrl },
-        };
-      }
-    }
-    if (supabase) {
-      const channelId = getExistingBridgeChannelId();
-      if (channelId) {
-        const relay = await probeRelayBridge({ supabase, channelId, timeoutMs: 4_000 });
-        if (relay.reachable) {
-          return {
-            agents: relay.agents ?? [],
-            transport: { transport: 'relay' },
-          };
-        }
-      }
-    }
-    return { agents: [], transport: null };
-  }, [supabase]);
-
   const checkConnection = useCallback(() => {
     if (agentCheck.current) return;
     setAgentCheckFailed(false);
     if (cloud) {
-      agentCheck.current = probeCloudLocalBridge().then(({ agents: localAgents, transport }) => {
+      agentCheck.current = probeCloudLocalBridge(supabase).then(({ agents: localAgents, transport }) => {
         bridgeTransportRef.current = transport;
         const merged = buildCloudAgentList(localAgents, cloud.aiAvailable);
         setAgents(merged);
@@ -425,12 +344,12 @@ export function Workbench({
       setAgents([]);
       setAgentCheckFailed(true);
     }).finally(() => { agentCheck.current = null; });
-  }, [cloud, probeCloudLocalBridge]);
+  }, [cloud, supabase]);
 
   function changeModel(choice: WorkbenchModelChoice) {
     if (pendingRun.current) return;
     setModelChoice(choice);
-    try { localStorage.setItem('proto.dsgn:model', JSON.stringify(choice)); } catch { /* Session choice still works. */ }
+    storeWorkbenchModel(choice);
   }
 
   function renderAgentConnection(id: WorkbenchAgentId) {
@@ -481,18 +400,7 @@ export function Workbench({
     const view = new URLSearchParams(window.location.search).get('view');
     if (view === 'screens') setTab('Screens');
     if (view === 'flow' || view === 'user-flow') updateTab('User Flow');
-    try {
-      const stored = JSON.parse(localStorage.getItem('proto.dsgn:model') ?? 'null');
-      const storedAgent = stored?.agentId ?? localStorage.getItem('proto.dsgn:agent');
-      if (isWorkbenchAgent(storedAgent) && (cloud || storedAgent !== 'api')) {
-        setModelChoice({
-          agentId: storedAgent,
-          modelId: typeof stored?.modelId === 'string' ? stored.modelId : '',
-          reasoning: typeof stored?.reasoning === 'string' ? stored.reasoning : '',
-          serviceTier: typeof stored?.serviceTier === 'string' ? stored.serviceTier : '',
-        });
-      }
-    } catch { /* Storage access is optional for this preference. */ }
+    setModelChoice(readWorkbenchModel(Boolean(cloud)));
     checkConnection();
     window.addEventListener('focus', checkConnection);
     return () => {
@@ -1362,7 +1270,7 @@ export function Workbench({
         }, source?.id);
         reportStorageError('Agent');
       } else if (options.agentId !== 'api' && !bridgeTransport) {
-        const probed = await probeCloudLocalBridge();
+        const probed = await probeCloudLocalBridge(supabase);
         bridgeTransport = probed.transport;
         bridgeTransportRef.current = probed.transport;
         if (!bridgeTransport) {
