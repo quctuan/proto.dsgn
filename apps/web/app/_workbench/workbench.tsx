@@ -317,7 +317,7 @@ export function Workbench({
     if (agentCheck.current) return;
     setAgentCheckFailed(false);
     if (cloud) {
-      agentCheck.current = probeCloudLocalBridge(supabase).then(({ agents: localAgents, transport }) => {
+      agentCheck.current = probeCloudLocalBridge().then(({ agents: localAgents, transport }) => {
         bridgeTransportRef.current = transport;
         const merged = buildCloudAgentList(localAgents, cloud.aiAvailable);
         setAgents(merged);
@@ -344,7 +344,7 @@ export function Workbench({
       setAgents([]);
       setAgentCheckFailed(true);
     }).finally(() => { agentCheck.current = null; });
-  }, [cloud, supabase]);
+  }, [cloud]);
 
   function changeModel(choice: WorkbenchModelChoice) {
     if (pendingRun.current) return;
@@ -357,7 +357,7 @@ export function Workbench({
     if (cloud) {
       return <p role="status">
         {status === 'checking' ? 'Checking local AI bridge…'
-          : id === 'api' ? 'Cloud API is not configured. Connect a local AI account to use your own subscription.'
+          : id === 'api' ? 'Cloud API is not configured. Connect a local AI account to use your own AI.'
           : status === 'signed-out' ? 'Sign in to this local AI account in AI accounts.'
           : 'Connect Proto Local Agent in AI accounts to use this provider.'}
         {' '}
@@ -1270,7 +1270,7 @@ export function Workbench({
         }, source?.id);
         reportStorageError('Agent');
       } else if (options.agentId !== 'api' && !bridgeTransport) {
-        const probed = await probeCloudLocalBridge(supabase);
+        const probed = await probeCloudLocalBridge();
         bridgeTransport = probed.transport;
         bridgeTransportRef.current = probed.transport;
         if (!bridgeTransport) {

@@ -6,6 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Express, NextFunction, Request, Response } from 'express';
+import { isAntigravityAuthFailureText } from '../runtimes/auth.js';
 import { sendApiError } from '../http/api-errors.js';
 import {
   isValidBridgeChannel,
@@ -417,10 +418,13 @@ export function registerWorkbenchLocalRoutes(
 
   const checkAntigravityStatus = (): Promise<BridgeProviderStatus> =>
     new Promise((resolve) => {
-      execFile('agy', ['--version'], { cwd: dataDir, timeout: 4_000 }, (error) => {
+      execFile('agy', ['usage', '--json'], { cwd: dataDir, timeout: 8_000 }, (error, stdout, stderr) => {
         const code = (error as NodeJS.ErrnoException | null)?.code;
-        const installed = code !== 'ENOENT';
-        resolve({ installed, connected: false });
+        let connected = false;
+        if (!error && !isAntigravityAuthFailureText(`${stdout}\n${stderr}`)) {
+          try { connected = Boolean(JSON.parse(stdout)); } catch { /* Keep authentication unconfirmed. */ }
+        }
+        resolve({ installed: code !== 'ENOENT', connected });
       });
     });
 
@@ -931,7 +935,7 @@ export function registerWorkbenchLocalRoutes(
             data: {
               installed: true,
               command: 'claude auth login',
-              message: 'Run `claude auth login` in Terminal to sign in with your Claude subscription, then click Check sign-in.',
+              message: 'Run `claude auth login` in Terminal to sign in with your Claude account, then click Check sign-in.',
             },
           });
         });
@@ -946,8 +950,8 @@ export function registerWorkbenchLocalRoutes(
             status: 503,
             data: {
               installed: false,
-              command: 'agy login',
-              error: 'Antigravity CLI (`agy`) was not found on this machine. Install Antigravity CLI, run `agy login` in Terminal, then click Check sign-in.',
+              command: 'agy',
+              error: 'Antigravity CLI (`agy`) was not found on this machine. Install Antigravity CLI, run `agy` in Terminal, then click Check sign-in.',
             },
           });
           return;
@@ -957,8 +961,8 @@ export function registerWorkbenchLocalRoutes(
           status: 200,
           data: {
             installed: true,
-            command: 'agy login',
-            message: 'Run `agy login` in Terminal to sign in with your Antigravity account, then click Check sign-in.',
+            command: 'agy',
+            message: 'Run `agy` in Terminal to sign in with your Antigravity account, then click Check sign-in.',
           },
         });
       });

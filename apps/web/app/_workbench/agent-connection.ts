@@ -1,6 +1,5 @@
 import type { AgentInfo } from '@open-design/contracts';
-import type { SupabaseClient } from '@supabase/supabase-js';
-import { fetchDirectBridgeAgents, getExistingBridgeChannelId, probeLocalBridge, probeRelayBridge } from '../../src/runtime/local-ai-bridge';
+import { discoverLocalBridge } from '../../src/runtime/local-ai-bridge';
 import { defaultWorkbenchModel, isWorkbenchAgent, workbenchAgentStatus, type WorkbenchAgentId, type WorkbenchModelChoice } from './agent-options';
 import type { LocalBridgeTransport } from './agent-run';
 
@@ -55,33 +54,14 @@ export function resolvePreferredModelChoice(
   };
 }
 
-export async function probeCloudLocalBridge(supabase?: SupabaseClient): Promise<{
+export async function probeCloudLocalBridge(): Promise<{
   agents: AgentInfo[];
   transport: LocalBridgeTransport | null;
 }> {
-  const direct = await probeLocalBridge({ cloudMode: true, timeoutMs: 1_500 });
-  if (direct.reachable) {
-    const directAgents = await fetchDirectBridgeAgents({ origin: direct.baseUrl, timeoutMs: 4_000 });
-    if (directAgents !== null) {
-      return {
-        agents: directAgents,
-        transport: { transport: 'direct', baseUrl: direct.baseUrl },
-      };
-    }
-  }
-  if (supabase) {
-    const channelId = getExistingBridgeChannelId();
-    if (channelId) {
-      const relay = await probeRelayBridge({ supabase, channelId, timeoutMs: 4_000 });
-      if (relay.reachable) {
-        return {
-          agents: relay.agents ?? [],
-          transport: { transport: 'relay' },
-        };
-      }
-    }
-  }
-  return { agents: [], transport: null };
+  const local = await discoverLocalBridge();
+  return local.reachable
+    ? { agents: local.agents ?? [], transport: { transport: 'direct', baseUrl: local.baseUrl } }
+    : { agents: [], transport: null };
 }
 
 export function readWorkbenchModel(cloud: boolean): WorkbenchModelChoice {

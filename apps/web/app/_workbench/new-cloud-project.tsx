@@ -4,7 +4,6 @@ import { ArrowDownIcon } from '@phosphor-icons/react/dist/ssr/ArrowDown';
 import { ArrowLeftIcon } from '@phosphor-icons/react/dist/ssr/ArrowLeft';
 import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentInfo, ChatMessage } from '@open-design/contracts';
 import { STARTER_GLOBAL_CSS, STARTER_MAIN_TSX } from '../../src/canvas-v2/starter-template';
 import { AgentIcon } from '../../src/components/AgentIcon';
@@ -41,11 +40,10 @@ function getProjectTitle(text: string, files: File[]) {
   return label.replace(/^#+\s*/, '').trim().split(/\s+/).slice(0, 8).join(' ').slice(0, 100).trim() || 'Untitled project';
 }
 
-export function NewCloudProject({ workspace, aiAvailable, onBack, supabase }: {
+export function NewCloudProject({ workspace, aiAvailable, onBack }: {
   workspace: string | null;
   aiAvailable: boolean;
   onBack: (created: boolean) => void;
-  supabase: SupabaseClient;
 }) {
   const [choice, setChoice] = useState(() => readWorkbenchModel(true));
   const [agents, setAgents] = useState<AgentInfo[] | null>(null);
@@ -245,7 +243,7 @@ export function NewCloudProject({ workspace, aiAvailable, onBack, supabase }: {
   }
 
   return (<>
-    {showAccounts && <LocalAiOnboarding cloudMode supabase={supabase} canGoBack onBack={closeAccounts}
+    {showAccounts && <LocalAiOnboarding cloudMode canGoBack onBack={closeAccounts}
       onContinue={id => {
         if (id) storeWorkbenchModel({ agentId: id, modelId: '', reasoning: '', serviceTier: '' });
         closeAccounts();

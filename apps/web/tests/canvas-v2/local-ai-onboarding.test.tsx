@@ -51,8 +51,8 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
     render(<LocalAiOnboarding onContinue={onContinue} onBack={onBack} />);
 
     expect(screen.getByRole('heading', { name: 'Use your own AI' })).toBeInTheDocument();
-    expect(screen.getByText('Claude subscription')).toBeInTheDocument();
-    expect(screen.getByText('ChatGPT subscription')).toBeInTheDocument();
+    expect(screen.getByText('Claude')).toBeInTheDocument();
+    expect(screen.getByText('ChatGPT')).toBeInTheDocument();
     expect(screen.getByText('Antigravity')).toBeInTheDocument();
     expect(screen.queryByText('OpenCode')).not.toBeInTheDocument();
     expect(screen.queryByText('Other AI providers')).not.toBeInTheDocument();
@@ -69,7 +69,7 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
     const signInButtons = screen.getAllByRole('button', { name: 'Sign in' });
     expect(signInButtons).toHaveLength(3);
 
-    // Click ChatGPT subscription Sign in (2nd button)
+    // Click ChatGPT Sign in (2nd button)
     fireEvent.click(signInButtons[1]!);
 
     await waitFor(() => {
@@ -133,8 +133,8 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
       if (url === 'http://127.0.0.1:29576/api/workbench/bridge-health') {
         return new Response(JSON.stringify({ ok: true, bridge: 'proto-local', version: '0.25.1' }), { status: 200 });
       }
-      if (url === 'http://127.0.0.1:29576/api/workbench/codex-login') {
-        return new Response(JSON.stringify({ installed: true, connected: true }), { status: 200 });
+      if (url.endsWith('/bridge-agents')) {
+        return Response.json({ ok: true, agents: [{ id: 'codex', available: true, authStatus: 'ok' }] });
       }
       return new Response(JSON.stringify({ installed: false, connected: false }), { status: 200 });
     });
@@ -164,7 +164,7 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
     await waitFor(() => {
       expect(screen.getByText('Local agent offline')).toBeInTheDocument();
     });
-    expect(screen.getByRole('button', { name: /Check connection/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Connect local agent/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
@@ -176,7 +176,7 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url.endsWith('/bridge-health')) return Response.json({ ok: true });
-      return Response.json({ installed: true, connected: url.endsWith('/codex-login') });
+      return Response.json({ ok: true, agents: [{ id: 'codex', available: true, authStatus: 'ok' }] });
     });
     fetchSpy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
 
@@ -184,70 +184,30 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Apps on device');
     expect(screen.queryByRole('button', { name: 'Copy terminal command' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Check connection' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect local agent' }));
     expect(await screen.findByTestId('codex-connected')).toHaveTextContent('Connected');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('pairs via top-level localhost popup and Supabase Realtime relay when direct localhost is blocked', async () => {
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
-    const openSpy = vi.spyOn(window, 'open').mockReturnValue({ closed: false } as Window);
-    let broadcastListener: ((payload: { payload: Record<string, unknown> }) => void) | null = null;
-    const mockChannel = {
-      on: vi.fn((_type: string, _filter: unknown, cb: (payload: { payload: Record<string, unknown> }) => void) => {
-        broadcastListener = cb;
-        return mockChannel;
-      }),
-      subscribe: vi.fn((cb: (status: string) => void) => {
-        queueMicrotask(() => cb('SUBSCRIBED'));
-        return mockChannel;
-      }),
-      send: vi.fn(),
-    };
-    const mockSupabase = {
-      channel: vi.fn(() => mockChannel),
-      removeChannel: vi.fn(async () => 'ok'),
-    };
-
+  it('recovers from an older local agent without a pairing popup', async () => {
+    let upgraded = false;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      if (String(input).endsWith('/bridge-health')) return Response.json({ ok: true });
+      if (!upgraded) return new Response('Cannot GET /api/workbench/bridge-agents', { status: 404 });
+      return Response.json({ ok: true, agents: [{ id: 'codex', available: true, authStatus: 'ok' }] });
+    });
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
     const onContinue = vi.fn();
-    render(
-      <LocalAiOnboarding
-        cloudMode
-        supabase={mockSupabase as never}
-        onContinue={onContinue}
-        onBack={vi.fn()}
-      />,
-    );
+    render(<LocalAiOnboarding cloudMode onContinue={onContinue} onBack={vi.fn()} />);
 
-    const connectBtn = await screen.findByRole('button', { name: /Connect local agent/i });
-    fireEvent.click(connectBtn);
-
-    expect(openSpy).toHaveBeenCalledWith(
-      expect.stringContaining('http://127.0.0.1:29576/api/workbench/bridge-pair?channel='),
-      'proto-local-bridge-pair',
-      expect.any(String),
-    );
-
-    await waitFor(() => {
-      expect(broadcastListener).not.toBeNull();
-    });
-    broadcastListener!({
-      payload: {
-        ok: true,
-        bridge: 'proto-local',
-        version: '0.25.1',
-        providers: {
-          codex: { installed: true, connected: true },
-          claude: { installed: false, connected: false },
-          antigravity: { installed: false, connected: false },
-        },
-      },
-    });
-
+    expect(await screen.findByRole('alert')).toHaveTextContent('Update Proto Local Agent');
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Copy terminal command' })).toBeEnabled();
+    upgraded = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Connect local agent' }));
     expect(await screen.findByTestId('codex-connected')).toHaveTextContent('Connected');
-    const continueBtn = screen.getByRole('button', { name: 'Continue' });
-    expect(continueBtn).toBeEnabled();
-    fireEvent.click(continueBtn);
+    expect(openSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(onContinue).toHaveBeenCalledWith('codex');
   });
 });

@@ -17,9 +17,7 @@ const modes: Record<ComposerOptions['mode'], ChatSessionMode> = { Build: 'design
 
 export type WorkbenchProject = { id: string; conversationId: string; synced: Partial<Files> };
 export type WorkbenchTurnRequest = { id: string; message: string; mentions: ElementMention[]; context: string[]; options: ComposerOptions; newProject?: boolean };
-export type LocalBridgeTransport =
-  | { transport: 'direct'; baseUrl: string }
-  | { transport: 'relay' };
+export type LocalBridgeTransport = { transport: 'direct'; baseUrl: string };
 
 const MAX_BRIDGE_ATTACHMENTS = 6;
 const MAX_BRIDGE_FILE_BYTES = 1_500_000;
@@ -186,12 +184,6 @@ export async function runLocalBridgeWorkbenchAgent(
   const { options } = turn;
   if (options.agentId === 'api') {
     throw new Error('Cloud API does not run through the local bridge.');
-  }
-  if (transport.transport === 'relay') {
-    return {
-      text: '', status: 'failed', files,
-      error: new Error('Allow this site to access the local agent in your browser before sending a prompt.'),
-    };
   }
   const attachments = await encodeFilesForBridge(options.files);
   if (signal.aborted) {

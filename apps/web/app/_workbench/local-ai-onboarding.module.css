@@ -161,13 +161,6 @@
 }
 
 /* Caption metadata: weight 400, line-height 1.4 */
-.providerHint {
-  font-size: 0.75rem;
-  font-weight: 400;
-  color: #71717a;
-  line-height: 1.4;
-}
-
 .providerActions {
   display: flex;
   align-items: center;
@@ -278,6 +271,10 @@
   word-break: break-word;
 }
 
+.setupCommand { flex: 1; min-width: 0; }
+.setupCommand summary { cursor: pointer; }
+.setupCommand code { display: block; margin-top: 8px; }
+
 .helperActions {
   display: flex;
   align-items: center;
@@ -337,13 +334,14 @@
   transition: transform 150ms ease-out, background-color 150ms ease-out;
 }
 
-.helperLink:focus-visible,
 .helperButton:disabled {
   opacity: 0.6;
   cursor: progress;
 }
 
-.helperButton:focus-visible {
+.helperLink:focus-visible,
+.helperButton:focus-visible,
+.setupCommand summary:focus-visible {
   outline: 2px solid #0d99ff;
   outline-offset: 2px;
 }

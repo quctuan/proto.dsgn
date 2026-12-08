@@ -18,7 +18,7 @@ import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { SvgParticles } from '../../src/components/SvgParticles';
 import { cloudConnection, cloudEndpoint, cloudError, cloudJson, cloudRequest, finishPasswordRecovery, passwordRecoveryUrl } from '../../src/runtime/workbench-cloud';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
-import { isWorkbenchAgent, type WorkbenchAgentId } from './agent-options';
+import { defaultWorkbenchModel, isWorkbenchAgent, type WorkbenchAgentId } from './agent-options';
 import { AccountMenu } from './account-menu';
 import { MemberAvatar } from './member-avatar';
 import { NewCloudProject } from './new-cloud-project';
@@ -125,13 +125,9 @@ function CloudWorkspace({
     try {
       window.localStorage.setItem(LOCAL_AI_ONBOARDED_KEY, '1');
       if (preferredAgent) {
-        const raw = window.localStorage.getItem('proto.dsgn:model');
-        const parsed = raw ? (JSON.parse(raw) as { agentId?: string } | null) : null;
-        if (!parsed || !parsed.agentId || parsed.agentId === 'api') {
-          window.localStorage.setItem(
-            'proto.dsgn:model',
-            JSON.stringify({ agentId: preferredAgent, modelId: '', reasoning: '', serviceTier: '' }),
-          );
+        const previous = readStoredAgentId();
+        if (previous !== preferredAgent || !window.localStorage.getItem('proto.dsgn:model')) {
+          window.localStorage.setItem('proto.dsgn:model', JSON.stringify(defaultWorkbenchModel(preferredAgent)));
         }
       }
     } catch { /* ignore storage errors */ }
@@ -174,7 +170,6 @@ function CloudWorkspace({
     return (
       <LocalAiOnboarding
         cloudMode
-        supabase={connection.auth}
         canGoBack={aiOnboarded || showFiles}
         onContinue={(agent) => finishAiOnboarding(agent)}
         onBack={() => finishAiOnboarding(null)}
@@ -583,7 +578,7 @@ function ProjectList({
   }
 
   if (creatingProject) {
-    return <NewCloudProject workspace={activeWorkspaceId ?? null} aiAvailable={connection.aiAvailable} supabase={connection.auth}
+    return <NewCloudProject workspace={activeWorkspaceId ?? null} aiAvailable={connection.aiAvailable}
       onBack={created => {
         restoreFocus.current = true;
         setCreatingProject(false);

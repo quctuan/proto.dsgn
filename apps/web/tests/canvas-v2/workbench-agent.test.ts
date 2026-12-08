@@ -10,21 +10,25 @@ vi.mock('../../src/providers/registry', () => ({ uploadProjectFiles: vi.fn() }))
 afterEach(() => vi.resetAllMocks());
 
 describe('Workbench agent transport', () => {
-  it('keeps a local prompt off the status relay unless a direct bridge is available', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const run = await runLocalBridgeWorkbenchAgent(
-      { transport: 'relay' },
-      {
-        id: 'turn', message: 'Update the card.', mentions: [], context: [],
-        options: { agentId: 'codex', mode: 'Build', model: { id: '', label: 'Auto', detail: '' }, skill: null, files: [] },
-      },
-      [], { 'src/App.tsx': '<main />' }, new AbortController().signal, vi.fn(),
-    );
-
-    expect(run.status).toBe('failed');
-    expect(run.error?.message).toContain('local agent in your browser');
-    expect(fetchSpy).not.toHaveBeenCalled();
-    fetchSpy.mockRestore();
+  it('sends the selected provider and model directly to the local bridge', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(
+      JSON.stringify({ type: 'done', ok: true, status: 'succeeded', files: {}, text: 'Updated.' }) + '\n',
+    ));
+    try {
+      const result = await runLocalBridgeWorkbenchAgent(
+        { transport: 'direct', baseUrl: 'http://127.0.0.1:29576' },
+        {
+          id: 'turn', message: 'Update the card.', mentions: [], context: [],
+          options: { agentId: 'codex', mode: 'Build', model: { id: 'model-a', label: 'Model A', detail: '' }, skill: null, files: [] },
+        },
+        [], { 'src/App.tsx': '<main />' }, new AbortController().signal, vi.fn(),
+      );
+      expect(fetchSpy).toHaveBeenCalledWith('http://127.0.0.1:29576/api/workbench/bridge-run', expect.objectContaining({ method: 'POST' }));
+      expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toMatchObject({ agentId: 'codex', model: 'model-a' });
+      expect(result).toMatchObject({ status: 'succeeded', text: 'Updated.' });
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it.each(['codex', 'claude', 'antigravity'] as const)('routes the turn to %s', async (agentId: WorkbenchAgentId) => {
