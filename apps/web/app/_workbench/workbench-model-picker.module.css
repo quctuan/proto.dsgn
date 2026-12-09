@@ -14,6 +14,13 @@
   font-size: 13px;
 }
 
+.picker:focus { outline: none; }
+
+.picker :is(button, a):focus-visible {
+  outline: 2px solid var(--proto-neutral-300, #d4d4d4);
+  outline-offset: -2px;
+}
+
 .picker::backdrop {
   background: transparent;
 }
@@ -21,8 +28,13 @@
 .content {
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr);
-  min-height: 260px;
+  grid-template-rows: minmax(0, 1fr);
   max-height: inherit;
+}
+
+.content[data-options="true"] {
+  grid-template-columns: 48px minmax(0, 1fr) minmax(174px, 33%);
+  min-height: min(260px, 52dvh, 100%);
 }
 
 .rail {
@@ -75,12 +87,7 @@
   bottom: 7px;
   width: 2.5px;
   border-radius: 99px;
-  background: #3b82f6;
-}
-
-.railButton:focus-visible {
-  outline: 2px solid #3b82f6;
-  outline-offset: -2px;
+  background: var(--proto-neutral-300, #d4d4d4);
 }
 
 .railButton img {
@@ -119,7 +126,7 @@
 }
 
 .search:focus-within {
-  border-bottom-color: #3b82f6;
+  border-bottom-color: var(--proto-neutral-400, #a3a3a3);
 }
 
 .search svg {
@@ -147,7 +154,7 @@
 
 .modelList {
   flex: 1 1 auto;
-  min-height: 160px;
+  min-height: 0;
   max-height: min(320px, 50dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -189,11 +196,6 @@
   color: inherit;
   text-align: start;
   cursor: pointer;
-}
-
-.modelSelect:focus-visible {
-  outline: 2px solid #3b82f6;
-  outline-offset: -2px;
 }
 
 .modelName {
@@ -305,57 +307,88 @@
   text-underline-offset: 2px;
 }
 
-.tuningBar {
+.modelOptions {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  max-height: inherit;
+  overflow: hidden;
+  padding: 0 10px 8px;
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.optionGroup {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.optionGroup + .optionGroup {
+  flex-shrink: 0;
+  max-height: 45%;
+  margin-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.optionHeader {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 11px 6px 9px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--proto-neutral-400, #a3a3a3);
+  font-size: 12px;
+}
+
+.optionHeader h3 { flex: none; margin: 0; font: inherit; font-weight: 500; }
+.optionHeader span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.optionGroup button {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 8px 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.02);
-}
-
-.tuningGroup {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.tuningLabel {
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.45);
-}
-
-.pills {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.pills button {
+  width: 100%;
+  min-height: 32px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
+  padding: 5px 6px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.64);
-  padding: 2px 7px;
-  font-size: 11px;
-  line-height: 1.4;
+  color: inherit;
+  font: inherit;
+  text-align: start;
   cursor: pointer;
-  transition: background 100ms ease-out, color 100ms ease-out;
+}
+.optionGroup button span { overflow-wrap: anywhere; }
+.optionGroup button svg { flex: none; }
+
+@media (hover: hover) {
+  .optionGroup button:hover { background: rgba(255, 255, 255, 0.07); }
 }
 
-.pills button:hover {
-  color: #ffffff;
+@media (max-width: 560px) {
+  .content[data-options="true"] {
+    grid-template-columns: 40px minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .content[data-options="true"] .rail { grid-row: 1 / 3; padding-inline: 3px; }
+  .content[data-options="true"] .modelList { max-height: min(185px, 36dvh); }
+  .modelOptions {
+    grid-column: 2;
+    display: block;
+    overflow: visible;
+    padding-inline: 8px;
+    border-inline-start: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .optionGroup, .optionGroup + .optionGroup { max-height: none; overflow: visible; }
 }
 
-.pills button[aria-pressed="true"] {
-  background: rgba(59, 130, 246, 0.24);
-  color: #93c5fd;
-  font-weight: 500;
+@media (pointer: coarse) {
+  .optionGroup button { min-height: 44px; }
 }

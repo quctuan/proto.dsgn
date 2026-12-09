@@ -88,6 +88,11 @@ export function WorkbenchModelPicker({
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const selectedOptions = getWorkbenchModelOptions(agents, value);
+  const serviceTiers = selectedOptions.serviceTiers.filter(tier => tier.id !== 'default');
+  const hasOptions = workbenchAgentStatus(agents, value.agentId) === 'ready' &&
+    (selectedOptions.reasoning.length > 0 || serviceTiers.length > 0);
+  const modelLabel = selectedOptions.model?.label ?? workbenchAgents[value.agentId];
 
   const providers = useMemo(() => {
     const all = Object.entries(workbenchAgents) as Array<[WorkbenchAgentId, string]>;
@@ -125,8 +130,6 @@ export function WorkbenchModelPicker({
   const [highlightedIndex, setHighlightedIndex] = useState(0);
 
   const activeProvider: WorkbenchAgentId = activeTab === 'favorites' ? value.agentId : activeTab;
-  const activeChoice = value.agentId === activeProvider ? value : defaultWorkbenchModel(activeProvider);
-  const activeOptions = getWorkbenchModelOptions(agents, activeChoice);
   const providerReady = activeTab === 'favorites' || workbenchAgentStatus(agents, activeProvider) === 'ready';
 
   const allReadyRows = useMemo<ModelRow[]>(() => {
@@ -217,27 +220,30 @@ export function WorkbenchModelPicker({
     function place() {
       if (!panel || !anchor) return;
       const rect = anchor.getBoundingClientRect();
-      const width = Math.min(430, window.innerWidth - 24);
+      const width = Math.min(hasOptions ? 620 : 430, window.innerWidth - 24);
       const edge = Math.max(12, Math.min(window.innerWidth - 12, rect.right));
-      const above = rect.top >= 300;
-      const space = above ? rect.top - 16 : window.innerHeight - rect.bottom - 16;
+      const aboveSpace = rect.top - 20;
+      const belowSpace = window.innerHeight - rect.bottom - 20;
+      const above = aboveSpace >= 300 || aboveSpace >= belowSpace;
+      const space = above ? aboveSpace : belowSpace;
       Object.assign(panel.style, {
         width: `${width}px`,
-        maxHeight: `${Math.max(220, Math.min(460, space))}px`,
+        maxHeight: `${Math.max(1, Math.min(460, space))}px`,
         right: `${Math.max(12, Math.min(window.innerWidth - width - 12, window.innerWidth - edge))}px`,
         top: above ? '' : `${rect.bottom + 8}px`,
         bottom: above ? `${window.innerHeight - rect.top + 8}px` : '',
       });
     }
     place();
-    panel.showModal();
-    search.current?.focus({ preventScroll: true });
+    if (!panel.open) {
+      panel.showModal();
+      search.current?.focus({ preventScroll: true });
+    }
     window.addEventListener('resize', place);
     return () => {
       window.removeEventListener('resize', place);
-      panel.close();
     };
-  }, [trigger]);
+  }, [hasOptions, trigger]);
 
   function close() {
     dialog.current?.close();
@@ -264,12 +270,6 @@ export function WorkbenchModelPicker({
     writeStoredFavorites(next);
   }
 
-  const selectedProviderReady = workbenchAgentStatus(agents, value.agentId) === 'ready';
-  const selectedOptions = getWorkbenchModelOptions(agents, value);
-  const showTuningBar =
-    selectedProviderReady &&
-    (selectedOptions.reasoning.length > 0 || selectedOptions.serviceTiers.length > 0);
-
   return (
     <dialog
       ref={dialog}
@@ -285,10 +285,10 @@ export function WorkbenchModelPicker({
       }}
       onKeyDown={(event) => {
         event.stopPropagation();
-        if (event.key === 'ArrowDown' && visibleRows.length > 0) {
+        if (event.target === search.current && event.key === 'ArrowDown' && visibleRows.length > 0) {
           event.preventDefault();
           setHighlightedIndex((idx) => (idx + 1) % visibleRows.length);
-        } else if (event.key === 'ArrowUp' && visibleRows.length > 0) {
+        } else if (event.target === search.current && event.key === 'ArrowUp' && visibleRows.length > 0) {
           event.preventDefault();
           setHighlightedIndex((idx) => (idx - 1 + visibleRows.length) % visibleRows.length);
         } else if (event.key === 'Enter' && visibleRows[highlightedIndex]) {
@@ -310,7 +310,7 @@ export function WorkbenchModelPicker({
         }
       }}
     >
-      <div className={styles.content}>
+      <div className={styles.content} data-options={hasOptions || undefined}>
         <div className={styles.rail} role="tablist" aria-label="Model providers">
           <button
             type="button"
@@ -446,45 +446,43 @@ export function WorkbenchModelPicker({
             )}
           </div>
 
-          {showTuningBar && (
-            <footer className={styles.tuningBar} aria-label="Model options">
-              {selectedOptions.reasoning.length > 0 && (
-                <div className={styles.tuningGroup} role="group" aria-label="Reasoning">
-                  <span className={styles.tuningLabel}>Reasoning</span>
-                  <div className={styles.pills}>
-                    {[{ id: '', label: 'Auto' }, ...selectedOptions.reasoning].map((item) => (
-                      <button
-                        key={item.id || 'default'}
-                        type="button"
-                        aria-pressed={value.reasoning === item.id}
-                        onClick={() => onChange({ ...value, reasoning: item.id })}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {selectedOptions.serviceTiers.length > 0 && (
-                <div className={styles.tuningGroup} role="group" aria-label="Speed">
-                  <div className={styles.pills}>
-                    {[{ id: '', label: 'Std' }, ...selectedOptions.serviceTiers.filter((t) => t.id !== 'default')].map((item) => (
-                      <button
-                        key={item.id || 'default'}
-                        type="button"
-                        aria-pressed={value.serviceTier === item.id}
-                        onClick={() => onChange({ ...value, serviceTier: item.id })}
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </footer>
-          )}
         </div>
+        {hasOptions && (
+          <aside className={styles.modelOptions} aria-label="Model options">
+            <ModelOptionsGroup label="Reasoning" modelLabel={modelLabel} value={value.reasoning}
+              options={selectedOptions.reasoning} onChange={reasoning => onChange({ ...value, reasoning })} />
+            <ModelOptionsGroup label="Speed" defaultLabel="Standard" value={value.serviceTier}
+              options={serviceTiers}
+              onChange={serviceTier => onChange({ ...value, serviceTier })} />
+          </aside>
+        )}
       </div>
     </dialog>
+  );
+}
+
+function ModelOptionsGroup({ label, defaultLabel = 'Default', modelLabel, options, value, onChange }: {
+  label: string;
+  defaultLabel?: string;
+  modelLabel?: string;
+  options: { id: string; label: string }[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  if (!options.length) return null;
+  const selected = options.some(item => item.id === value) ? value : '';
+  return (
+    <section className={styles.optionGroup} aria-label={label}>
+      <header className={styles.optionHeader}>
+        <h3>{label}</h3>
+        {modelLabel && <span title={modelLabel}>{modelLabel}</span>}
+      </header>
+      {[{ id: '', label: defaultLabel }, ...options].map(item => (
+        <button key={item.id || 'default'} type="button" aria-pressed={selected === item.id} onClick={() => onChange(item.id)}>
+          <span>{item.label}</span>
+          {selected === item.id && <CheckIcon size={15} aria-hidden="true" />}
+        </button>
+      ))}
+    </section>
   );
 }
