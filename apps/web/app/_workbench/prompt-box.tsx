@@ -160,6 +160,7 @@ export type PromptBoxProps = Omit<React.ComponentProps<'div'>, 'onSubmit' | 'chi
     leading?: React.ReactNode
     disabled?: boolean
     sendDisabled?: boolean
+    beamStrength?: number
     hasAttachment?: boolean
     inputRef?: React.Ref<HTMLTextAreaElement>
     inputProps?: Omit<React.ComponentProps<'textarea'>, 'ref' | 'value' | 'defaultValue' | 'onChange' | 'disabled' | 'rows'>
@@ -184,6 +185,7 @@ function PromptBox({
     leading,
     disabled = false,
     sendDisabled = false,
+    beamStrength = 0.72,
     hasAttachment = false,
     inputRef,
     inputProps,
@@ -449,7 +451,7 @@ function PromptBox({
             theme="dark"
             borderRadius={17}
             duration={BEAM_DURATION_SECONDS}
-            strength={0.72}
+            strength={beamStrength}
             css={BLUE_BEAM_CSS}
             className={styles.beamWrap}
         >
@@ -751,7 +753,7 @@ function PromptBox({
                                     height={18}
                                     className={styles.glyph}
                                     variants={iconVariants}
-                                    initial="enter"
+                                    initial={reduced ? false : 'enter'}
                                     animate="center"
                                     exit="exit"
                                     transition={reduced ? INSTANT : SWAP}

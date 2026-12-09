@@ -40,7 +40,7 @@
 }
 
 .popover {
-  position: absolute;
+  composes: floating from './proto-ui.module.css';
   z-index: 30;
   right: 0;
   top: calc(100% + 8px);
@@ -48,12 +48,10 @@
   max-height: min(440px, 72vh);
   display: flex;
   flex-direction: column;
-  background: var(--raised);
-  border: 1px solid var(--stroke);
-  border-radius: 14px;
-  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.45);
   overflow: hidden;
 }
+
+.control > .popover { position: absolute; }
 
 .tabBar {
   display: flex;
@@ -125,12 +123,12 @@
 }
 
 .row[data-active="true"] {
-  background: rgba(34, 197, 94, 0.11);
-  border-color: rgba(34, 197, 94, 0.52);
+  background: var(--ui-secondary);
+  border-color: var(--ui-input);
 }
 
 .row[data-active="true"]:hover {
-  background: rgba(34, 197, 94, 0.15);
+  background: var(--ui-accent);
 }
 
 .statusGutter {
@@ -184,16 +182,10 @@
 }
 
 .renameInput {
+  composes: input from './proto-ui.module.css';
   flex: 1;
-  min-width: 0;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-  font-size: 13px;
-  outline: none;
+  min-height: 28px;
+  padding-inline: 8px;
 }
 
 .timestamp {

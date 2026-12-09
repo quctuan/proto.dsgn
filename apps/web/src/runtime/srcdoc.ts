@@ -1024,13 +1024,17 @@ function injectPreviewContentSizeBridge(doc: string, documentEpoch: string): str
 function injectExportCaptureBridge(doc: string): string {
   const script = `<script data-od-export-capture-bridge>(function(){
   function raf(){ return new Promise(function(r){ requestAnimationFrame(function(){ r(); }); }); }
-  function settle(){
+  function settle(viewport){
     var fonts = (document.fonts && document.fonts.ready) ? document.fonts.ready.catch(function(){}) : Promise.resolve();
     var imgs = Promise.all(Array.prototype.slice.call(document.images||[]).map(function(img){
       if (img.complete) return Promise.resolve();
       return new Promise(function(r){ img.addEventListener('load', r, {once:true}); img.addEventListener('error', r, {once:true}); });
     }));
-    return Promise.all([fonts, imgs]).then(raf).then(raf);
+    return Promise.all([fonts, imgs]).then(function(){
+      // Browsers can pause rAF in the offscreen cross-origin cover iframe.
+      if (viewport) return new Promise(function(r){ setTimeout(r, 100); });
+      return raf().then(raf);
+    });
   }
   function deckState(){
     try { if (typeof window.__odDeckSlideState === 'function') return window.__odDeckSlideState(); } catch(_){}
@@ -1048,14 +1052,14 @@ function injectExportCaptureBridge(doc: string): string {
       setTimeout(check, Math.max(60, delay||0));
     });
   }
-  function captureImage(deck){
+  function captureImage(deck, viewport){
     // Reuse the shared SVG-foreignObject renderer (injectSnapshotBridge). For a
     // deck the active slide fills the viewport, so a viewport capture IS the
     // slide; a non-deck page captures the full document.
     if (typeof window.__odCaptureSnapshot !== 'function') {
       return Promise.reject(new Error('snapshot renderer unavailable'));
     }
-    return window.__odCaptureSnapshot({ full: !deck });
+    return window.__odCaptureSnapshot({ full: !deck && !viewport });
   }
   function notes(){
     var el = document.getElementById('speaker-notes');
@@ -1091,9 +1095,9 @@ function injectExportCaptureBridge(doc: string): string {
         if (idx >= total){ send({ type:'od:export-capture:done', id:id, total: total }); return; }
         var i = idx;
         var navP = (!single && deck && total > 1) ? navTo(i, delay) : Promise.resolve();
-        navP.then(settle).then(function(){
+        navP.then(function(){ return settle(req.viewport); }).then(function(){
           try {
-            captureImage(deck).then(function(img){
+            captureImage(deck, req.viewport).then(function(img){
               send({ type:'od:export-capture:slide', id:id, index:i, total:total, dataUrl: img.dataUrl, w: img.w, h: img.h, notes: noteFor(i) });
               idx++; setTimeout(step, 0);
             }).catch(function(err){ send({ type:'od:export-capture:error', id:id, error: String(err && err.message || err) }); });

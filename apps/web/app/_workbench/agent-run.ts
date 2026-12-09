@@ -180,6 +180,7 @@ export async function runLocalBridgeWorkbenchAgent(
   files: Files,
   signal: AbortSignal,
   onDelta: (text: string) => void,
+  onStage: (stage: string) => void = onDelta,
 ): Promise<{ text: string; error?: Error; status: ChatRunStatus; files: Files }> {
   const { options } = turn;
   if (options.agentId === 'api') {
@@ -207,11 +208,11 @@ export async function runLocalBridgeWorkbenchAgent(
       hasText = true;
       onDelta(visibleReply(patch.text, true));
     } else if (!hasText && patch.stage) {
-      onDelta(patch.stage);
+      onStage(patch.stage);
     }
   };
 
-  onDelta('Connecting to local agent…');
+  onStage('Connecting to local agent…');
   const input = {
     runId: turn.id,
     agentId: options.agentId,

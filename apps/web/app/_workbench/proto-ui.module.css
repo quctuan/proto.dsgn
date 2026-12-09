@@ -1,0 +1,178 @@
+/* shadcn/ui semantic roles mapped to Proto's palette. Apply to each portal root. */
+.theme {
+  --ui-background: var(--proto-neutral-950, #0a0a0a);
+  --ui-foreground: var(--proto-neutral-100, #f5f5f5);
+  --ui-muted-foreground: var(--proto-neutral-400, #a3a3a3);
+  --ui-popover: #1d1d1d;
+  --ui-popover-foreground: var(--ui-foreground);
+  --ui-primary: var(--ui-foreground);
+  --ui-primary-foreground: var(--ui-background);
+  --ui-secondary: #242424;
+  --ui-accent: #303030;
+  --ui-accent-foreground: var(--ui-foreground);
+  --ui-pressed: #3a3a3a;
+  --ui-border: #3a3a3a;
+  --ui-input: #565656;
+  --ui-ring: var(--proto-neutral-400, #a3a3a3);
+  --ui-destructive: #b91c1c;
+  --ui-destructive-foreground: #fca5a5;
+  --ui-destructive-accent: #472626;
+  --ui-radius: 8px;
+  --ui-duration: 120ms;
+  color-scheme: dark;
+}
+
+.control {
+  border-radius: var(--ui-radius);
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--ui-duration) ease-out, color var(--ui-duration) ease-out,
+    border-color var(--ui-duration) ease-out, box-shadow var(--ui-duration) ease-out;
+}
+
+.control:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 2px;
+}
+
+.button {
+  composes: control;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding-inline: 12px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:is(:disabled, [aria-disabled='true']) {
+  opacity: .5;
+  cursor: default;
+}
+
+.primary {
+  background: var(--ui-primary);
+  color: var(--ui-primary-foreground);
+}
+
+.ghost {
+  background: transparent;
+  color: var(--ui-foreground);
+}
+
+.outline {
+  background: var(--ui-secondary);
+  color: var(--ui-foreground);
+  border-color: var(--ui-border);
+}
+
+.destructive {
+  background: var(--ui-destructive);
+  color: white;
+}
+
+@media (hover: hover) {
+  .primary:hover:not(:disabled, [aria-disabled='true']) { background: color-mix(in srgb, var(--ui-primary) 90%, var(--ui-background)); }
+  :is(.ghost, .outline):hover:not(:disabled, [aria-disabled='true']) { background: var(--ui-accent); }
+  .destructive:hover:not(:disabled, [aria-disabled='true']) { background: #a51d1d; }
+}
+
+.primary:active:not(:disabled, [aria-disabled='true']) { background: color-mix(in srgb, var(--ui-primary) 82%, var(--ui-background)); }
+:is(.ghost, .outline):is(:active, [data-state='open']):not(:disabled, [aria-disabled='true']) { background: var(--ui-pressed); }
+.destructive:active:not(:disabled, [aria-disabled='true']) { background: #991b1b; }
+
+.input {
+  composes: control;
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-input);
+  background: var(--ui-background);
+  color: var(--ui-foreground);
+  font: inherit;
+  font-size: .875rem;
+}
+
+.input::placeholder { color: var(--ui-muted-foreground); }
+.input:disabled { opacity: .5; }
+.input[aria-invalid='true'] { border-color: var(--ui-destructive-foreground); }
+
+.dialog {
+  border: 1px solid var(--ui-border);
+  border-radius: calc(var(--ui-radius) + 4px);
+  background: var(--ui-popover);
+  color: var(--ui-popover-foreground);
+  box-shadow: 0 16px 48px #0007;
+}
+
+.dialog::backdrop { background: #0009; }
+
+.floating {
+  --lg-glass: color-mix(in srgb, var(--ui-popover) 86%, transparent);
+  --lg-ink: var(--ui-popover-foreground);
+  box-sizing: border-box;
+  border: 1px solid var(--ui-border);
+  border-radius: calc(var(--ui-radius) + 2px);
+  color: var(--ui-popover-foreground);
+  box-shadow: 0 8px 24px #0006;
+}
+
+.floating:not(:global(.lg-glass)) { background: var(--ui-popover); }
+
+.menu {
+  composes: theme floating;
+  z-index: 60;
+  min-width: 180px;
+  max-width: calc(100vw - 16px);
+  max-height: var(--radix-dropdown-menu-content-available-height, var(--radix-context-menu-content-available-height, calc(100dvh - 16px)));
+  padding: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline: none;
+  font: 400 .875rem/1.35 var(--proto-font-sans, var(--sans, sans-serif));
+}
+
+.menuItem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 34px;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border-radius: calc(var(--ui-radius) - 2px);
+  color: inherit;
+  text-align: start;
+  text-decoration: none;
+  outline: none;
+  cursor: default;
+  user-select: none;
+}
+
+.menuItem svg { flex: none; }
+.menuItem[data-highlighted] { background: var(--ui-accent); color: var(--ui-accent-foreground); }
+.menuItem:active:not([data-disabled]) { background: var(--ui-pressed); }
+.menuItem[data-disabled] { opacity: .5; }
+.menuItem[data-variant='destructive'] { color: var(--ui-destructive-foreground); }
+.menuItem[data-variant='destructive'][data-highlighted] { background: var(--ui-destructive-accent); }
+.menuSeparator { height: 1px; margin: 4px 0; background: var(--ui-border); }
+
+@media (pointer: coarse) { .menuItem { min-height: 44px; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .control { transition: none; }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .floating { --lg-glass: var(--ui-popover); }
+}

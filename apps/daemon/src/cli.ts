@@ -7681,8 +7681,77 @@ async function runProjectShare(args) {
   console.log(publication ? publication.url : 'Not published.');
 }
 
+async function runCloudWorkbenchProject(args: string[]) {
+  const [command, ...rest] = args;
+  if (!command || args.includes('--help') || command === 'help') {
+    console.log(`Usage:
+  od project cloud list [--trash] [--workspace <id>] [--offset <n>] [--json]
+  od project cloud <info|link|share> <id> [--json]
+  od project cloud share <id> --prompt-file <path|-> [--json]
+      Publish a Preview. The JSON input contains "revision" and "entry".
+  od project cloud rename <id> --name <title> [--json]
+  od project cloud duplicate <id> [--name <title>] [--json]
+  od project cloud <trash|restore|delete> <id> [--json]
+      Delete requires a project already in Trash.
+  Set PROTO_WORKBENCH_TOKEN to an authenticated Proto access token.
+  --cloud-url <origin> defaults to https://proto-dsgn-cloud.vercel.app`);
+    return;
+  }
+
+  const json = rest.includes('--json');
+  try {
+    const string = new Set(['name', 'workspace', 'offset', 'prompt-file', 'cloud-url']);
+    const flags = parseFlags(rest, { string, boolean: new Set(['trash', 'json']) });
+    const [id] = positionalArgs(rest, string);
+    const origin = new URL(flags['cloud-url'] ?? 'https://proto-dsgn-cloud.vercel.app');
+    const token = process.env.PROTO_WORKBENCH_TOKEN;
+    const mutations = ['rename', 'duplicate', 'trash', 'restore', 'delete'];
+    if (command !== 'list' && !id) throw new Error('A project ID is required.');
+    let action = 'project';
+    let body: object | undefined;
+    const query = new URLSearchParams();
+    if (id) query.set('project', id);
+    if (command === 'list') {
+      action = 'projects';
+      if (flags.workspace) query.set('workspace', flags.workspace);
+      if (flags.offset) query.set('offset', flags.offset);
+      if (flags.trash) query.set('trash', '1');
+    } else if (mutations.includes(command)) {
+      action = 'project-manage';
+      body = { operation: command, ...(flags.name ? { title: flags.name } : {}) };
+    } else if (command === 'share') {
+      action = 'share';
+      if (flags['prompt-file']) {
+        const input = flags['prompt-file'] === '-' ? await readStdinUtf8() : readFileSync(flags['prompt-file'], 'utf8');
+        body = JSON.parse(input);
+      }
+    } else if (command !== 'link' && command !== 'info') {
+      throw new Error('Unknown Cloud Workbench action.');
+    }
+    if (!token) throw new Error('Set PROTO_WORKBENCH_TOKEN to sign in to Proto.');
+    query.set('action', action);
+    const endpoint = new URL('/api/workbench-cloud', origin);
+    endpoint.search = query.toString();
+    const response = await fetch(endpoint, {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: 'Bearer ' + token, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result?.error ?? 'Cloud Workbench request failed.');
+    const link = command === 'link' ? new URL('/?project=' + encodeURIComponent(id), origin).href : null;
+    console.log(link && !json ? link : JSON.stringify(link ? { url: link } : result, null, json ? 0 : 2));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Cloud Workbench request failed.';
+    console.error(json ? JSON.stringify({ error: message }) : message);
+    process.exitCode = 1;
+  }
+}
+
 async function runProject(args) {
   if (args[0] === 'share') return runProjectShare(args.slice(1));
+  if (args[0] === 'cloud') return runCloudWorkbenchProject(args.slice(1));
   if (args.length === 0 || args[0] === 'help' || args.includes('--help') || args.includes('-h')) {
     console.log(`Usage:
   od project create [--name "<title>"] [--skill <id>] [--design-system <id>]
@@ -7699,6 +7768,7 @@ async function runProject(args) {
   od project import-folder <path> [--name "<title>"] [--skill <id>]
                     [--design-system <id>] [--json]
   od project list                         List projects.
+  od project cloud --help                 Manage Cloud Workbench projects.
   od project info <id>                    Print one project.
   od project restore-automatic-scenario <id> [--json]
                                           Restore the daemon-selected default

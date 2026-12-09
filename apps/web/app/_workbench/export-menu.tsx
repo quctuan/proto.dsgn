@@ -21,6 +21,7 @@ import {
   type ExportFiles,
 } from './export-utils';
 import styles from './export-menu.module.css';
+import { DropdownContent, DropdownMenu, menuStyles } from './proto-menu';
 
 type FigmaStatus = 'idle' | 'preparing' | 'ready' | 'failed';
 
@@ -58,39 +59,16 @@ export function ExportMenu({
   const [figmaCopied, setFigmaCopied] = useState(false);
   const [needsOffscreen, setNeedsOffscreen] = useState(false);
 
-  const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const offscreenFrameRef = useRef<HTMLIFrameElement>(null);
   const figmaRequestRef = useRef<ReturnType<typeof prepareFigmaFrame> | null>(null);
   const copyingRef = useRef(false);
 
-  const menuId = useId();
   const dialogTitleId = useId();
 
   const frameWidth = viewportSize?.w ?? 1280;
   const frameHeight = viewportSize?.h ?? 860;
-
-  useEffect(() => {
-    if (!open) return;
-    function onPointerDown(event: PointerEvent) {
-      if (event.target instanceof Node && !rootRef.current?.contains(event.target)) {
-        setOpen(false);
-      }
-    }
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      setOpen(false);
-      triggerRef.current?.focus();
-    }
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
 
   useEffect(() => {
     if (!figmaCopied) return;
@@ -224,62 +202,34 @@ export function ExportMenu({
   }
 
   return (
-    <div ref={rootRef} className={styles.control}>
-      <ArcButton
-        ref={triggerRef}
-        variant="secondary"
-        size="sm"
-        type="button"
-        className={styles.trigger}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((previous) => !previous)}
-      >
-        <UploadSimpleIcon aria-hidden="true" />
-        <span className={styles.label}>Export</span>
-        <CaretDownIcon className={styles.chevron} aria-hidden="true" />
-      </ArcButton>
+    <div className={styles.control}>
+      <DropdownMenu.Root open={open} onOpenChange={setOpen} modal={false}>
+        <DropdownMenu.Trigger asChild>
+          <ArcButton ref={triggerRef} variant="secondary" size="sm" type="button" className={styles.trigger}>
+            <UploadSimpleIcon aria-hidden="true" />
+            <span className={styles.label}>Export</span>
+            <CaretDownIcon className={styles.chevron} aria-hidden="true" />
+          </ArcButton>
+        </DropdownMenu.Trigger>
 
-      {open && (
-        <div id={menuId} role="menu" aria-label="Export options" className={styles.menu}>
-          {canExportFigma && <button
-            type="button"
-            role="menuitem"
-            className={styles.item}
-            onClick={openFigmaExport}
-          >
-            <span className={styles.itemIcon} aria-hidden="true">
-              <FigmaMark size={16} />
-            </span>
+        <DropdownContent align="end" aria-label="Export options" className={styles.menu}
+          onCloseAutoFocus={event => {
+            if (dialogRef.current?.open) event.preventDefault();
+          }}>
+          {canExportFigma && <DropdownMenu.Item className={menuStyles.menuItem} onSelect={openFigmaExport}>
+            <FigmaMark size={16} />
             <span className={styles.itemLabel}>Export to Figma</span>
-          </button>}
-
-          <button
-            type="button"
-            role="menuitem"
-            className={styles.item}
-            onClick={handleDownloadZip}
-          >
-            <span className={styles.itemIcon} aria-hidden="true">
-              <DownloadSimpleIcon size={16} />
-            </span>
+          </DropdownMenu.Item>}
+          <DropdownMenu.Item className={menuStyles.menuItem} onSelect={handleDownloadZip}>
+            <DownloadSimpleIcon size={16} aria-hidden="true" />
             <span className={styles.itemLabel}>Download Code Zip</span>
-          </button>
-
-          <button
-            type="button"
-            role="menuitem"
-            className={styles.item}
-            onClick={() => void handleCopyPrompt()}
-          >
-            <span className={styles.itemIcon} aria-hidden="true">
-              <FileCodeIcon size={16} />
-            </span>
+          </DropdownMenu.Item>
+          <DropdownMenu.Item className={menuStyles.menuItem} onSelect={() => void handleCopyPrompt()}>
+            <FileCodeIcon size={16} aria-hidden="true" />
             <span className={styles.itemLabel}>Copy Code as Prompt</span>
-          </button>
-        </div>
-      )}
+          </DropdownMenu.Item>
+        </DropdownContent>
+      </DropdownMenu.Root>
 
       <dialog
         ref={dialogRef}
@@ -290,6 +240,7 @@ export function ExportMenu({
           setNeedsOffscreen(false);
           figmaRequestRef.current = null;
           setFigmaCopied(false);
+          triggerRef.current?.focus({ preventScroll: true });
         }}
       >
         <header className={styles.dialogHeader}>

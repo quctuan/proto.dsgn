@@ -1,4 +1,5 @@
 .root {
+  composes: theme from './proto-ui.module.css';
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -6,29 +7,23 @@
 }
 
 .trigger {
+  composes: control from './proto-ui.module.css';
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: 32px;
   padding: 3px 8px 3px 4px;
-  border: 1px solid var(--stroke, rgba(255, 255, 255, 0.1));
+  border: 1px solid var(--ui-border);
   border-radius: 999px;
-  background: var(--raised, #1e1e21);
-  color: var(--text, #f4f4f6);
+  background: var(--ui-popover);
+  color: var(--ui-foreground);
   cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
-.trigger:hover,
-.trigger[aria-expanded="true"] {
-  background: var(--hover, #2a2a2f);
-  border-color: var(--control-stroke, rgba(255, 255, 255, 0.18));
+@media (hover: hover) {
+  .trigger:hover { background: var(--ui-accent); }
 }
-
-.trigger:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-}
+.trigger:is(:active, [data-state='open']) { background: var(--ui-pressed); }
 
 .triggerAvatar {
   width: 24px;
@@ -47,7 +42,7 @@
 .chevron {
   width: 12px !important;
   height: 12px !important;
-  color: var(--muted, #a1a1aa);
+  color: var(--ui-muted-foreground);
   transition: transform 140ms ease;
   flex: none;
 }
@@ -56,24 +51,7 @@
   transform: rotate(180deg);
 }
 
-.menu {
-  position: absolute;
-  z-index: 40;
-  right: 0;
-  top: calc(100% + 8px);
-  width: min(276px, calc(100vw - 24px));
-  background: var(--raised, #1c1c20);
-  border: 1px solid var(--control-stroke, rgba(255, 255, 255, 0.12));
-  border-radius: 14px;
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
-  color: var(--text, #f4f4f6);
-  overflow: hidden;
-  padding: 6px 0;
-}
-
-.menu:focus {
-  outline: none;
-}
+.menu { width: min(276px, calc(100vw - 16px)); }
 
 .profileSection {
   display: flex;
@@ -108,7 +86,7 @@
   font-size: 13.5px;
   font-weight: 600;
   line-height: 1.3;
-  color: var(--text, #f4f4f6);
+  color: var(--ui-foreground);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -117,47 +95,13 @@
 .profileEmail {
   font-size: 12px;
   line-height: 1.3;
-  color: var(--muted, #a1a1aa);
+  color: var(--ui-muted-foreground);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.divider {
-  height: 1px;
-  margin: 4px 0;
-  background: var(--stroke, rgba(255, 255, 255, 0.08));
-}
-
-.section {
-  padding: 4px 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.aiRow {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 8px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text, #f4f4f6);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 110ms ease;
-}
-
-.aiRow:hover,
-.root .menu .aiRow:focus-visible {
-  background: var(--hover, #29292e);
-  outline: 2px solid transparent;
-  outline-offset: -2px;
-}
+.aiRow { justify-content: space-between; }
 
 .aiPill {
   display: inline-flex;
@@ -170,7 +114,7 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
   font-size: 12px;
   font-weight: 600;
-  color: var(--text, #f4f4f6);
+  color: var(--ui-foreground);
 }
 
 .aiLabel {
@@ -198,56 +142,8 @@
   gap: 3px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--muted, #a1a1aa);
+  color: var(--ui-muted-foreground);
   flex: none;
-}
-
-.aiRow:hover .aiAction {
-  color: var(--text, #f4f4f6);
-}
-
-.menuItem {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text, #f4f4f6);
-  font-size: 13px;
-  font-weight: 500;
-  text-decoration: none;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 110ms ease, color 110ms ease;
-}
-
-.menuItem:hover,
-.root .menu .menuItem:focus-visible {
-  background: var(--hover, #29292e);
-  outline: 2px solid transparent;
-  outline-offset: -2px;
-}
-
-.menuItem svg {
-  width: 16px;
-  height: 16px;
-  color: var(--muted, #a1a1aa);
-  flex: none;
-}
-
-.menuItem:hover svg {
-  color: var(--text, #f4f4f6);
-}
-
-.logoutItem:hover {
-  color: #fca5a5;
-}
-
-.logoutItem:hover svg {
-  color: #fca5a5;
 }
 
 .root[data-placement='sidebar'] { display: flex; width: 100%; }
@@ -261,16 +157,14 @@
   text-align: start;
 }
 .triggerName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.root[data-placement='sidebar'] .menu { inset: auto auto calc(100% + 8px) 0; }
 .root[data-placement='sidebar'] .trigger[aria-expanded='false'] .chevron { transform: rotate(180deg); }
 .root[data-placement='sidebar'] .trigger[aria-expanded='true'] .chevron { transform: none; }
 
 @media (max-width: 680px) {
-  .root[data-placement='sidebar'] .menu { inset: calc(100% + 8px) 0 auto auto; }
   .root[data-placement='sidebar'] .trigger[aria-expanded='false'] .chevron { transform: none; }
   .root[data-placement='sidebar'] .trigger[aria-expanded='true'] .chevron { transform: rotate(180deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .trigger, .chevron, .aiRow, .menuItem { transition: none; }
+  .chevron { transition: none; }
 }

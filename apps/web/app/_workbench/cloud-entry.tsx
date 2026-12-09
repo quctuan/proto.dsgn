@@ -1,21 +1,19 @@
 'use client';
 
-import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
 import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
-import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/dist/ssr/CaretDown';
 import { ClockIcon as Clock } from '@phosphor-icons/react/dist/ssr/Clock';
 import { FileIcon } from '@phosphor-icons/react/dist/ssr/File';
-import { FileCodeIcon as FileCode } from '@phosphor-icons/react/dist/ssr/FileCode';
 import { FolderIcon as Folder } from '@phosphor-icons/react/dist/ssr/Folder';
 import { MagnifyingGlassIcon as MagnifyingGlass } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
 import { XIcon } from '@phosphor-icons/react/dist/ssr/X';
 import { UsersIcon as Users } from '@phosphor-icons/react/dist/ssr/Users';
+import { TrashIcon } from '@phosphor-icons/react/dist/ssr/Trash';
 import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { isOpenDesignHostAvailable } from '@open-design/host';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
-import { WORKBENCH_SUBSCRIPTION_PROVIDERS, type WorkbenchSubscriptionProvider } from '@open-design/contracts';
+import { WORKBENCH_SUBSCRIPTION_PROVIDERS, type WorkbenchProjectSummary as Project, type WorkbenchProjectMutation, type WorkbenchProjectMutationResponse, type WorkbenchSubscriptionProvider } from '@open-design/contracts';
 import { ProtoWordmark } from '../../src/components/ProtoBrand';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { SvgParticles } from '../../src/components/SvgParticles';
@@ -24,9 +22,14 @@ import { disconnectLocalCompanion, onLocalCompanionDisconnect } from '../../src/
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { probeCloudLocalBridge, readWorkbenchModel, storeWorkbenchModel } from './agent-connection';
 import { defaultWorkbenchModel, type WorkbenchAgentId } from './agent-options';
-import { followCloudLink } from './cloud-navigation';
+import { followCloudLink, navigateCloudLink } from './cloud-navigation';
 import { AccountMenu } from './account-menu';
 import { NewCloudProject } from './new-cloud-project';
+import { WorkspaceMenu, type DashboardMenuItem } from './dashboard-menu';
+import { DashboardProjectCard, projectHref } from './dashboard-project-card';
+import { ProjectMutationDialog } from './project-mutation-dialog';
+import { SharePreview } from './share-preview';
+import { copyTextToClipboard } from './export-utils';
 import { StarfieldButton } from './starfield-button';
 import { readProjectRecents, recordProjectVisit } from './project-recents';
 import { LOCAL_AI_ONBOARDED_KEY, LocalAiOnboarding } from './local-ai-onboarding';
@@ -35,8 +38,7 @@ import type { Revision } from './version-history';
 import { Workbench, type WorkbenchSource } from './workbench';
 import styles from './cloud-entry.module.css';
 
-type Project = { id: string; title: string; entry_file: string; owner_id?: string; workspace_id?: string | null; updated_at: string };
-type Workspace = { id: string; name: string };
+type Workspace = { id: string; name: string; members?: { user_id: string; role: 'owner' | 'editor' | 'viewer' }[] };
 type Preview = { title: string; html: string; react: boolean };
 type Connection = { auth: SupabaseClient; aiAvailable: boolean; session: Session | null };
 const UpdateDialog = dynamic(() => import('../../src/components/UpdateDialog').then(module => module.UpdateDialog), { ssr: false });
@@ -44,12 +46,6 @@ const UpdaterPopup = dynamic(() => import('../../src/components/UpdaterPopup').t
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Could not open the cloud workspace.';
-}
-
-function formatUpdatedAt(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 export function CloudWorkbenchEntry({
@@ -517,16 +513,20 @@ function SignIn({ auth, hasInvite, recovery, onCloseRecovery, desktop = false }:
   );
 }
 
-async function loadProjectPages(signal?: AbortSignal) {
+async function loadProjectPages(signal?: AbortSignal, trash = false) {
   const projects = new Map<string, Project>();
   const pageSize = 100;
   for (let offset = 0; ; offset += pageSize) {
-    const page = await cloudRequest<Project[]>('projects', offset ? { offset: String(offset) } : {}, { signal });
+    const page = await cloudRequest<Project[]>('projects', {
+      ...(offset ? { offset: String(offset) } : {}), ...(trash ? { trash: '1' } : {}),
+    }, { signal });
     const previousCount = projects.size;
     for (const project of page) projects.set(project.id, project);
     if (page.length < pageSize || projects.size === previousCount) return Array.from(projects.values());
   }
 }
+
+type DashboardView = 'recents' | 'shared' | 'files' | 'trash';
 
 function ProjectList({
   connection,
@@ -544,6 +544,19 @@ function ProjectList({
   const [workspaces, setWorkspaces] = useState<Workspace[]>();
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>();
   const [projects, setProjects] = useState<Project[]>();
+  const [trash, setTrash] = useState<Project[]>();
+  const [trashLoad, setTrashLoad] = useState(0);
+  const [selected, setSelected] = useState<string>();
+  const [mutationDialog, setMutationDialog] = useState<{ project: Project; operation: 'rename' | 'delete'; anchor: HTMLElement }>();
+  const [share, setShare] = useState<{ project: Project; revision: Revision; anchor: HTMLElement }>();
+  const actionInFlight = useRef(false);
+  const [projectBusy, setProjectBusy] = useState(false);
+  const [projectStatus, setProjectStatus] = useState('');
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [newWorkspaceName, setNewWorkspaceName] = useState('');
   const [creatingWorkspace, setCreatingWorkspace] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -587,9 +600,20 @@ function ProjectList({
   }, [creatingProject]);
   const [searchText, setSearchText] = useState('');
   const [recentIds] = useState(() => connection.session ? readProjectRecents(connection.session.user.id) : []);
-  const [view, setView] = useState<'recents' | 'shared' | 'files'>(() => !showFiles && recentIds.length ? 'recents' : 'files');
+  const [view, setView] = useState<DashboardView>(() => !showFiles && recentIds.length ? 'recents' : 'files');
   const [inviteStatus, setInviteStatus] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (view !== 'trash') return;
+    const controller = new AbortController();
+    void loadProjectPages(controller.signal, true).then(result => {
+      if (!controller.signal.aborted) setTrash(result.filter(project => project.trashed_at));
+    }).catch(cause => {
+      if (!controller.signal.aborted) setError(message(cause));
+    });
+    return () => controller.abort();
+  }, [view, trashLoad]);
 
   async function loadAll(preferredWorkspaceId?: string | null, signal?: AbortSignal) {
     try {
@@ -679,16 +703,114 @@ function ProjectList({
     const project = projects?.find(item => item.id === id);
     return project ? [project] : [];
   });
-  const visibleProjects = search
+  const visibleProjects = view === 'trash' ? trash?.filter(project => !search || normalize(project.title).includes(normalize(search))) : search
     ? projects?.filter(project => normalize(project.title).includes(normalize(search)))
     : view === 'recents' ? recentProjects
     : view === 'shared' ? projects?.filter(project => project.owner_id && project.owner_id !== userId)
     : projects?.filter(project => !activeWorkspaceId || project.workspace_id === activeWorkspaceId);
-  const heading = search ? 'Search results' : view === 'recents' ? 'Recently viewed' : view === 'shared' ? 'Shared with me' : 'Files';
+  const heading = view === 'trash' ? 'Trash' : search ? 'Search results' : view === 'recents' ? 'Recently viewed' : view === 'shared' ? 'Shared with me' : 'Files';
+  const currentProjects = view === 'trash' ? trash : projects;
 
-  function navigate(next: 'recents' | 'shared' | 'files') {
+  function navigate(next: DashboardView) {
     setSearchText('');
+    setSelected(undefined);
+    setError('');
     setView(next);
+  }
+
+  function selectWorkspace(id: string | null) {
+    setActiveWorkspaceId(id);
+    setCreatingWorkspace(false);
+    navigate('files');
+  }
+
+  async function manageProject(project: Project, mutation: WorkbenchProjectMutation) {
+    if (actionInFlight.current) return;
+    actionInFlight.current = true;
+    setProjectBusy(true);
+    setProjectStatus('');
+    setError('');
+    try {
+      const result = await cloudRequest<WorkbenchProjectMutationResponse>('project-manage', { project: project.id }, cloudJson('POST', mutation));
+      if ('deleted' in result) {
+        setTrash(list => list?.filter(item => item.id !== result.id));
+        setSelected(undefined);
+        setProjectStatus('Project permanently deleted.');
+        return;
+      }
+      if (mutation.operation === 'trash') {
+        setProjects(list => list?.filter(item => item.id !== result.id));
+        setTrash(list => list && [result, ...list.filter(item => item.id !== result.id)]);
+        setSelected(undefined);
+        setProjectStatus('Project moved to Trash.');
+        document.getElementById('files-tab')?.focus();
+        return;
+      }
+      if (mutation.operation === 'restore') {
+        setTrash(list => list?.filter(item => item.id !== result.id));
+        setSelected(undefined);
+        document.getElementById('trash-tab')?.focus();
+      } else {
+        setSelected(result.id);
+      }
+      if (mutation.operation === 'duplicate') {
+        setActiveWorkspaceId(result.workspace_id ?? null);
+        setSearchText('');
+        setView('files');
+      }
+      setProjects(list => [result, ...(list ?? []).filter(item => item.id !== result.id)]
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at)));
+      setNow(Date.now());
+      setProjectStatus(mutation.operation === 'duplicate' ? 'Project duplicated.' : mutation.operation === 'restore' ? 'Project restored.' : 'Project renamed.');
+      if (desktop) void syncDesktopProject(result).catch(() => setError('Could not copy the project to this Mac. Reopen Files to try again.'));
+    } finally {
+      actionInFlight.current = false;
+      setProjectBusy(false);
+    }
+  }
+
+  async function openShare(project: Project, anchor: HTMLElement) {
+    if (actionInFlight.current) return;
+    actionInFlight.current = true;
+    setProjectBusy(true);
+    setError('');
+    try {
+      const { data } = await cloudRequest<{ data: Revision[] | null }>('state', { project: project.id, collection: 'revisions' });
+      const revision = data?.at(-1);
+      if (!revision?.files[project.entry_file]) throw new Error('This project has no saved preview to share.');
+      setShare({ project, revision, anchor });
+    } catch (cause) {
+      setError(message(cause));
+    } finally {
+      actionInFlight.current = false;
+      setProjectBusy(false);
+    }
+  }
+
+  function projectActions(project: Project): DashboardMenuItem[][] {
+    const role = workspaces?.find(workspace => workspace.id === project.workspace_id)?.members?.find(member => member.user_id === userId)?.role;
+    const owner = Boolean(userId && project.owner_id === userId);
+    const canEdit = owner || role === 'owner' || role === 'editor';
+    const mutate = (mutation: WorkbenchProjectMutation) => { void manageProject(project, mutation).catch(cause => setError(message(cause))); };
+    if (project.trashed_at) return [[
+      { label: 'Restore', action: () => mutate({ operation: 'restore' }), disabled: !canEdit },
+      { label: 'Permanently delete', action: anchor => setMutationDialog({ project, operation: 'delete', anchor }), disabled: !owner && role !== 'owner', danger: true },
+    ]];
+    return [
+      [{ label: 'Open', action: () => navigateCloudLink(projectHref(project.id)) }],
+      [
+        { label: 'Copy link', action: () => {
+          const url = new URL(projectHref(project.id), desktop ? protoCloudOrigin : window.location.origin);
+          void copyTextToClipboard(url.href).then(() => setProjectStatus('Project link copied.'), () => setError('Could not copy the project link. Try again.'));
+        } },
+        { label: 'Share', action: anchor => void openShare(project, anchor), disabled: !canEdit },
+        { label: 'Duplicate', action: () => mutate({ operation: 'duplicate' }) },
+      ],
+      [
+        { label: 'Rename', action: anchor => setMutationDialog({ project, operation: 'rename', anchor }), disabled: !canEdit },
+        { label: 'Move to trash', action: () => mutate({ operation: 'trash' }), disabled: !canEdit, danger: true },
+      ],
+    ];
   }
 
   if (creatingProject) {
@@ -722,28 +844,13 @@ function ProjectList({
             onClick={() => navigate('recents')}><Clock size={17} aria-hidden="true" /> Recents</button>
           <button type="button" className={styles.navItem} aria-current={!search && view === 'shared' ? 'page' : undefined}
             onClick={() => navigate('shared')}><Users size={17} aria-hidden="true" /> Shared with me</button>
+          <button id="trash-tab" type="button" className={styles.navItem} aria-current={view === 'trash' ? 'page' : undefined}
+            onClick={() => navigate('trash')}><TrashIcon size={17} aria-hidden="true" /> Trash</button>
         </nav>
         <nav className={styles.workspaceNav} aria-label="Workspace">
-          <label className={styles.workspaceSelect} title={workspaceName}>
-            <Folder size={17} aria-hidden="true" />
-            <select aria-label="Workspace" value={activeWorkspaceId ?? ''} disabled={!workspaces}
-              onChange={event => {
-                const selection = event.target.value;
-                if (selection === 'create') {
-                  setCreatingWorkspace(true);
-                  navigate('files');
-                  return;
-                }
-                setActiveWorkspaceId(selection || null);
-                navigate('files');
-              }}>
-              <option value="">All workspaces</option>
-              {workspaces?.map(workspace => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}
-              <option value="create">New workspace…</option>
-            </select>
-            <CaretDown size={12} aria-hidden="true" />
-          </label>
-          <button type="button" className={styles.navItem} aria-current={!search && view === 'files' ? 'page' : undefined}
+          <WorkspaceMenu name={workspaceName} selected={activeWorkspaceId} workspaces={workspaces}
+            onSelect={selectWorkspace} onCreate={() => { navigate('files'); setCreatingWorkspace(true); }} />
+          <button id="files-tab" type="button" className={styles.navItem} aria-current={!search && view === 'files' ? 'page' : undefined}
             onClick={() => navigate('files')}><FileIcon size={17} aria-hidden="true" /> Files</button>
         </nav>
         <div className={styles.sidebarAccount}>
@@ -755,15 +862,15 @@ function ProjectList({
       <main className={styles.dashboardContent} aria-labelledby="dashboard-projects-heading">
         <header className={styles.dashboardTopbar}>
           <span><Folder size={16} aria-hidden="true" />{workspaceName}</span>
-          <StarfieldButton ref={newProjectButton} disabled={!workspaces || busy}
+          {view !== 'trash' && <StarfieldButton ref={newProjectButton} disabled={!workspaces || busy || projectBusy}
             onClick={() => { setCreatingWorkspace(false); setCreatingProject(true); }}>
             <Plus size={17} aria-hidden="true" /> New project
-          </StarfieldButton>
+          </StarfieldButton>}
         </header>
         <div className={styles.dashboardBody}>
           <h1 id="dashboard-projects-heading" className={styles.headingTitle}>{heading}</h1>
 
-          {creatingWorkspace && (
+          {creatingWorkspace && view === 'files' && (
             <form className={styles.createCard} onSubmit={event => void createWorkspace(event)}>
               <label htmlFor="workbench-workspace-name" className={styles.fieldLabel}>Workspace name</label>
               <div className={styles.createRow}>
@@ -775,42 +882,46 @@ function ProjectList({
             </form>
           )}
           {inviteStatus && <p className={styles.statusBox} role="status">{inviteStatus}</p>}
+          {projectStatus && <p className={styles.statusBox} role="status">{projectStatus}</p>}
           {error && <p className={styles.alertBox} role="alert">{error}{' '}
-            {!projects && <button type="button" className={styles.ghostCta} onClick={() => { setError(''); void loadAll(); }}>Retry</button>}
+            {!currentProjects && <button type="button" className={styles.ghostCta} onClick={() => {
+              setError('');
+              if (view === 'trash') setTrashLoad(value => value + 1);
+              else void loadAll();
+            }}>Retry</button>}
           </p>}
-          {!projects && !error && (
+          {!currentProjects && !error && (
             <div className={styles.projectsGrid} role="status" aria-label="Loading projects">
               {[0, 1, 2].map(key => <div key={key} className={styles.projectCard} aria-hidden="true">
                 <div className={styles.projectCover} /><div className={styles.projectSkeleton} />
               </div>)}
             </div>
           )}
-          {projects && !visibleProjects?.length && (
+          {currentProjects && !visibleProjects?.length && (
             <div className={styles.emptyCard} role="status">
               {search ? 'No matching projects.' : view === 'recents' ? 'No recently viewed projects.'
-                : view === 'shared' ? 'No projects shared with you.' : 'No projects in this workspace.'}
+                : view === 'shared' ? 'No projects shared with you.' : view === 'trash' ? 'Trash is empty.' : 'No projects in this workspace.'}
             </div>
           )}
           {!!visibleProjects?.length && (
             <ul className={styles.projectsGrid} aria-label={heading}>
               {visibleProjects.map(project => (
-                <li key={project.id}>
-                  <a href={`/?project=${encodeURIComponent(project.id)}`} onClick={followCloudLink} className={styles.projectCard}>
-                    <div className={styles.projectCover} aria-hidden="true"><FileCode size={28} weight="duotone" /></div>
-                    <div className={styles.projectCardInfo}>
-                      <div className={styles.projectCardTop}>
-                        <span className={styles.projectTitle} title={project.title}>{project.title}</span>
-                        <ArrowUpRight size={15} aria-hidden="true" className={styles.projectArrow} />
-                      </div>
-                      <time dateTime={project.updated_at} className={styles.projectMeta}>{formatUpdatedAt(project.updated_at)}</time>
-                    </div>
-                  </a>
-                </li>
+                <DashboardProjectCard key={project.id} project={project} now={now} userId={userId ?? ''}
+                  selected={selected === project.id} sections={projectActions(project)}
+                  onSelect={() => setSelected(project.id)} />
               ))}
             </ul>
           )}
         </div>
       </main>
+      {mutationDialog && <ProjectMutationDialog project={mutationDialog.project} operation={mutationDialog.operation}
+        onSubmit={mutation => manageProject(mutationDialog.project, mutation)} onClose={() => {
+          setMutationDialog(undefined);
+          if (mutationDialog.anchor.isConnected) mutationDialog.anchor.focus();
+          else document.getElementById('trash-tab')?.focus();
+        }} />}
+      {share && <SharePreview project={share.project.id} revision={share.revision.id} entry={share.project.entry_file}
+        files={share.revision.files} disabled={false} onClose={() => { setShare(undefined); share.anchor.focus(); }} />}
     </div>
   );
 }

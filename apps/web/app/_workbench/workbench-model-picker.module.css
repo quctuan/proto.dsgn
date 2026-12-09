@@ -1,14 +1,10 @@
 .picker {
+  composes: dialog from './proto-ui.module.css';
   position: fixed;
   inset: auto;
   max-width: none;
   margin: 0;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 14px;
-  background: #141416;
-  color: var(--text, #f4f4f5);
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
   overflow: hidden;
   overscroll-behavior: contain;
   font-size: 13px;
@@ -17,7 +13,7 @@
 .picker:focus { outline: none; }
 
 .picker :is(button, a):focus-visible {
-  outline: 2px solid var(--proto-neutral-300, #d4d4d4);
+  outline: 2px solid var(--ui-ring);
   outline-offset: -2px;
 }
 
@@ -87,7 +83,7 @@
   bottom: 7px;
   width: 2.5px;
   border-radius: 99px;
-  background: var(--proto-neutral-300, #d4d4d4);
+  background: var(--ui-ring);
 }
 
 .railButton img {
@@ -126,7 +122,7 @@
 }
 
 .search:focus-within {
-  border-bottom-color: var(--proto-neutral-400, #a3a3a3);
+  border-bottom-color: var(--ui-ring);
 }
 
 .search svg {

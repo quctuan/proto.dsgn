@@ -360,7 +360,7 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profil
                       title={connectedAgent === id ? 'Default agent' : 'Set as default agent'} onClick={() => setSelected(id)}>
                       <StarIcon size={16} weight={connectedAgent === id ? 'fill' : 'regular'} aria-hidden="true" />
                     </button>}
-                    <button type="button" className={ready ? styles.helperButton : styles.signInButton}
+                    <button type="button" className={ready ? styles.helperAction : styles.signInButton}
                       aria-label={`${ready ? 'Manage' : 'Sign in to'} ${providers[id].title}`}
                       disabled={!cloudMode && !bridge}
                       onClick={event => open(id, event.currentTarget)}>
@@ -373,7 +373,7 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profil
           </ul>
           {!cloudMode && !bridge?.reachable && <div className={styles.connectionNotice}>
             <span role="status">{bridge ? 'Proto Local Agent is unavailable.' : 'Checking local agents…'}</span>
-            {bridge && <button type="button" className={styles.helperButton} onClick={() => {
+            {bridge && <button type="button" className={styles.helperAction} onClick={() => {
               setBridge(null);
               void discover();
             }}>Check again</button>}
@@ -400,7 +400,7 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profil
                   <summary>Set up Proto Local Agent on macOS</summary>
                   <p>Run this command in Terminal with Node.js 24 installed.</p>
                   <div className={styles.commandRow}><code>{LOCAL_BRIDGE_INSTALL_COMMAND}</code></div>
-                  <button type="button" className={styles.helperButton} onClick={() => void copyCommand(LOCAL_BRIDGE_INSTALL_COMMAND)}>{copyState}</button>
+                  <button type="button" className={styles.helperAction} onClick={() => void copyCommand(LOCAL_BRIDGE_INSTALL_COMMAND)}>{copyState}</button>
                 </details>}
               </>}
               {phase === 'setup' && !bridge?.reachable && !cloudMode && <h3>{bridge ? 'Could not reach the local agent' : 'Checking the local agent'}</h3>}
@@ -412,7 +412,7 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profil
                 {!bridge.subscriptionSetup && provider !== 'antigravity' && <details className={styles.setupCommand}>
                   <summary>Update Proto Local Agent on macOS</summary>
                   <div className={styles.commandRow}><code>{LOCAL_BRIDGE_INSTALL_COMMAND}</code></div>
-                  <button type="button" className={styles.helperButton} onClick={() => void copyCommand(LOCAL_BRIDGE_INSTALL_COMMAND)}>{copyState}</button>
+                  <button type="button" className={styles.helperAction} onClick={() => void copyCommand(LOCAL_BRIDGE_INSTALL_COMMAND)}>{copyState}</button>
                 </details>}
               </>}
               {phase === 'sign-in' && <h3>Sign in to {agent.title} to continue</h3>}
@@ -426,10 +426,10 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profil
               </>}
             </div>
             <footer className={styles.dialogActions}>
-              {busy ? <button type="button" className={styles.helperButton} onClick={close}>Cancel</button> : null}
+              {busy ? <button type="button" className={styles.helperAction} onClick={close}>Cancel</button> : null}
               {phase === 'setup' && !bridge?.reachable && cloudMode && <>
-                <button type="button" className={styles.helperButton} onClick={() => connect(provider, 'tab')}>Connect in browser tab</button>
-                {(openedLauncher || recovery) && <button type="button" className={styles.helperButton} onClick={() => connect(provider, 'browser')}>Use browser access</button>}
+                <button type="button" className={styles.helperAction} onClick={() => connect(provider, 'tab')}>Connect in browser tab</button>
+                {(openedLauncher || recovery) && <button type="button" className={styles.helperAction} onClick={() => connect(provider, 'browser')}>Use browser access</button>}
                 <a className={styles.signInButton} data-dialog-primary href={`proto-local-agent://open/${provider}`}
                   onClick={() => setOpenedLauncher(true)}>Open Proto Local Agent</a>
               </>}
@@ -444,9 +444,9 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profil
                   }, 'setup');
                 }}>Check again</button>}
               {phase === 'setup' && bridge?.reachable && agentMissing && provider === 'antigravity' &&
-                <a className={styles.helperLink} href="https://antigravity.google/docs/cli-getting-started" target="_blank" rel="noreferrer">Install Antigravity CLI</a>}
+                <a className={styles.helperAction} href="https://antigravity.google/docs/cli-getting-started" target="_blank" rel="noreferrer">Install Antigravity CLI</a>}
               {phase === 'setup' && bridge?.reachable &&
-                <button type="button" className={styles.helperButton} onClick={() => void perform(signal => inspect(provider, bridge, signal), 'setup')}>Check again</button>}
+                <button type="button" className={styles.helperAction} onClick={() => void perform(signal => inspect(provider, bridge, signal), 'setup')}>Check again</button>}
               {phase === 'setup' && bridge?.reachable && bridge.subscriptionSetup && provider !== 'antigravity' && agentMissing &&
                 <button type="button" className={styles.signInButton} data-dialog-primary onClick={() => start(provider, true)}>
                   Sign in with {agent.title} Subscription
@@ -455,8 +455,8 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profil
                 Sign in with {agent.title}{provider !== 'antigravity' ? ' Subscription' : ''}
               </button>}
               {phase === 'waiting' && <>
-                <button type="button" className={styles.helperButton} onClick={() => checkSignIn(provider)}>Check sign-in</button>
-                {account.url && <a className={styles.helperLink} data-dialog-primary href={account.url} target="_blank" rel="noreferrer">Open {agent.title} sign-in</a>}
+                <button type="button" className={styles.helperAction} onClick={() => checkSignIn(provider)}>Check sign-in</button>
+                {account.url && <a className={styles.helperAction} data-dialog-primary href={account.url} target="_blank" rel="noreferrer">Open {agent.title} sign-in</a>}
               </>}
               {phase === 'connected' && <button type="button" className={styles.signInButton} data-dialog-primary onClick={close}>Done</button>}
             </footer>

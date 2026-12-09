@@ -4,7 +4,7 @@ Cloud mode reuses the static Workbench and adds one Vercel Function. Build with 
 
 ## Deploy
 
-1. Apply `migrations/20261207143831_cloud_workbench.sql` and then `migrations/20261208004500_team_workspaces_realtime.sql` to a Supabase project. The migrations install team workspaces, invite links, member RLS policies, versioned workspace state, Supabase Realtime publication on `proto_project_state`, public read-only snapshots, and per-account AI allowance.
+1. Apply the files in [migrations](migrations) in timestamp order before deploying the Cloud API. The migrations install workspaces, invite links, versioned project state, public read-only snapshots, per-account AI limits, and the project Trash lifecycle.
 2. In Supabase Auth → Providers → Email: enable **Email** sign-in and disable **Confirm email** so teammates can sign up with Email + Password and join shared invite links (`/?invite=<token>`) immediately without configuring an external SMTP provider.
 3. Add these variables to the cloud Vercel project and deploy with the repository's root `vercel.json`.
 4. To deliver password reset emails to workspace users, configure custom SMTP in Supabase Auth and allow `https://proto-dsgn-cloud.vercel.app/?reset-password=1` under Auth → URL Configuration. The default recovery email uses `{{ .ConfirmationURL }}` and opens in the browser that requested the link. For a recovery link that opens on another device, configure the recovery email template to point to `{{ .RedirectTo }}&token_hash={{ .TokenHash }}` instead.

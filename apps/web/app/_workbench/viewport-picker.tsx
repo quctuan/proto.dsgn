@@ -5,9 +5,9 @@ import { CaretDownIcon as ChevronDown } from '@phosphor-icons/react/dist/ssr/Car
 import { MonitorIcon as Monitor } from '@phosphor-icons/react/dist/ssr/Monitor';
 import { DeviceMobileIcon as Smartphone } from '@phosphor-icons/react/dist/ssr/DeviceMobile';
 import { DeviceTabletIcon as Tablet } from '@phosphor-icons/react/dist/ssr/DeviceTablet';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from './arc/button';
-import { SharedLayoutBg } from './shared-layout-bg';
+import { DropdownContent, DropdownMenu, menuStyles } from './proto-menu';
 import styles from './screens-board.module.css';
 
 // Keep the original order for board layouts saved with numeric preset indexes.
@@ -39,82 +39,44 @@ export function ViewportPicker({ current, label, placement, onChange }: {
   onChange: (viewport: ViewportId) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const optionsId = useId();
-
   useEffect(() => {
     if (!open) return;
-    const dismissOutside = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
     const dismissOnFrameFocus = () => {
       if (document.activeElement instanceof HTMLIFrameElement) setOpen(false);
     };
-    document.addEventListener('pointerdown', dismissOutside);
     window.addEventListener('blur', dismissOnFrameFocus);
-    return () => {
-      document.removeEventListener('pointerdown', dismissOutside);
-      window.removeEventListener('blur', dismissOnFrameFocus);
-    };
+    return () => window.removeEventListener('blur', dismissOnFrameFocus);
   }, [open]);
 
-  function closeAndFocusTrigger() {
-    setOpen(false);
-    trigger.current?.focus({ preventScroll: true });
-  }
-
   return (
-    <div
-      ref={root}
-      className={styles.viewportPicker}
-      data-placement={placement}
-      onBlur={(event) => {
-        // Pointer activation can blur the trigger without focusing the option.
-        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-      }}
-      onKeyDown={(event) => {
-        if (!open || event.key !== 'Escape') return;
-        event.preventDefault();
-        event.stopPropagation();
-        closeAndFocusTrigger();
-      }}
-    >
-      <Button
-        ref={trigger}
-        type="button"
-        variant="ghost"
-        size="sm"
-        className={styles.deviceButton}
-        aria-label={label}
-        aria-description={current.label}
-        title={current.label}
-        aria-expanded={open}
-        aria-controls={open ? optionsId : undefined}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <current.icon size={16} aria-hidden="true" />
-        <span className={styles.deviceLabel}>{current.label}</span>
-        <ChevronDown size={13} aria-hidden="true" />
-      </Button>
-      {open && (
-        <SharedLayoutBg id={optionsId} className={styles.deviceMenu} label={`${label} options`}>
-          {viewportOptions.map((preset) => {
-            const selected = preset.id === current.id;
-            return (
-              <button key={preset.id} type="button" aria-pressed={selected} onClick={() => {
-                if (!selected) onChange(preset.id);
-                closeAndFocusTrigger();
-              }}>
+    <div className={styles.viewportPicker} data-placement={placement}>
+      <DropdownMenu.Root open={open} onOpenChange={setOpen} modal={false}>
+        <DropdownMenu.Trigger asChild>
+          <Button type="button" variant="ghost" size="sm" className={styles.deviceButton}
+            aria-label={label} aria-description={current.label} title={current.label}>
+            <current.icon size={16} aria-hidden="true" />
+            <span className={styles.deviceLabel}>{current.label}</span>
+            <ChevronDown size={13} aria-hidden="true" />
+          </Button>
+        </DropdownMenu.Trigger>
+        <DropdownContent side={placement === 'above' ? 'top' : 'bottom'} align={placement === 'above' ? 'center' : 'end'}
+          className={styles.deviceMenu} aria-label={`${label} options`} onCloseAutoFocus={event => {
+            if (document.activeElement instanceof HTMLIFrameElement) event.preventDefault();
+          }}>
+          <DropdownMenu.RadioGroup value={current.id}>
+            {viewportOptions.map(preset => (
+              <DropdownMenu.RadioItem key={preset.id} value={preset.id} textValue={preset.label}
+                className={`${menuStyles.menuItem} ${styles.deviceOption}`}
+                onSelect={() => { if (preset.id !== current.id) onChange(preset.id); }}>
                 <preset.icon size={16} aria-hidden="true" />
                 <span>{preset.label}</span>
                 <small>{preset.id !== 'responsive' && `${preset.w} × ${preset.h}`}</small>
-                <span className={styles.check}>{selected && <Check size={15} aria-hidden="true" />}</span>
-              </button>
-            );
-          })}
-        </SharedLayoutBg>
-      )}
+                <DropdownMenu.ItemIndicator><Check size={15} aria-hidden="true" /></DropdownMenu.ItemIndicator>
+              </DropdownMenu.RadioItem>
+            ))}
+          </DropdownMenu.RadioGroup>
+        </DropdownContent>
+      </DropdownMenu.Root>
     </div>
   );
 }

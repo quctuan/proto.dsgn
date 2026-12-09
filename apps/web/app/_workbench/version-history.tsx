@@ -11,6 +11,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button as ArcButton } from './arc/button';
 import type { Files } from './fixture';
 import styles from './version-history.module.css';
+import { GlassSurface } from './proto-menu';
 
 export type Revision = {
   id: number;
@@ -156,7 +157,7 @@ export function VersionHistoryMenu({
       </ArcButton>
 
       {open && (
-        <div id={popoverId} role="dialog" aria-label="Version history" className={styles.popover}>
+        <GlassSurface id={popoverId} role="dialog" aria-label="Version history" className={styles.popover}>
           <div className={styles.tabBar} role="tablist" aria-label="Version history filter">
             <button
               type="button"
@@ -362,7 +363,7 @@ export function VersionHistoryMenu({
               </button>
             </div>
           )}
-        </div>
+        </GlassSurface>
       )}
     </div>
   );

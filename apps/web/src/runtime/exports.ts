@@ -1753,6 +1753,7 @@ type CaptureRequest = {
   mode: 'image';
   deck: boolean;
   single?: boolean;
+  viewport?: boolean;
   delay: number;
 };
 
@@ -1839,10 +1840,11 @@ async function captureArtifactSlides(
     height?: number;
     onProgress?: ExportProgress;
     timeoutMs?: number;
+    viewport?: { width: number; height: number };
   },
 ): Promise<CapturedSlide[]> {
-  const width = opts.width ?? (opts.deck ? 1920 : 1440);
-  const height = opts.height ?? (opts.deck ? 1080 : 900);
+  const width = opts.viewport?.width ?? opts.width ?? (opts.deck ? 1920 : 1440);
+  const height = opts.viewport?.height ?? opts.height ?? (opts.deck ? 1080 : 900);
   const timeoutMs = opts.timeoutMs ?? 45_000;
 
   const iframe = document.createElement('iframe');
@@ -1865,6 +1867,7 @@ async function captureArtifactSlides(
         id: `exp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         mode: opts.mode,
         deck: opts.deck,
+        viewport: Boolean(opts.viewport),
         delay: 350,
       },
       (slide, total) => {
@@ -1883,13 +1886,14 @@ async function captureArtifactSlides(
 /** Programmatic, client-side image export for an in-memory HTML snapshot. */
 export async function exportArtifactImageDataUrl(
   html: string,
-  opts: { deck: boolean; onProgress?: ExportProgress; timeoutMs?: number },
+  opts: { deck: boolean; onProgress?: ExportProgress; timeoutMs?: number; viewport?: { width: number; height: number } },
 ): Promise<PreviewSnapshot> {
   const slides = await captureArtifactSlides(html, {
     deck: opts.deck,
     mode: 'image',
     onProgress: opts.onProgress,
     timeoutMs: opts.timeoutMs,
+    viewport: opts.viewport,
   });
   const images = slides.filter((s) => s.dataUrl && s.w > 0 && s.h > 0);
   if (!images.length) throw new Error('Nothing was captured for image export');

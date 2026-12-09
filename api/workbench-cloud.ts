@@ -1,6 +1,7 @@
 import { bundlePreviewProject } from '@open-design/tailwind-ast-engine';
 import { getVercelOidcTokenSync } from '@vercel/oidc';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { WorkbenchProjectMutation, WorkbenchProjectMutationResponse } from '../packages/contracts/src/api/workbench-projects.js';
 
 type Request = IncomingMessage & { body?: unknown };
 type FileMap = Record<string, string>;
@@ -14,6 +15,10 @@ const maxContextSize = 165_000;
 
 class HttpError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
+}
+
+class MissingProjectTrashSchema extends HttpError {
+  constructor() { super(503, 'Project actions are unavailable until the workspace database is updated.'); }
 }
 
 function requireValue(condition: unknown, message: string, status = 400): asserts condition {
@@ -105,15 +110,36 @@ async function database<T>(session: Supabase, path: string, body?: object): Prom
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) {
-    const error = await response.json().catch(() => ({})) as { code?: string };
+    const error = await response.json().catch(() => ({})) as { code?: string; message?: string };
     if (response.status === 401) throw new HttpError(401, 'Your session expired. Sign in again.');
-    if (response.status === 403) throw new HttpError(404, 'Project not found.');
+    if (response.status === 403 || error.code === 'P0002') throw new HttpError(404, 'Project not found or you do not have permission.');
+    if ((error.code === '42703' && error.message?.includes('trashed_at'))
+      || (error.code === 'PGRST202' && path === '/rest/v1/rpc/proto_manage_project')) {
+      throw new MissingProjectTrashSchema();
+    }
     if (error.code === '23514') throw new HttpError(413, 'This workspace has reached its storage limit.');
     if (error.code === '22023') throw new HttpError(400, 'Project data is invalid.');
+    if (error.code === '55000') throw new HttpError(409, 'This project changed. Reload and try again.');
     throw new HttpError(503, 'Could not reach the workspace database.');
   }
   if (response.status === 204) return undefined as T;
   return await response.json() as T;
+}
+
+async function readProjects(session: Supabase, filters: URLSearchParams, trash = false) {
+  const params = new URLSearchParams(filters);
+  params.set('trashed_at', trash ? 'not.is.null' : 'is.null');
+  if (trash) {
+    params.set('order', 'trashed_at.desc,id.asc');
+    params.set('select', params.get('select') + ',trashed_at');
+  }
+  try {
+    return await database<unknown[]>(session, `/rest/v1/proto_projects?${params}`);
+  } catch (error) {
+    // The API may deploy before the Trash migration reaches Supabase.
+    if (!(error instanceof MissingProjectTrashSchema) || trash) throw error;
+    return database<unknown[]>(session, `/rest/v1/proto_projects?${filters}`);
+  }
 }
 
 function rpc<T>(session: Supabase, name: string, body: object) {
@@ -308,6 +334,7 @@ export default async function handler(req: Request, res: ServerResponse) {
 
     if (action === 'projects' && method === 'GET') {
       const workspaceId = query.get('workspace');
+      const trash = query.get('trash') === '1';
       const offset = Number(query.get('offset') ?? 0);
       requireValue(Number.isSafeInteger(offset) && offset >= 0, 'Invalid project offset.');
       const params = new URLSearchParams({
@@ -320,7 +347,7 @@ export default async function handler(req: Request, res: ServerResponse) {
         requireValue(uuid.test(workspaceId), 'Workspace not found.', 404);
         params.set('workspace_id', `eq.${workspaceId}`);
       }
-      const projects = await database(session, `/rest/v1/proto_projects?${params}`);
+      const projects = await readProjects(session, params, trash);
       res.end(JSON.stringify(projects));
       return;
     }
@@ -346,9 +373,25 @@ export default async function handler(req: Request, res: ServerResponse) {
     const projectId = query.get('project');
     requireValue(projectId && uuid.test(projectId), 'Project not found.', 404);
     if (action === 'project' && method === 'GET') {
-      const [project] = await database<unknown[]>(session,
-        `/rest/v1/proto_projects?id=eq.${projectId}&select=id,title,entry_file,workspace_id,updated_at`);
+      const [project] = await readProjects(session, new URLSearchParams({
+        id: `eq.${projectId}`,
+        select: 'id,title,entry_file,workspace_id,updated_at',
+      }));
       requireValue(project, 'Project not found.', 404);
+      res.end(JSON.stringify(project));
+      return;
+    }
+    if (action === 'project-manage' && method === 'POST') {
+      const { operation, title } = await readBody(req) as Partial<WorkbenchProjectMutation> & { title?: unknown };
+      requireValue(operation && ['rename', 'duplicate', 'trash', 'restore', 'delete'].includes(operation), 'Unknown project action.');
+      if (operation === 'rename' || title !== undefined) {
+        requireValue(typeof title === 'string' && title.trim().length > 0 && title.trim().length <= 100, 'Enter a project name under 100 characters.');
+      }
+      const project = await rpc<WorkbenchProjectMutationResponse>(session, 'proto_manage_project', {
+        p_project: projectId,
+        p_operation: operation,
+        ...(typeof title === 'string' ? { p_title: title.trim() } : {}),
+      });
       res.end(JSON.stringify(project));
       return;
     }

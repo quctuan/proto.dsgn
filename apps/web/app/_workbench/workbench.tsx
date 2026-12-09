@@ -1,7 +1,10 @@
 'use client';
 
+import { ArrowDownIcon } from '@phosphor-icons/react/dist/ssr/ArrowDown';
 import { ArrowRightIcon as ArrowRight } from '@phosphor-icons/react/dist/ssr/ArrowRight';
 import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
+import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/dist/ssr/CaretDown';
+import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
 import { CodeIcon as Code2 } from '@phosphor-icons/react/dist/ssr/Code';
 import { EyeIcon as Eye } from '@phosphor-icons/react/dist/ssr/Eye';
 import { FileCodeIcon as FileCode } from '@phosphor-icons/react/dist/ssr/FileCode';
@@ -25,7 +28,6 @@ import {
 import { mountCanvasHandles } from '../../src/edit-mode/canvas-handles';
 import { VisualEditPanel, type VisualEditControls } from '../../src/components/VisualEditPanel';
 import { ProtoWordmark } from '../../src/components/ProtoBrand';
-import { ProtoLoader } from '../../src/components/ProtoLoader';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { WorkspaceLayerTree, type VisualLayerNode } from '../../src/components/WorkspaceLayerTree';
 import { applyManualEditPatch, isPlainTextWithBreaks, readTextWithBreaks } from '../../src/edit-mode/source-patches';
@@ -75,9 +77,11 @@ import { AccountMenu } from './account-menu';
 import { MemberAvatar } from './member-avatar';
 import { Button as ArcButton } from './arc/button';
 import { AgentComposer, type ComposerOptions, type ElementMention } from './agent-composer';
+import { AgentActivity, AgentReply } from './agent-reply';
 import { loadWorkbenchBoard, ScreensBoard } from './screens-board';
 import { defaultWorkbenchAgent, defaultWorkbenchModel, workbenchAgents, workbenchAgentStatus, type WorkbenchAgentId, type WorkbenchModelChoice } from './agent-options';
 import { loadWorkbenchAnnotations } from './workbench-annotations';
+import { DropdownContent, DropdownMenu, menuStyles } from './proto-menu';
 import { ViewportPicker, viewportPreset, type ViewportId } from './viewport-picker';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { SharePreview } from './share-preview';
@@ -139,6 +143,35 @@ function isRevisionHistory(saved: Revision[], starterFiles: Files) {
     && (item.createdAt === undefined || typeof item.createdAt === 'number')
     && (item.bookmarked === undefined || typeof item.bookmarked === 'boolean')
     && Object.keys(starterFiles).every(name => typeof item.files?.[name as FileName] === 'string'));
+}
+
+function previewRouteLabel(route: Screen) {
+  return route === 'home' ? '/overview' : route === 'guide' ? '/trail' : screenName(route);
+}
+
+function PreviewRouteMenu({ current, screens, onChange }: {
+  current: Screen;
+  screens: readonly Screen[];
+  onChange: (screen: Screen) => void;
+}) {
+  return <DropdownMenu.Root modal={false}>
+    <DropdownMenu.Trigger asChild>
+      <ArcButton type="button" variant="ghost" size="sm" className={styles.routePicker}
+        aria-label="Preview route" aria-description={previewRouteLabel(current)} title={previewRouteLabel(current)}>
+        <span className={styles.routeLabel}>{previewRouteLabel(current)}</span>
+        <CaretDown size={12} aria-hidden="true" />
+      </ArcButton>
+    </DropdownMenu.Trigger>
+    <DropdownContent align="end" aria-label="Preview routes">
+      <DropdownMenu.RadioGroup value={current}>
+        {screens.map(route => <DropdownMenu.RadioItem key={route} value={route} textValue={previewRouteLabel(route)}
+          className={`${menuStyles.menuItem} ${styles.routeOption}`} onSelect={() => { if (route !== current) onChange(route); }}>
+          <span>{previewRouteLabel(route)}</span>
+          <DropdownMenu.ItemIndicator><Check size={15} aria-hidden="true" /></DropdownMenu.ItemIndicator>
+        </DropdownMenu.RadioItem>)}
+      </DropdownMenu.RadioGroup>
+    </DropdownContent>
+  </DropdownMenu.Root>;
 }
 
 function IconButton({ children, label, active, onClick }: { children: ReactNode; label: string; active?: boolean; onClick: () => void }) {
@@ -213,6 +246,7 @@ export function Workbench({
   const bridgeTransportRef = useRef<LocalBridgeTransport | null>(null);
   const agentConnection = workbenchAgentStatus(agents, agentId);
   const [runState, setRunState] = useState<'idle' | 'preparing' | 'running'>('idle');
+  const [agentStage, setAgentStage] = useState('');
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const projectRef = useRef<WorkbenchProject | null>(source?.conversationId ? {
     id: source.id, conversationId: source.conversationId, synced: { ...source.files },
@@ -259,6 +293,8 @@ export function Workbench({
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const attached = useRef<(() => void) | undefined>();
   const conversationRef = useRef<HTMLDivElement>(null);
+  const followConversation = useRef(true);
+  const [showLatest, setShowLatest] = useState(false);
   const promptRef = useRef<HTMLTextAreaElement>(null);
 
   const revision = revisions.find(item => item.id === revisionId) ?? revisions[0]!;
@@ -520,15 +556,23 @@ export function Workbench({
     // The bridge reads the active tool from the iframe and only rebinds on navigation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc, tab, frameEpoch, localLoaded, panel]);
-  const lastTurnResponse = turns.length ? turns[turns.length - 1]!.response : '';
+  const lastTurn = turns.at(-1);
+  const agentActivity = runState === 'preparing' ? 'Preparing agent…'
+    : runState === 'running' ? lastTurn?.response ? 'Agent is responding…' : agentStage || 'Thinking…' : undefined;
   useEffect(() => {
-    const el = conversationRef.current;
-    if (!turns.length || !el) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (distanceFromBottom < 180 || activeTurnId !== null) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [turns.length, lastTurnResponse, panel, collapsed, activeTurnId]);
+    const viewport = conversationRef.current;
+    if (!viewport || !followConversation.current) return;
+    viewport.scrollTop = viewport.scrollHeight;
+  }, [lastTurn?.id, lastTurn?.response, panel, collapsed, agentActivity]);
+
+  function jumpToLatestReply() {
+    const viewport = conversationRef.current;
+    if (!viewport) return;
+    followConversation.current = true;
+    viewport.scrollTop = viewport.scrollHeight;
+    setShowLatest(false);
+    viewport.focus({ preventScroll: true });
+  }
   useEffect(() => {
     if (!cloud || cloud.desktop || !source?.id || !localLoaded) return;
     const handle = subscribeProjectRealtime({
@@ -1294,6 +1338,9 @@ export function Workbench({
     const updateTurn = (patch: Partial<Turn>) =>
       setTurns(previous => previous.map(item => item.id === turn.id ? { ...item, ...patch } : item));
     showPanel('Agent');
+    followConversation.current = true;
+    setShowLatest(false);
+    setAgentStage('');
     setActiveTurnId(turn.id);
     setTurns(previous => [...previous, savedTurn]);
     setMentions([]);
@@ -1317,7 +1364,7 @@ export function Workbench({
         const result = project
           ? await runWorkbenchAgent(project, turn, chatHistory.current, active.stream.signal, active.cancel.signal, onDelta)
           : cloud && options.agentId !== 'api' && bridgeTransport
-            ? await runLocalBridgeWorkbenchAgent(bridgeTransport, turn, chatHistory.current, files, combinedSignal, onDelta)
+            ? await runLocalBridgeWorkbenchAgent(bridgeTransport, turn, chatHistory.current, files, combinedSignal, onDelta, setAgentStage)
             : cloud?.desktop
               ? { status: 'failed' as const, text: 'Connect your local provider in AI accounts.', files }
               : await runCloudWorkbenchAgent(projectKey, latest.id, turn, chatHistory.current, files, combinedSignal, onDelta);
@@ -1654,7 +1701,7 @@ export function Workbench({
             <div className={styles.tools}>
               {tab === 'Preview' && <>
                 <IconButton label="Refresh preview" onClick={() => afterVisualEdit(() => { setFrameEpoch(frameEpoch + 1); clearSelection(); })}><RotateCw /></IconButton>
-                <select className={styles.routePicker} aria-label="Preview route" value={screen} onChange={event => navigate(event.target.value as Screen)}>{screens.map(key => <option key={key} value={key}>{key === 'home' ? '/overview' : key === 'guide' ? '/trail' : screenName(key)}</option>)}</select>
+                <PreviewRouteMenu current={screen} screens={screens} onChange={navigate} />
                 {!files['src/App.tsx'] && !readOnly && runState === 'idle' && (
                   <ArcButton variant="secondary" size="sm" className={styles.button} title="Create a React + Tailwind v4 + shadcn/ui screen" onClick={() => void openOrCreateReactScreen()}>
                     <Plus size={13} /> <span>React + UI</span>
@@ -1979,24 +2026,45 @@ export function Workbench({
 
           <div id={`${panelId}-agent`} role="tabpanel" aria-labelledby={`${panelId}-agent-tab`} hidden={panel !== 'Agent'} tabIndex={0} className={styles.panelBody}>
             {panel === 'Agent' && (
-              <div className={styles.conversation} ref={conversationRef}>
-                {!source && <>
-                  <div className={styles.userMessage}>Design a field guide for alpine trails. Give it a quiet editorial style and a page for the first trail.</div>
-                  <div className={styles.agentMessage}><span className={styles.agentGlyph}>✦</span><div><b>Studio Agent</b><p>Atlas is ready. Open the guide to try the flow, or select an element to make a change.</p></div></div>
-                </>}
-                <button className={styles.artifact} onClick={() => { viewRevision(1); navigate(startScreen); changeTab('Preview'); }}><span className={styles.artifactThumbnail}>{source ? <Layers size={18} /> : <img src="/workbench-demo/atlas-mountains.jpg" alt="" />}</span><span><strong>{projectTitle}</strong><small>v1 · {screens.length} {screens.length === 1 ? 'screen' : 'screens'}</small></span><ArrowUpRight /></button>
-                {turns.map(turn => <div key={turn.id} className={styles.turn}><div className={styles.userMessage}>{turn.message}
-                  {(turn.mentions.length > 0 || turn.context.length > 0 || turn.options.files.length > 0 || turn.options.skill || turn.options.model.id || turn.options.mode !== 'Build') &&
-                    <div className={styles.turnContext}>
-                      {turn.mentions.map(mention => <span key={mention.file + ':' + mention.id}>@{mention.file} · {mention.tag}</span>)}
-                      {turn.context.map(item => <span key={item}>{item}</span>)}
-                      {turn.options.files.map((file, index) => <span key={index}>{file.name}</span>)}
-                      {turn.options.skill && <span>/{turn.options.skill.displayName?.en || turn.options.skill.name}</span>}
-                      {turn.options.model.id && <span>{turn.options.model.label}</span>}
-                      {turn.options.mode !== 'Build' && <span>{turn.options.mode}</span>}
-                    </div>}
-                </div><div className={styles.agentMessage}><span className={styles.agentGlyph}>{activeTurnId === turn.id || !turn.response ? <ProtoLoader size={14} decorative /> : '✦'}</span><div><b>{workbenchAgents[turn.options.agentId ?? defaultWorkbenchAgent]}</b><p aria-live="polite">{turn.response || "Working…"}</p>{turn.revision && <button className={styles.button} onClick={() => { viewRevision(turn.revision!); changeTab('Preview'); }}>Open v{turn.revision} <ArrowRight size={14} /></button>}</div></div></div>)}
-              </div>
+              <>
+                <div className={styles.conversation} ref={conversationRef} role="region" aria-label="Messages" tabIndex={0}
+                  onScroll={event => {
+                    const viewport = event.currentTarget;
+                    const atEnd = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 32;
+                    followConversation.current = atEnd;
+                    setShowLatest(!atEnd);
+                  }}>
+                  <div role="log" aria-busy={runState !== 'idle'}>
+                    {!source && <>
+                      <div className={styles.userMessage}>Design a field guide for alpine trails. Give it a quiet editorial style and a page for the first trail.</div>
+                      <div className={styles.agentMessage}><span className={styles.agentGlyph}>✦</span><div><b>Studio Agent</b><p>Atlas is ready. Open the guide to try the flow, or select an element to make a change.</p></div></div>
+                    </>}
+                    <button className={styles.artifact} onClick={() => { viewRevision(1); navigate(startScreen); changeTab('Preview'); }}><span className={styles.artifactThumbnail}>{source ? <Layers size={18} /> : <img src="/workbench-demo/atlas-mountains.jpg" alt="" />}</span><span><strong>{projectTitle}</strong><small>v1 · {screens.length} {screens.length === 1 ? 'screen' : 'screens'}</small></span><ArrowUpRight /></button>
+                    {turns.map(turn => <div key={turn.id} className={styles.turn}><div className={styles.userMessage}>{turn.message}
+                      {(turn.mentions.length > 0 || turn.context.length > 0 || turn.options.files.length > 0 || turn.options.skill || turn.options.model.id || turn.options.mode !== 'Build') &&
+                        <div className={styles.turnContext}>
+                          {turn.mentions.map(mention => <span key={mention.file + ':' + mention.id}>@{mention.file} · {mention.tag}</span>)}
+                          {turn.context.map(item => <span key={item}>{item}</span>)}
+                          {turn.options.files.map((file, index) => <span key={index}>{file.name}</span>)}
+                          {turn.options.skill && <span>/{turn.options.skill.displayName?.en || turn.options.skill.name}</span>}
+                          {turn.options.model.id && <span>{turn.options.model.label}</span>}
+                          {turn.options.mode !== 'Build' && <span>{turn.options.mode}</span>}
+                        </div>}
+                    </div>
+                      <AgentReply agent={turn.options.agentId ?? defaultWorkbenchAgent} activity={activeTurnId === turn.id ? agentActivity : undefined}>
+                        {turn.response && <p className={styles.agentReplyText}>{turn.response}</p>}
+                        {turn.revision && <button className={styles.button} type="button" onClick={() => { viewRevision(turn.revision!); changeTab('Preview'); }}>
+                          Open v{turn.revision} <ArrowRight size={14} />
+                        </button>}
+                      </AgentReply>
+                    </div>)}
+                  </div>
+                  {runState === 'preparing' && <AgentActivity>Preparing agent…</AgentActivity>}
+                </div>
+                <span className="sr-only" role="status">{agentActivity}</span>
+                {showLatest && <button type="button" className={`${styles.iconButton} ${styles.latestReply}`}
+                  aria-label="Jump to latest message" onClick={jumpToLatestReply}><ArrowDownIcon size={16} aria-hidden="true" /></button>}
+              </>
             )}
 
             {panel === 'Agent' && <AgentComposer

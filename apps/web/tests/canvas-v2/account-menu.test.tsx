@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccountMenu } from '../../app/_workbench/account-menu';
 
@@ -30,7 +30,7 @@ describe('AccountMenu', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 
-    fireEvent.click(trigger);
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('menu')).toBeInTheDocument();
     expect(screen.getByText('Tuấn Vương')).toBeInTheDocument();
@@ -42,7 +42,7 @@ describe('AccountMenu', () => {
     expect(onOpenAiAccounts).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 
-    fireEvent.click(trigger);
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
     const homeLink = screen.getByRole('menuitem', { name: 'Home' });
     expect(homeLink).toHaveAttribute('href', '/?view=files');
 
@@ -51,21 +51,21 @@ describe('AccountMenu', () => {
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
-  it('omits Home when homeHref is not provided, keeps focus on menu container for pointer click, and closes on Escape', () => {
+  it('omits Home when homeHref is not provided, supports arrow navigation and returns focus on Escape', async () => {
     render(<AccountMenu userEmail="quoc.tuan@gmail.com" onOpenAiAccounts={vi.fn()} onSignOut={vi.fn()} />);
 
     const trigger = screen.getByRole('button', { name: /Account menu/i });
-    fireEvent.click(trigger, { detail: 1 });
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
     const menu = screen.getByRole('menu');
     expect(screen.getByText('Quoc Tuan')).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Home' })).not.toBeInTheDocument();
     expect(document.activeElement).toBe(menu);
 
-    fireEvent.keyDown(document, { key: 'ArrowDown' });
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: /Codex/i }));
 
-    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-    expect(document.activeElement).toBe(trigger);
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 });

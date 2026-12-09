@@ -19,8 +19,14 @@ afterEach(() => {
 describe('Workbench agent transport', () => {
   it('sends the selected provider and model directly to the local bridge', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(
-      JSON.stringify({ type: 'done', ok: true, status: 'succeeded', files: {}, text: 'Updated.' }) + '\n',
+      [
+        { type: 'delta', stage: 'Running Codex…' },
+        { type: 'delta', text: 'Updating…' },
+        { type: 'done', ok: true, status: 'succeeded', files: {}, text: 'Updated.' },
+      ].map(frame => JSON.stringify(frame) + '\n').join(''),
     ));
+    const onDelta = vi.fn();
+    const onStage = vi.fn();
     try {
       const result = await runLocalBridgeWorkbenchAgent(
         { transport: 'direct', baseUrl: 'http://127.0.0.1:29576' },
@@ -28,12 +34,14 @@ describe('Workbench agent transport', () => {
           id: 'turn', message: 'Update the card.', mentions: [], context: [],
           options: { agentId: 'codex', mode: 'Build', model: { id: 'model-a', label: 'Model A', detail: '' }, skill: null, files: [] },
         },
-        [], { 'src/App.tsx': '<main />' }, new AbortController().signal, vi.fn(),
+        [], { 'src/App.tsx': '<main />' }, new AbortController().signal, onDelta, onStage,
       );
       expect(fetchSpy).toHaveBeenCalledWith('http://127.0.0.1:29576/api/workbench/bridge-run',
         expect.objectContaining({ method: 'POST', targetAddressSpace: 'loopback' }));
       expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toMatchObject({ agentId: 'codex', model: 'model-a' });
       expect(result).toMatchObject({ status: 'succeeded', text: 'Updated.' });
+      expect(onStage.mock.calls).toEqual([['Connecting to local agent…'], ['Running Codex…']]);
+      expect(onDelta.mock.calls).toEqual([['Updating…'], ['Updated.']]);
     } finally {
       fetchSpy.mockRestore();
     }

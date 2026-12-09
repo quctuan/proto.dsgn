@@ -6,14 +6,16 @@ import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AgentInfo, ChatMessage } from '@open-design/contracts';
 import { STARTER_GLOBAL_CSS, STARTER_MAIN_TSX } from '../../src/canvas-v2/starter-template';
-import { AgentIcon } from '../../src/components/AgentIcon';
-import { ProtoLoader } from '../../src/components/ProtoLoader';
+import { ProtoLogoMark } from '../../src/components/ProtoBrand';
 import { onLocalCompanionDisconnect } from '../../src/runtime/local-ai-companion';
 import { renderMarkdown } from '../../src/runtime/markdown';
 import { cloudJson, cloudRequest } from '../../src/runtime/workbench-cloud';
 import { AgentComposer, type ComposerOptions } from './agent-composer';
+import { AgentReply } from './agent-reply';
+import { PredictiveArc } from './predictive-arc';
+import { GlassSurface } from './proto-menu';
 import { buildCloudAgentList, probeCloudLocalBridge, readWorkbenchModel, resolvePreferredModelChoice, storeWorkbenchModel } from './agent-connection';
-import { workbenchAgents, workbenchAgentStatus } from './agent-options';
+import { defaultWorkbenchAgent, workbenchAgents, workbenchAgentStatus } from './agent-options';
 import { runCloudWorkbenchAgent, runLocalBridgeWorkbenchAgent, type LocalBridgeTransport, type WorkbenchTurnRequest } from './agent-run';
 import type { Files } from './fixture';
 import { followCloudLink } from './cloud-navigation';
@@ -56,6 +58,7 @@ export function NewCloudProject({ workspace, aiAvailable, desktop = false, onBac
   const [prompt, setPrompt] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
   const [phase, setPhase] = useState<'idle' | 'building' | 'saving'>('idle');
+  const [agentStage, setAgentStage] = useState('');
   const [savedProject, setSavedProject] = useState<string>();
   const openProject = useRef<HTMLAnchorElement>(null);
   const [atEnd, setAtEnd] = useState(true);
@@ -71,6 +74,8 @@ export function NewCloudProject({ workspace, aiAvailable, desktop = false, onBac
   const transport = useRef<LocalBridgeTransport | null>(null);
   const lastTurn = turns.at(-1);
   const ready = workbenchAgentStatus(agents, choice.agentId) === 'ready';
+  const activity = phase === 'saving' ? 'Saving project…'
+    : phase === 'building' ? lastTurn?.response ? 'Agent is responding…' : agentStage || 'Building your project…' : undefined;
 
   const connectionCheck = useRef<Promise<void> | null>(null);
   const checkConnection = useCallback(() => {
@@ -123,7 +128,7 @@ export function NewCloudProject({ workspace, aiAvailable, desktop = false, onBac
     const overflow = lastTurnElement.current.getBoundingClientRect().bottom - viewport.getBoundingClientRect().bottom;
     if (shouldFollow.current && overflow > 0) viewport.scrollTop += overflow + 24;
     setAtEnd(shouldFollow.current || overflow <= 0);
-  }, [lastTurn?.response, phase]);
+  }, [lastTurn?.response, phase, agentStage]);
 
   function updateTurn(id: string, patch: Partial<Turn>) {
     setTurns(previous => previous.map(turn => turn.id === id ? { ...turn, ...patch } : turn));
@@ -212,6 +217,7 @@ export function NewCloudProject({ workspace, aiAvailable, desktop = false, onBac
       ...request, options: { ...options, files: options.files.map(file => ({ name: file.name })) }, response: '',
     };
     setTurns(previous => [...previous, turn]);
+    setAgentStage('');
     setPhase('building');
     try {
       const local = transport.current;
@@ -219,7 +225,7 @@ export function NewCloudProject({ workspace, aiAvailable, desktop = false, onBac
       const result = options.agentId === 'api' && !desktop
         ? await runCloudWorkbenchAgent(() => ensureProject(title, starter), 1, request, [], starter, signal, onDelta)
         : local
-          ? await runLocalBridgeWorkbenchAgent(local, request, [], starter, signal, onDelta)
+          ? await runLocalBridgeWorkbenchAgent(local, request, [], starter, signal, onDelta, setAgentStage)
           : null;
       signal.throwIfAborted();
       if (!result) throw new Error(desktop ? 'Reconnect your provider in AI accounts.' : 'Reconnect Proto Local Agent in AI accounts, or choose Cloud API.');
@@ -265,14 +271,20 @@ export function NewCloudProject({ workspace, aiAvailable, desktop = false, onBac
     <main hidden={showAccounts} className={`${styles.workspace} ${styles.dashboardTheme} ${styles.creation}`} aria-label="New project">
       <header className={styles.creationHeader}>
         <button type="button" className={styles.ghostCta} disabled={phase !== 'idle'} onClick={() => onBack(Boolean(project.current))}>
-          <ArrowLeftIcon size={16} /> Projects
+          <ArrowLeftIcon size={16} aria-hidden="true" /> Projects
         </button>
         {savedProject && <a ref={openProject} onClick={followCloudLink} className={styles.starfieldButton} href={`/?project=${encodeURIComponent(savedProject)}`}>
           <span>Open project <ArrowUpRightIcon size={16} /></span>
         </a>}
       </header>
       <div className={styles.creationBody} data-started={turns.length > 0}>
-        {turns.length === 0 ? <h1 ref={heading} tabIndex={-1}>What do you want to build?</h1> : (
+        {turns.length === 0 ? <>
+          {!showAccounts && <PredictiveArc className={styles.creationBackdrop} />}
+          <div className={styles.creationIntro}>
+            <GlassSurface className={styles.creationMark} aria-hidden="true"><ProtoLogoMark size={28} /></GlassSurface>
+            <h1 ref={heading} tabIndex={-1}>What do you want to build?</h1>
+          </div>
+        </> : (
           <div className={styles.creationScroll} ref={scroller} tabIndex={0} role="region" aria-label="Messages" onScroll={event => {
             const viewport = event.currentTarget;
             const tail = lastTurnElement.current?.getBoundingClientRect().bottom ?? 0;
@@ -287,11 +299,11 @@ export function NewCloudProject({ workspace, aiAvailable, desktop = false, onBac
                     {turn.message}
                     {turn.options.files.length > 0 && <ul aria-label="Attached files">{turn.options.files.map((file, i) => <li key={i}>{file.name}</li>)}</ul>}
                   </div>
-                  <div className={styles.creationAgent}>
-                    <div className={styles.creationAgentName}><AgentIcon id={turn.options.agentId} size={17} />{workbenchAgents[turn.options.agentId]}</div>
+                  <AgentReply agent={turn.options.agentId ?? defaultWorkbenchAgent}
+                    activity={index === turns.length - 1 ? activity : undefined} saving={phase === 'saving'}>
                     {turn.response && (turn.error ? <p className={styles.alertBox} role="alert">{turn.response}</p>
                       : renderMarkdown(turn.response, { syntaxHighlight: phase === 'idle' }))}
-                  </div>
+                  </AgentReply>
                 </article>
               ))}
             </div>
@@ -299,9 +311,9 @@ export function NewCloudProject({ workspace, aiAvailable, desktop = false, onBac
         )}
         <div className={styles.creationInput}>
           {!atEnd && <button type="button" className={`${styles.ghostCta} ${styles.jumpToLatest}`} onClick={scrollToLatest} aria-label="Jump to latest message"><ArrowDownIcon size={16} /></button>}
-          {phase !== 'idle' && <p className={styles.creationStatus} role="status"><ProtoLoader size={16} decorative />{phase === 'saving' ? 'Saving project…' : 'Building your project…'}</p>}
+          <span className="sr-only" role="status">{activity}</span>
           {savePending && phase === 'idle' && <button type="button" className={styles.ghostCta} onClick={() => void retrySave()}>Retry save</button>}
-          {!savedProject && !savePending && <AgentComposer newProject cloud inputRef={input} value={prompt} onChange={setPrompt} onSubmit={submit}
+          {!savedProject && !savePending && <AgentComposer newProject cloud inputRef={input} value={phase === 'idle' ? prompt : ''} onChange={setPrompt} onSubmit={submit}
             mentions={[]} onRemoveMention={() => {}} context={[]} onRemoveContext={() => {}}
             choice={choice} agents={agents} ready={ready && phase !== 'saving'} runState={phase === 'building' ? 'running' : phase === 'saving' ? 'preparing' : 'idle'}
             readOnly={phase !== 'idle'} onStop={() => run.current?.abort()}

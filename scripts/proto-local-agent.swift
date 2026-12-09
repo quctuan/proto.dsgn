@@ -8,6 +8,14 @@ final class LocalAgent: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
     private var window: NSWindow?
     private let webView = WKWebView()
 
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        guard let filename = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+              let url = Bundle.main.url(forResource: filename, withExtension: nil),
+              let icon = NSImage(contentsOf: url)
+        else { return }
+        NSApp.applicationIconImage = icon
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 960, height: 680),

@@ -245,6 +245,7 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
         setMenu(null);
         return true;
       }}
+      beamStrength={newProject ? 1 : undefined}
       hasAttachment={newProject && files.length > 0}
       placeholder={newProject ? 'Describe what you want to build…' : mentions.length ? 'Describe changes to the selected elements…' : 'Describe a change…'}
       inputProps={{

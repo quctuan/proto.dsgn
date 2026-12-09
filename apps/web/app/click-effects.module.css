@@ -1,0 +1,44 @@
+.burst {
+  position: fixed;
+  z-index: calc(var(--z-menu) + 1);
+  width: 90px;
+  height: 90px;
+  overflow: visible;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  color: var(--proto-white, #fff);
+  filter: drop-shadow(0 0 1px #000b);
+  animation: burst-fade 300ms linear both;
+}
+
+.ray {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2px;
+  animation: ray-out 300ms cubic-bezier(.2, .65, .3, 1) both;
+}
+
+.spark {
+  fill: currentColor;
+  animation: spark-out 300ms cubic-bezier(.2, .65, .3, 1) both;
+}
+
+@keyframes burst-fade {
+  0%, 55% { opacity: .9; }
+  100% { opacity: 0; }
+}
+
+@keyframes ray-out {
+  from { transform: translateX(5px); }
+  to { transform: translateX(45px) scaleX(.1); }
+}
+
+@keyframes spark-out {
+  from { transform: scale(0); }
+  25% { transform: translateX(13px) scale(1); }
+  to { transform: translateX(36px) scale(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .burst { visibility: hidden; }
+}

@@ -1,4 +1,5 @@
 .page {
+  composes: theme from './proto-ui.module.css';
   display: grid;
   grid-template-columns: minmax(420px, 47%) 1fr;
   min-height: 100dvh;
@@ -11,7 +12,7 @@
 }
 
 .page :is(button, a, summary):focus-visible {
-  outline: 2px solid var(--proto-neutral-300, #d4d4d4);
+  outline: 2px solid var(--ui-ring);
   outline-offset: 2px;
 }
 
@@ -214,19 +215,15 @@
 }
 
 .subscriptionDialog {
+  composes: dialog from './proto-ui.module.css';
   width: min(480px, calc(100% - 32px));
   max-height: calc(100dvh - 32px);
   box-sizing: border-box;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 0;
-  border: 1px solid var(--proto-neutral-700, #404040);
-  border-radius: 12px;
-  color: var(--proto-white, #fff);
-  background: var(--proto-neutral-900, #141414);
 }
 
-.subscriptionDialog::backdrop { background: rgb(0 0 0 / 72%); }
 .subscriptionDialog:focus { outline: none; }
 .dialogHeader, .dialogContent, .dialogActions { padding: 16px 20px; }
 .dialogHeader {
@@ -252,7 +249,7 @@
   justify-content: flex-end;
   border-top: 1px solid var(--proto-neutral-800, #262626);
 }
-.dialogActions .signInButton, .dialogActions .helperButton, .dialogActions .helperLink {
+.dialogActions .signInButton, .dialogActions .helperAction {
   height: auto;
   min-height: 36px;
   padding-block: 8px;
@@ -280,38 +277,9 @@
 }
 
 .signInButton {
-  height: 32px;
-  padding: 0 14px;
-  border-radius: 7px;
-  border: 1px solid transparent;
-  background: #fafafa;
-  color: #09090b;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  line-height: 1;
-  text-decoration: none;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  transition: transform 150ms ease-out, opacity 150ms ease-out, background-color 150ms ease-out;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.signInButton:active:not(:disabled) {
-  transform: scale(0.96);
-}
-
-.signInButton:disabled {
-  opacity: 0.6;
-  cursor: progress;
-}
-
-@media (hover: hover) {
-  .signInButton:hover:not(:disabled) {
-    background: #e4e4e7;
-  }
+  composes: button primary from './proto-ui.module.css';
+  min-height: 32px;
+  font-size: .8125rem;
 }
 
 .commandRow {
@@ -346,36 +314,14 @@
 .setupCommand summary { cursor: pointer; }
 .setupCommand code { display: block; margin-top: 8px; }
 
-.helperLink,
-.helperButton {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
-  color: #f4f4f5;
-  font-size: 0.75rem;
-  font-weight: 500;
-  line-height: 1;
-  text-decoration: none;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  transition: transform 150ms ease-out, background-color 150ms ease-out;
+.helperAction {
+  composes: button outline from './proto-ui.module.css';
+  min-height: 32px;
+  padding-inline: 12px;
+  font-size: .8125rem;
 }
 
-.helperButton:disabled {
-  opacity: 0.6;
-  cursor: progress;
-}
-
-@media (hover: hover) {
-  .helperLink:hover,
-  .helperButton:hover {
-    background: rgba(255, 255, 255, 0.12);
-  }
-}
+.page .helperAction { color: var(--ui-foreground); }
 
 /* Footer navigation */
 .footer {
@@ -386,65 +332,13 @@
 }
 
 .secondaryBtn {
-  height: 36px;
-  padding: 0 15px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.05);
-  color: #d4d4d8;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  line-height: 1;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transition: transform 150ms ease-out, background-color 150ms ease-out;
-}
-
-.secondaryBtn:active {
-  transform: scale(0.96);
-}
-
-@media (hover: hover) {
-  .secondaryBtn:hover {
-    background: rgba(255, 255, 255, 0.1);
-    color: #fafafa;
-  }
+  composes: button outline from './proto-ui.module.css';
+  padding-inline: 15px;
 }
 
 .continueBtn {
-  height: 36px;
-  padding: 0 18px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  background: #fafafa;
-  color: #09090b;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  line-height: 1;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transition: transform 150ms ease-out, background-color 150ms ease-out, opacity 150ms ease-out;
-}
-
-.continueBtn:active:not(:disabled) {
-  transform: scale(0.96);
-}
-
-.continueBtn:disabled {
-  background: rgba(255, 255, 255, 0.05);
-  border-color: rgba(255, 255, 255, 0.07);
-  color: #52525b;
-  cursor: not-allowed;
-}
-
-@media (hover: hover) {
-  .continueBtn:hover:not(:disabled) {
-    background: #e4e4e7;
-  }
+  composes: button primary from './proto-ui.module.css';
+  padding-inline: 18px;
 }
 
 /* ── Right Framed Dark-Glass SVG Particles Stage (16px inset from top, right, bottom) ── */
@@ -619,8 +513,7 @@
   .signInButton,
   .secondaryBtn,
   .continueBtn,
-  .helperButton,
-  .helperLink {
+  .helperAction {
     transition: none;
   }
 

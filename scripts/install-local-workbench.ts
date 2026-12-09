@@ -21,6 +21,7 @@ const agents = path.join(homedir(), 'Library/LaunchAgents');
 const plist = path.join(agents, label + '.plist');
 const data = path.join(homedir(), 'Library/Application Support/proto.dsgn');
 const application = path.join(homedir(), 'Applications', 'Proto Local Agent.app');
+const launcherIcon = 'ProtoAppIcon.icns';
 const bundledCodex = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS';
 const bin = [
   path.dirname(process.execPath),
@@ -46,15 +47,15 @@ function installLauncher() {
     mkdirSync(resources, { recursive: true });
     execFileSync('/usr/bin/swiftc', [path.join(root, 'scripts/proto-local-agent-icon.swift'), '-o', iconRenderer]);
     execFileSync(iconRenderer, [iconset]);
-    execFileSync('/usr/bin/iconutil', ['-c', 'icns', iconset, '-o', path.join(resources, 'AppIcon.icns')]);
+    execFileSync('/usr/bin/iconutil', ['-c', 'icns', iconset, '-o', path.join(resources, launcherIcon)]);
     const manifest = {
       CFBundleIdentifier: agentBundleId,
       CFBundleName: 'Proto Local Agent',
       CFBundleExecutable: 'Proto Local Agent',
-      CFBundleIconFile: 'AppIcon',
+      CFBundleIconFile: launcherIcon,
       CFBundlePackageType: 'APPL',
-      CFBundleShortVersionString: '1.0.0',
-      CFBundleVersion: '1',
+      CFBundleShortVersionString: '1.0.1',
+      CFBundleVersion: '2',
       CFBundleURLTypes: [{ CFBundleURLName: agentBundleId, CFBundleURLSchemes: ['proto-local-agent'] }],
     };
     const plist = execFileSync('/usr/bin/plutil', ['-convert', 'xml1', '-o', '-', '-'], { input: JSON.stringify(manifest) });

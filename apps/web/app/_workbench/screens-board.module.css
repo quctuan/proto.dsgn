@@ -155,7 +155,7 @@
   .sectionLabel:hover { background: rgba(59, 130, 246, 0.22); border-color: rgba(59, 130, 246, 0.45); }
 }
 .layersDock { position: absolute; top: 12px; left: 12px; display: flex; align-items: flex-start; gap: 8px; }
-.layersDock > button, .layers, .toolbar, .selectedTools, .zoom, .deviceMenu, .addForm {
+.layersDock > button, .layers, .toolbar, .selectedTools, .zoom, .addForm {
   background: var(--surface);
   border: 1px solid var(--stroke);
   border-radius: 11px;
@@ -314,14 +314,10 @@
 .viewportPicker[data-placement='below'] { position: static; }
 .viewportPicker .deviceButton { min-height: 31px; padding: 0 6px; font-size: 12px; }
 .deviceLabel { max-width: 15ch; overflow: hidden; text-overflow: ellipsis; }
-.deviceMenu { position: absolute; width: min(324px, calc(100vw - 32px)); max-height: min(340px, 55dvh); overflow: auto; overscroll-behavior: contain; padding: 5px; }
-.viewportPicker[data-placement='above'] .deviceMenu { z-index: 2; bottom: calc(100% + 7px); left: 50%; transform: translateX(-50%); }
-.viewportPicker[data-placement='below'] .deviceMenu { z-index: 26; top: calc(100% + 4px); inset-inline-end: 10px; }
-.deviceMenu button { position: relative; isolation: isolate; width: 100%; min-height: 34px; display: grid; grid-template-columns: 16px minmax(0, 1fr) 82px 16px; align-items: center; justify-items: start; text-align: left; gap: 8px; border: 0; border-radius: 5px; padding: 4px 7px; background: transparent; }
-.deviceMenu button > span:not(.deviceHighlight, .check) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 100%; }
-.deviceMenu small { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
-.deviceMenu button[aria-pressed="true"] { background: var(--accent-surface); color: var(--accent); }
-.check { display: grid; place-items: center; width: 16px; }
+.deviceMenu { width: min(324px, calc(100vw - 16px)); }
+.deviceMenu .deviceOption { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 16px; }
+.deviceOption > span:nth-child(2) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.deviceOption small { white-space: nowrap; color: var(--ui-muted-foreground); font-variant-numeric: tabular-nums; }
 @media (max-width: 520px) {
   .viewportPicker[data-placement='below'] .deviceLabel { max-width: 10ch; }
 }

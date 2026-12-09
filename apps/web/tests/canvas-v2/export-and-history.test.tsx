@@ -120,7 +120,7 @@ describe('ExportMenu', () => {
     );
 
     const trigger = screen.getByRole('button', { name: /Export/i });
-    fireEvent.click(trigger);
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
 
     const menu = screen.getByRole('menu', { name: 'Export options' });
     const items = within(menu).getAllByRole('menuitem');
@@ -137,14 +137,14 @@ describe('ExportMenu', () => {
     expect(onNotice).toHaveBeenLastCalledWith('Downloaded atlas-guide-v3.zip (3 files)');
 
     // Copy Code as Prompt
-    fireEvent.click(trigger);
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy Code as Prompt' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writeText.mock.calls[0]![0]).toContain('# Project: Atlas Guide');
     expect(onNotice).toHaveBeenLastCalledWith('Copied code as prompt (3 files)');
 
     // Export to Figma opens modal
-    fireEvent.click(trigger);
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
     fireEvent.click(screen.getByRole('menuitem', { name: 'Export to Figma' }));
     expect(screen.getByRole('heading', { name: 'Export to Figma' })).toBeTruthy();
   });
