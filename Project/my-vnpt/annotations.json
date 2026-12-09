@@ -1,0 +1,163 @@
+{
+  "items": [
+    {
+      "id": "396f4730-aa76-4855-8225-b2203172881e",
+      "pin": {
+        "x": 0.6094748263888888,
+        "y": 0.3788012631734212
+      },
+      "mode": "element",
+      "note": "ádasd",
+      "screen": "src/App.tsx",
+      "status": "open",
+      "target": {
+        "oid": "src/App.tsx:3479:3508",
+        "filePath": "src/App.tsx",
+        "viewport": {
+          "route": "/src/App.tsx",
+          "width": 900,
+          "height": 600
+        },
+        "lineRange": [
+          78,
+          78
+        ],
+        "boundingBox": {
+          "x": 310,
+          "y": 214,
+          "width": 262,
+          "height": 167
+        },
+        "cssSelector": "div > div > div:nth-of-type(2) > section > div:nth-of-type(2)",
+        "elementLabel": "div.bg-card.text-card-foreground",
+        "computedStyles": {
+          "color": "oklch(0.145 0 0)",
+          "margin": "0px",
+          "display": "flex",
+          "padding": "24px 0px",
+          "fontSize": "16px",
+          "backgroundColor": "oklch(1 0 0)"
+        },
+        "tailwindClasses": [
+          "bg-card",
+          "text-card-foreground",
+          "flex",
+          "flex-col",
+          "gap-6",
+          "rounded-xl",
+          "border",
+          "py-6",
+          "shadow-sm",
+          "py-5",
+          "gap-3"
+        ]
+      },
+      "revision": 8,
+      "createdAt": 1796669587286
+    },
+    {
+      "id": "36010aa5-4f07-4577-8960-b3bb822ac5c5",
+      "pin": {
+        "x": 0.6596304876445847,
+        "y": 0.01467663221784777
+      },
+      "mode": "area",
+      "note": "sửa bg",
+      "screen": "src/App.tsx",
+      "status": "in_progress",
+      "target": {
+        "filePath": "src/App.tsx",
+        "viewport": {
+          "route": "src/App.tsx",
+          "width": 951,
+          "height": 762
+        },
+        "boundingBox": {
+          "x": 17,
+          "y": 11,
+          "width": 610,
+          "height": 391
+        },
+        "cssSelector": "area(17,11,610×391)",
+        "elementLabel": "Area (8 elements)",
+        "computedStyles": {
+          "color": "",
+          "margin": "",
+          "display": "",
+          "padding": "",
+          "fontSize": "",
+          "backgroundColor": ""
+        },
+        "tailwindClasses": [],
+        "containedElements": [
+          "main.min-h-dvh.bg-background",
+          "div.max-w-4xl.mx-auto",
+          "header.flex.flex-wrap",
+          "div.flex.items-center",
+          "span \"PD\"",
+          "div.flex.flex-col",
+          "span \"shadcn/ui · Tailwind v4\"",
+          "span \"Workspace Overview\""
+        ]
+      },
+      "areaRect": {
+        "x": 0.01817987644584648,
+        "y": 0.01467663221784777,
+        "width": 0.6414506111987381,
+        "height": 0.5128875492125984
+      },
+      "revision": 10,
+      "createdAt": 1796714139617
+    },
+    {
+      "id": "70b392ee-ba06-4bd5-863b-74818f2a2ec2",
+      "pin": {
+        "x": 0.9398823606729758,
+        "y": 0.050606955380577426
+      },
+      "mode": "area",
+      "note": "sửa layout",
+      "screen": "src/App.tsx",
+      "status": "in_progress",
+      "target": {
+        "filePath": "src/App.tsx",
+        "viewport": {
+          "route": "src/App.tsx",
+          "width": 951,
+          "height": 762
+        },
+        "boundingBox": {
+          "x": 613,
+          "y": 39,
+          "width": 281,
+          "height": 105
+        },
+        "cssSelector": "area(613,39,281×105)",
+        "elementLabel": "Area (4 elements)",
+        "computedStyles": {
+          "color": "",
+          "margin": "",
+          "display": "",
+          "padding": "",
+          "fontSize": "",
+          "backgroundColor": ""
+        },
+        "tailwindClasses": [],
+        "containedElements": [
+          "header.flex.flex-wrap",
+          "div.flex.items-center",
+          "button \"Export CSV\"",
+          "button \"Create report\""
+        ]
+      },
+      "areaRect": {
+        "x": 0.6440794229758149,
+        "y": 0.050606955380577426,
+        "width": 0.2958029376971609,
+        "height": 0.13766711778215224
+      },
+      "revision": 11,
+      "createdAt": 1796714383250
+    }
+  ]
+}
