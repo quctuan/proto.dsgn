@@ -33,7 +33,12 @@ export function onLocalCompanionDisconnect(listener: () => void): () => void {
 }
 
 // Call from a user gesture so browsers can open a top-level tab.
-export function connectLocalCompanion(origin: string, onState: (state: CompanionState) => void): Promise<CompanionFailure | null> {
+export function connectLocalCompanion(
+  origin: string,
+  onState: (state: CompanionState) => void,
+  signal?: AbortSignal,
+): Promise<CompanionFailure | null> {
+  if (signal?.aborted) return Promise.resolve('window-closed');
   disconnectLocalCompanion();
   const url = new URL(WORKBENCH_LOCAL_CONNECT_PATH, origin);
   url.searchParams.set('origin', window.location.origin);
@@ -64,6 +69,7 @@ export function connectLocalCompanion(origin: string, onState: (state: Companion
       if (session === current) session = null;
       clearTimeout(timeout);
       clearInterval(checkClosed);
+      signal?.removeEventListener('abort', current.disconnect);
       window.removeEventListener('message', receive);
       window.removeEventListener('pagehide', current.disconnect);
       for (const notify of current.onDisconnect) notify();
@@ -89,6 +95,7 @@ export function connectLocalCompanion(origin: string, onState: (state: Companion
         onState('waiting');
       } else if (event.data.type === 'connected' && current.state === 'waiting') {
         clearTimeout(timeout);
+        signal?.removeEventListener('abort', current.disconnect);
         current.state = 'connected';
         onState('connected');
         resolve(null);
@@ -101,6 +108,7 @@ export function connectLocalCompanion(origin: string, onState: (state: Companion
     window.addEventListener('pagehide', current.disconnect, { once: true });
     timeout = setTimeout(() => end('companion-unavailable'), 8_000);
     const checkClosed = setInterval(() => { if (companion.closed) end('window-closed'); }, 750);
+    signal?.addEventListener('abort', current.disconnect, { once: true });
   });
 }
 

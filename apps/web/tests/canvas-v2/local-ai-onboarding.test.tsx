@@ -311,6 +311,17 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
     );
   });
 
+  it('closes an unapproved companion tab when the user leaves onboarding', async () => {
+    const { companion } = mockCompanionWindow(vi.fn());
+    vi.spyOn(window, 'open').mockReturnValue(companion as unknown as Window);
+    const { unmount } = render(<LocalAiOnboarding cloudMode onContinue={vi.fn()} onBack={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect local agent' }));
+    expect(companion.closed).toBe(false);
+    unmount();
+    expect(companion.close).toHaveBeenCalledOnce();
+  });
+
   it('guides users to update when an older local agent returns 404 and reconnects via companion after upgrading', async () => {
     vi.stubGlobal('navigator', { permissions: { query: vi.fn().mockResolvedValue({ state: 'granted' }) } });
     vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {

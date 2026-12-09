@@ -79,7 +79,7 @@ export function LocalAiOnboarding({
   const [attemptedConnection, setAttemptedConnection] = useState(false);
   const [connectionLabel, setConnectionLabel] = useState('Connecting…');
   const bridgeRef = useRef<Pick<LocalBridgeStatus, 'baseUrl' | 'transport'>>({ baseUrl: '' });
-  const activeCheck = useRef<{ userInitiated: boolean } | null>(null);
+  const activeCheck = useRef<{ userInitiated: boolean; controller: AbortController | undefined } | null>(null);
   const [claude, setClaude] = useState<ProviderState>({ status: 'checking' });
   const [codex, setCodex] = useState<ProviderState>({ status: 'checking' });
   const [antigravity, setAntigravity] = useState<ProviderState>({ status: 'checking' });
@@ -98,7 +98,7 @@ export function LocalAiOnboarding({
   const checkProviders = useCallback(async (action: 'auto' | 'check' | 'connect' | 'browser-access' = 'auto') => {
     const userInitiated = action !== 'auto';
     if (activeCheck.current && (!userInitiated || activeCheck.current.userInitiated)) return;
-    const check = { userInitiated };
+    const check = { userInitiated, controller: action === 'connect' ? new AbortController() : undefined };
     activeCheck.current = check;
     if (userInitiated) {
       setConnectionLabel(action === 'browser-access' ? 'Waiting for browser permission…' : 'Connecting…');
@@ -111,7 +111,7 @@ export function LocalAiOnboarding({
           const failure = await connectLocalCompanion(LOCAL_BRIDGE_ORIGIN, state => {
             if (activeCheck.current !== check) return;
             setConnectionLabel(state === 'waiting' ? 'Choose Allow connection in the Local Agent tab.' : 'Connecting…');
-          });
+          }, check.controller?.signal);
           if (activeCheck.current !== check) return;
           if (failure) {
             setBridgeState('offline');
@@ -213,6 +213,7 @@ export function LocalAiOnboarding({
       void checkProviders();
     }) : undefined;
     return () => {
+      activeCheck.current?.controller?.abort();
       activeCheck.current = null;
       unsubscribe?.();
     };

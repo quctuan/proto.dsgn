@@ -17,8 +17,9 @@ import { ProtoWordmark } from '../../src/components/ProtoBrand';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { SvgParticles } from '../../src/components/SvgParticles';
 import { cloudConnection, cloudEndpoint, cloudError, cloudJson, cloudRequest, finishPasswordRecovery, passwordRecoveryUrl } from '../../src/runtime/workbench-cloud';
-import { disconnectLocalCompanion } from '../../src/runtime/local-ai-companion';
+import { disconnectLocalCompanion, onLocalCompanionDisconnect } from '../../src/runtime/local-ai-companion';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
+import { probeCloudLocalBridge } from './agent-connection';
 import { defaultWorkbenchModel, isWorkbenchAgent, type WorkbenchAgentId } from './agent-options';
 import { followCloudLink } from './cloud-navigation';
 import { AccountMenu } from './account-menu';
@@ -475,6 +476,34 @@ function ProjectList({
   const [creatingWorkspace, setCreatingWorkspace] = useState(false);
   const [busy, setBusy] = useState(false);
   const [creatingProject, setCreatingProject] = useState(false);
+  const [localAgentReady, setLocalAgentReady] = useState(false);
+  const activeAgentId = readStoredAgentId();
+  useEffect(() => {
+    if (activeAgentId === 'api') return;
+    let latest: ReturnType<typeof probeCloudLocalBridge> | undefined;
+    const check = () => {
+      const pending = probeCloudLocalBridge();
+      latest = pending;
+      void pending.then(({ agents }) => {
+        if (latest === pending) {
+          setLocalAgentReady(agents.some(agent => agent.id === activeAgentId && agent.available && agent.authStatus === 'ok'));
+        }
+      }).catch(() => {
+        if (latest === pending) setLocalAgentReady(false);
+      });
+    };
+    check();
+    const unsubscribe = onLocalCompanionDisconnect(() => {
+      setLocalAgentReady(false);
+      check();
+    });
+    window.addEventListener('focus', check);
+    return () => {
+      latest = undefined;
+      unsubscribe();
+      window.removeEventListener('focus', check);
+    };
+  }, [activeAgentId]);
   const searchInput = useRef<HTMLInputElement>(null);
   const newProjectButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
@@ -639,7 +668,7 @@ function ProjectList({
         </nav>
         <div className={styles.sidebarAccount}>
           <AccountMenu placement="sidebar" userId={userId} userEmail={userEmail} userName={userName}
-            activeAgentId={readStoredAgentId()} activeAgentReady={readAiOnboarded()}
+            activeAgentId={activeAgentId} activeAgentReady={activeAgentId === 'api' ? connection.aiAvailable : localAgentReady}
             onOpenAiAccounts={onOpenAiAccounts} onSignOut={signOut} />
         </div>
       </aside>
