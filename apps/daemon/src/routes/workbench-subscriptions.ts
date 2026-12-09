@@ -33,6 +33,7 @@ export function createWorkbenchSubscriptions(dataDir: string) {
   const root = path.join(dataDir, 'workbench', 'subscription-agents');
   const installs = new Map<WorkbenchSubscriptionProvider, Promise<void>>();
   const logins = new Map<WorkbenchSubscriptionProvider, { reply: Promise<WorkbenchSubscriptionReply>; stop: () => void }>();
+  let pendingCodexAccount: Promise<WorkbenchSubscriptionReply> | undefined;
 
   const managedBin = (folder: string, provider: WorkbenchSubscriptionProvider) =>
     path.join(folder, 'node_modules', '.bin', providers[provider].command);
@@ -186,7 +187,12 @@ export function createWorkbenchSubscriptions(dataDir: string) {
     return reply;
   }
 
-  async function codexAccount(): Promise<WorkbenchSubscriptionReply> {
+  function codexAccount(): Promise<WorkbenchSubscriptionReply> {
+    pendingCodexAccount ??= readCodexAccount().finally(() => { pendingCodexAccount = undefined; });
+    return pendingCodexAccount;
+  }
+
+  async function readCodexAccount(): Promise<WorkbenchSubscriptionReply> {
     const outcome = await new Promise<WorkbenchSubscriptionReply>(resolve => {
       const child = spawn(binary('codex'), ['app-server'],
         { cwd: dataDir, env: workbenchSubscriptionEnv('codex'), stdio: ['pipe', 'pipe', 'ignore'] });
@@ -197,7 +203,7 @@ export function createWorkbenchSubscriptions(dataDir: string) {
         child.kill();
         resolve(reply);
       }
-      const timeout = setTimeout(() => finish({}), 5_000);
+      const timeout = setTimeout(() => finish({}), 15_000);
       child.once('error', () => finish({}));
       child.once('close', () => finish({}));
       child.stdin.on('error', () => finish({}));
