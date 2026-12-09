@@ -986,7 +986,7 @@ export function registerWorkbenchLocalRoutes(
   app.options('/api/workbench/bridge-health', requireWorkbenchBridgeRequest);
   app.get('/api/workbench/bridge-health', requireWorkbenchBridgeRequest, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true, bridge: 'proto-local', version: '0.25.1', companion: true });
+    res.json({ ok: true, bridge: 'proto-local', version: '0.25.1', companion: true, subscriptionSetup: true });
   });
 
   app.options('/api/workbench/bridge-agents', requireWorkbenchBridgeRequest);

@@ -121,11 +121,12 @@ for (let retry = 0; launch.status === 5 && retry < 5; retry += 1) {
   launch = spawnSync('/bin/launchctl', ['bootstrap', domain, plist], { encoding: 'utf8' });
 }
 if (launch.status !== 0) throw new Error(launch.stderr?.trim() || 'Could not register the local Workbench.');
-for (let attempt = 0; attempt < 30; attempt += 1) {
+const readyBy = performance.now() + 60_000;
+while (performance.now() < readyBy) {
   const health = await fetch('http://127.0.0.1:29576/api/workbench/bridge-health', { signal: AbortSignal.timeout(1_000) })
-    .then(async response => response.ok ? await response.json() as { ok?: boolean; bridge?: string; companion?: boolean } : null)
+    .then(async response => response.ok ? await response.json() as { ok?: boolean; bridge?: string; companion?: boolean; subscriptionSetup?: boolean } : null)
     .catch(() => null);
-  if (health?.ok === true && health.bridge === 'proto-local' && health.companion === true) {
+  if (health?.ok === true && health.bridge === 'proto-local' && health.companion === true && health.subscriptionSetup === true) {
     console.log('Proto Local Agent is ready. Return to AI accounts in Proto Cloud, choose your provider, then select Open Proto Local Agent.');
     process.exit(0);
   }

@@ -38,6 +38,7 @@ describe('workbench-local companion connection route', () => {
       ok: true,
       bridge: 'proto-local',
       companion: true,
+      subscriptionSetup: true,
     });
   });
 
