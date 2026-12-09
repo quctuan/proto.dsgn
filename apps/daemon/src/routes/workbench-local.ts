@@ -1,3 +1,4 @@
+import { WORKBENCH_LOCAL_CONNECT_PATH } from '@open-design/contracts';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -8,6 +9,7 @@ import { createInterface } from 'node:readline';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { isAntigravityAuthFailureText } from '../runtimes/auth.js';
 import { sendApiError } from '../http/api-errors.js';
+import { sendWorkbenchLocalConnection } from './workbench-local-connection.js';
 import {
   isValidBridgeChannel,
   WorkbenchCloudBridge,
@@ -983,10 +985,16 @@ export function registerWorkbenchLocalRoutes(
   });
   void cloudBridge.start();
 
+  app.get(WORKBENCH_LOCAL_CONNECT_PATH, requireWorkbenchBridgeRequest, (req, res) => {
+    const origin = typeof req.query.origin === 'string' ? allowedBridgeOrigin(req.query.origin) : null;
+    if (!origin) return res.status(403).type('text').send('Open Proto Cloud to connect the local agent.');
+    sendWorkbenchLocalConnection(res, origin);
+  });
+
   app.options('/api/workbench/bridge-health', requireWorkbenchBridgeRequest);
   app.get('/api/workbench/bridge-health', requireWorkbenchBridgeRequest, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true, bridge: 'proto-local', version: '0.25.1' });
+    res.json({ ok: true, bridge: 'proto-local', version: '0.25.1', companion: true });
   });
 
   app.options('/api/workbench/bridge-agents', requireWorkbenchBridgeRequest);

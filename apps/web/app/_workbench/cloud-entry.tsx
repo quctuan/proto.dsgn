@@ -17,8 +17,10 @@ import { ProtoWordmark } from '../../src/components/ProtoBrand';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { SvgParticles } from '../../src/components/SvgParticles';
 import { cloudConnection, cloudEndpoint, cloudError, cloudJson, cloudRequest, finishPasswordRecovery, passwordRecoveryUrl } from '../../src/runtime/workbench-cloud';
+import { disconnectLocalCompanion } from '../../src/runtime/local-ai-companion';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { defaultWorkbenchModel, isWorkbenchAgent, type WorkbenchAgentId } from './agent-options';
+import { followCloudLink } from './cloud-navigation';
 import { AccountMenu } from './account-menu';
 import { MemberAvatar } from './member-avatar';
 import { NewCloudProject } from './new-cloud-project';
@@ -112,7 +114,10 @@ function CloudWorkspace({
       setRecovery(recovery);
       const { data } = auth.auth.onAuthStateChange((_event, session) => {
         if (!active) return;
-        if (user !== session?.user.id) resetWorkbenchSnapshots();
+        if (user !== session?.user.id) {
+          if (user) disconnectLocalCompanion();
+          resetWorkbenchSnapshots();
+        }
         user = session?.user.id;
         setConnection({ auth, session, aiAvailable: config.aiAvailable });
       });
@@ -589,7 +594,7 @@ function ProjectList({
   return (
     <div className={`${styles.workspace} ${styles.dashboardTheme} ${styles.dashboard}`}>
       <aside className={styles.sidebar} aria-label="Project sidebar">
-        <a href="/?view=files" aria-label="Proto home" className={`${styles.brandLink} ${styles.sidebarBrand}`}>
+        <a href="/?view=files" onClick={followCloudLink} aria-label="Proto home" className={`${styles.brandLink} ${styles.sidebarBrand}`}>
           <ProtoWordmark size={20} fontSize={16} />
         </a>
         <nav className={styles.dashboardNav} aria-label="Projects">
@@ -698,7 +703,7 @@ function ProjectList({
             <ul className={styles.projectsGrid} aria-label={heading}>
               {visibleProjects.map(project => (
                 <li key={project.id}>
-                  <a href={`/?project=${encodeURIComponent(project.id)}`} className={styles.projectCard}>
+                  <a href={`/?project=${encodeURIComponent(project.id)}`} onClick={followCloudLink} className={styles.projectCard}>
                     <div className={styles.projectCover} aria-hidden="true"><FileCode size={28} weight="duotone" /></div>
                     <div className={styles.projectCardInfo}>
                       <div className={styles.projectCardTop}>
@@ -766,7 +771,7 @@ function CloudProjectEntry({
       {error ? (
         <>
           <p className={styles.alertBox} role="alert">{error}</p>
-          <a href="/" className={styles.textLink}>Back to projects</a>
+          <a href="/" onClick={followCloudLink} className={styles.textLink}>Back to projects</a>
         </>
       ) : (
         <ProtoLoadingOverlay variant="fullscreen" label="Opening project…" />

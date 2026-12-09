@@ -59,8 +59,8 @@ export async function probeCloudLocalBridge(): Promise<{
   transport: LocalBridgeTransport | null;
 }> {
   const local = await discoverLocalBridge();
-  return local.reachable
-    ? { agents: local.agents ?? [], transport: { transport: 'direct', baseUrl: local.baseUrl } }
+  return local.reachable && local.transport
+    ? { agents: local.agents ?? [], transport: { transport: local.transport, baseUrl: local.baseUrl } }
     : { agents: [], transport: null };
 }
 

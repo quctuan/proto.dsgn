@@ -82,9 +82,9 @@ for (let retry = 0; launch.status === 5 && retry < 5; retry += 1) {
 if (launch.status !== 0) throw new Error(launch.stderr?.trim() || 'Could not register the local Workbench.');
 for (let attempt = 0; attempt < 30; attempt += 1) {
   const health = await fetch('http://127.0.0.1:29576/api/workbench/bridge-health', { signal: AbortSignal.timeout(1_000) })
-    .then(async response => response.ok ? await response.json() as { ok?: boolean; bridge?: string } : null)
+    .then(async response => response.ok ? await response.json() as { ok?: boolean; bridge?: string; companion?: boolean } : null)
     .catch(() => null);
-  if (health?.ok === true && health.bridge === 'proto-local') {
+  if (health?.ok === true && health.bridge === 'proto-local' && health.companion === true) {
     console.log('Proto Local Agent is ready. Return to Proto Cloud and select Connect local agent.');
     process.exit(0);
   }

@@ -13,11 +13,11 @@ import { SvgParticles } from '../../src/components/SvgParticles';
 import { fetchAgents } from '../../src/providers/registry';
 import {
   discoverLocalBridge,
-  fetchLocalBridge,
-  LOCAL_BRIDGE_ORIGIN,
   LOCAL_BRIDGE_INSTALL_COMMAND,
+  LOCAL_BRIDGE_ORIGIN,
   type LocalBridgeStatus,
 } from '../../src/runtime/local-ai-bridge';
+import { connectLocalCompanion, requestLocalBridge } from '../../src/runtime/local-ai-companion';
 import { workbenchAgentStatus, type WorkbenchAgentId } from './agent-options';
 import styles from './local-ai-onboarding.module.css';
 
@@ -38,25 +38,30 @@ export interface LocalAiOnboardingProps {
 
 function offlineHelper(reason: LocalBridgeStatus['reason'], checking: boolean, attempted: boolean) {
   if (checking) {
-    return { tone: 'info', message: 'Allow access to apps on your device if your browser asks.' } as const;
+    return { tone: 'info', message: 'Choose Allow connection in the Local Agent tab to finish connecting.' } as const;
   }
-  if (reason === 'permission-denied') {
-    return { tone: 'error', message: 'Open this link in a browser tab. In site settings, allow Apps on device, Loopback network, or Local network access, then try again.' } as const;
-  }
-  if (reason === 'unresponsive') {
-    return { tone: 'error', message: 'Proto Local Agent did not finish checking your AI accounts. Try again or run setup to restart it.', command: LOCAL_BRIDGE_INSTALL_COMMAND } as const;
-  }
-  return {
-    tone: reason === 'update-required' || attempted ? 'error' : 'info',
-    message: reason === 'update-required'
-      ? 'Run setup to update Proto Local Agent, then try again.'
-      : reason === 'timeout'
-        ? 'Connection timed out. Check for a browser permission prompt, then try again.'
-        : attempted
+  switch (reason) {
+    case 'popup-blocked':
+      return { tone: 'error', message: 'Allow this site to open a tab, then select Connect local agent again.' } as const;
+    case 'window-closed':
+    case 'approval-timeout':
+      return { tone: 'error', message: 'Select Connect local agent again and choose Allow connection in the Local Agent tab.' } as const;
+    case 'unresponsive':
+      return { tone: 'error', message: 'Proto Local Agent could not load its models. Try again or run the setup command to restart it.', command: LOCAL_BRIDGE_INSTALL_COMMAND } as const;
+    case 'companion-unavailable':
+    case 'update-required':
+      return { tone: 'error', message: 'The Local Agent tab did not respond. Run the setup command to install or update the agent, then try again.', command: LOCAL_BRIDGE_INSTALL_COMMAND } as const;
+    case 'timeout':
+      return { tone: 'error', message: 'Connection timed out. Select Connect local agent again or run setup to restart the agent.', command: LOCAL_BRIDGE_INSTALL_COMMAND } as const;
+    default:
+      return {
+        tone: attempted ? 'error' : 'info',
+        message: attempted
           ? 'Could not reach Proto Local Agent. Run setup on this Mac or open the local Workbench to check that it is running.'
           : 'Connect to Proto Local Agent on this Mac. For first-time setup, run the command below in Terminal.',
-    command: LOCAL_BRIDGE_INSTALL_COMMAND,
-  } as const;
+        command: LOCAL_BRIDGE_INSTALL_COMMAND,
+      } as const;
+  }
 }
 
 export function LocalAiOnboarding({
@@ -71,7 +76,8 @@ export function LocalAiOnboarding({
   const [bridgeReason, setBridgeReason] = useState<LocalBridgeStatus['reason']>(undefined);
   const [checkingConnection, setCheckingConnection] = useState(false);
   const [attemptedConnection, setAttemptedConnection] = useState(false);
-  const bridgeBaseRef = useRef<string>('');
+  const [connectionLabel, setConnectionLabel] = useState('Connecting…');
+  const bridgeRef = useRef<Pick<LocalBridgeStatus, 'baseUrl' | 'transport'>>({ baseUrl: '' });
   const activeCheck = useRef<{ userInitiated: boolean } | null>(null);
   const [claude, setClaude] = useState<ProviderState>({ status: 'checking' });
   const [codex, setCodex] = useState<ProviderState>({ status: 'checking' });
@@ -88,16 +94,29 @@ export function LocalAiOnboarding({
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const setupDetails = useRef<HTMLDetailsElement>(null);
 
-  const checkProviders = useCallback(async (userInitiated = false) => {
+  const checkProviders = useCallback(async (action: 'auto' | 'check' | 'connect' = 'auto') => {
+    const userInitiated = action !== 'auto';
     if (activeCheck.current && (!userInitiated || activeCheck.current.userInitiated)) return;
     const check = { userInitiated };
     activeCheck.current = check;
     if (userInitiated) {
+      setConnectionLabel('Connecting…');
       setCheckingConnection(true);
       if (cloudMode) setAttemptedConnection(true);
     }
     try {
       if (cloudMode) {
+        if (action === 'connect') {
+          const failure = await connectLocalCompanion(LOCAL_BRIDGE_ORIGIN, state => {
+            setConnectionLabel(state === 'waiting' ? 'Approve in Local Agent tab…' : 'Connecting…');
+          });
+          if (activeCheck.current !== check) return;
+          if (failure) {
+            setBridgeState('offline');
+            setBridgeReason(failure);
+            return;
+          }
+        }
         const bridge = await discoverLocalBridge({ userInitiated });
         if (activeCheck.current !== check) return;
         const provider = (id: WorkbenchAgentId): ProviderState => {
@@ -106,7 +125,7 @@ export function LocalAiOnboarding({
             status: !agent?.available ? 'unavailable' : agent.authStatus === 'ok' ? 'ready' : 'signed-out',
           };
         };
-        bridgeBaseRef.current = bridge.baseUrl;
+        bridgeRef.current = bridge;
         setBridgeState(bridge.reachable ? 'connected' : 'offline');
         setBridgeReason(bridge.reason);
         const detectedCodex = provider('codex');
@@ -117,6 +136,7 @@ export function LocalAiOnboarding({
           setCodexAuthUrl(null);
           setHelper(current => current?.urlLabel === 'Open sign-in page' ? null : current);
         }
+        if (bridge.reachable && userInitiated) setHelper(null);
         return;
       }
 
@@ -205,9 +225,8 @@ export function LocalAiOnboarding({
   }, [codexAuthUrl, codex.status, checkProviders]);
 
   async function postProviderLogin(provider: 'codex' | 'claude' | 'antigravity') {
-    const response = await fetchLocalBridge(`/api/workbench/${provider}-login`, bridgeBaseRef.current, {
-      method: 'POST',
-      signal: AbortSignal.timeout(15_000),
+    const response = await requestLocalBridge(`/api/workbench/${provider}-login`, bridgeRef.current, {
+      signal: AbortSignal.timeout(20_000),
     });
     const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     return { ok: response.ok, data };
@@ -358,15 +377,17 @@ export function LocalAiOnboarding({
           <div className={styles.statusPill} role="status">
             <span className={styles.statusDot} data-connected={hasConnected} aria-hidden="true" />
             <span>
-              {hasConnected
-                ? 'AI connected'
-                : cloudMode
-                  ? checkingConnection || bridgeState === 'checking'
-                    ? 'Connecting local agent…'
-                    : bridgeState === 'offline'
-                      ? bridgeReason === 'permission-required' ? 'Local agent not connected' : 'Local agent offline'
-                      : 'Local agent ready'
-                  : 'Local mode'}
+              {checkingConnection
+                ? connectionLabel
+                : hasConnected
+                  ? 'AI connected'
+                  : cloudMode
+                    ? bridgeState === 'checking'
+                      ? 'Connecting local agent…'
+                      : bridgeState === 'offline'
+                        ? bridgeReason === 'permission-required' ? 'Local agent not connected' : 'Local agent offline'
+                        : 'Local agent ready'
+                    : 'Local mode'}
             </span>
           </div>
         </header>
@@ -506,13 +527,13 @@ export function LocalAiOnboarding({
                       type="button"
                       className={styles.helperPrimaryButton}
                       disabled={checkingConnection}
-                      onClick={() => void checkProviders(true)}
+                      onClick={() => void checkProviders('connect')}
                     >
                       <PlugsConnected size={13} />
-                      <span>{checkingConnection ? 'Connecting…' : attemptedConnection ? 'Try again' : 'Connect local agent'}</span>
+                      <span>{checkingConnection ? connectionLabel : 'Connect local agent'}</span>
                     </button>
                   )}
-                  {isBridgeOffline && attemptedConnection && !checkingConnection && bridgeReason !== 'permission-denied' && (
+                  {isBridgeOffline && attemptedConnection && !checkingConnection && bridgeReason !== 'popup-blocked' && (
                     <a href={LOCAL_BRIDGE_ORIGIN} target="_blank" rel="noreferrer" className={styles.helperLink}>
                       Open local Workbench <ArrowUpRight size={12} aria-hidden="true" />
                     </a>
@@ -532,7 +553,7 @@ export function LocalAiOnboarding({
                     type="button"
                     className={styles.helperButton}
                     disabled={checkingConnection}
-                    onClick={() => void checkProviders(true)}
+                    onClick={() => void checkProviders('check')}
                   >
                     <RefreshCw size={12} />
                     <span>

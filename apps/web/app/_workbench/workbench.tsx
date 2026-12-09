@@ -69,6 +69,7 @@ import {
 import styles from './workbench.module.css';
 import { applyRemoteSnapshot, loadLocalState, saveLocalState } from './local-state';
 import { subscribeProjectRealtime, type OnlineCollaborator, type ProjectRealtimeHandle } from '../../src/runtime/cloud-realtime';
+import { followCloudLink } from './cloud-navigation';
 import { AccountMenu } from './account-menu';
 import { MemberAvatar } from './member-avatar';
 import { Button as ArcButton } from './arc/button';
@@ -1568,7 +1569,7 @@ export function Workbench({
     }}>
       <header className={styles.header}>
         <div className={styles.breadcrumb}>
-          <a href="/" aria-label="Dashboard" className={styles.brand}><ProtoWordmark size={19} fontSize={15} /></a>
+          <a href="/" onClick={cloud ? followCloudLink : undefined} aria-label="Dashboard" className={styles.brand}><ProtoWordmark size={19} fontSize={15} /></a>
           <span className={styles.slash}>/</span><strong>{projectTitle}</strong>
         </div>
         <div className={styles.headerActions}>
@@ -1590,6 +1591,7 @@ export function Workbench({
               activeAgentReady={agentConnection === 'ready'}
               onOpenAiAccounts={onOpenAiAccounts}
               homeHref={cloud ? '/?view=files' : '/'}
+              onHomeClick={cloud ? followCloudLink : undefined}
               onSignOut={onSignOut ?? (supabase ? async () => {
                 const { error } = await supabase.auth.signOut({ scope: 'local' });
                 if (error) setNotice('Could not log out. Try again.');

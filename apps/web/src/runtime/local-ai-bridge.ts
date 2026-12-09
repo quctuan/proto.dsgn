@@ -1,4 +1,5 @@
 import type { AgentInfo } from '@open-design/contracts';
+import { hasLocalCompanion, requestLocalBridge, type CompanionFailure } from './local-ai-companion';
 
 export const LOCAL_BRIDGE_ORIGIN = 'http://127.0.0.1:29576';
 const CONNECTED_SESSION_KEY = 'proto.dsgn:local-bridge-connected';
@@ -26,8 +27,15 @@ export interface LocalBridgeStatus {
   reachable: boolean;
   baseUrl: string;
   version?: string;
-  reason?: 'permission-required' | 'permission-denied' | 'offline' | 'timeout' | 'update-required' | 'unresponsive';
-  transport?: 'direct';
+  reason?:
+    | 'permission-required'
+    | 'permission-denied'
+    | 'offline'
+    | 'timeout'
+    | 'update-required'
+    | 'unresponsive'
+    | CompanionFailure;
+  transport?: 'direct' | 'companion';
   agents?: AgentInfo[];
 }
 
@@ -143,12 +151,13 @@ export async function probeLocalBridge(options?: {
 }
 
 export async function discoverLocalBridge(options?: { userInitiated?: boolean }): Promise<LocalBridgeStatus> {
-  const health = await probeLocalBridge({ cloudMode: true, userInitiated: options?.userInitiated });
+  const health: LocalBridgeStatus = hasLocalCompanion()
+    ? { reachable: true, baseUrl: LOCAL_BRIDGE_ORIGIN, transport: 'companion' }
+    : await probeLocalBridge({ cloudMode: true, userInitiated: options?.userInitiated });
   if (!health.reachable) return health;
 
   try {
-    const response = await fetchLocalBridge('/api/workbench/bridge-agents', health.baseUrl, {
-      cache: 'no-store',
+    const response = await requestLocalBridge('/api/workbench/bridge-agents', health, {
       signal: AbortSignal.timeout(15_000),
     });
     if (response.status === 404) return { ...health, reachable: false, reason: 'update-required' };
@@ -156,20 +165,25 @@ export async function discoverLocalBridge(options?: { userInitiated?: boolean })
       const payload = (await response.json().catch(() => null)) as { ok?: boolean; agents?: unknown } | null;
       const agents = parseAgents(payload?.agents);
       if (payload?.ok === true && agents) {
-        try { sessionStorage.setItem(CONNECTED_SESSION_KEY, '1'); } catch { /* Optional. */ }
+        if (health.transport === 'direct') {
+          try { sessionStorage.setItem(CONNECTED_SESSION_KEY, '1'); } catch { /* Optional. */ }
+        }
         return { ...health, agents };
       }
       return { ...health, reachable: false, reason: 'update-required' };
     }
   } catch {
-    if (await loopbackPermission() === 'denied') return { ...health, reachable: false, reason: 'permission-denied' };
+    if (health.transport === 'direct' && await loopbackPermission() === 'denied') {
+      return { ...health, reachable: false, reason: 'permission-denied' };
+    }
   }
   return { ...health, reachable: false, reason: 'unresponsive' };
 }
 
-export async function runDirectBridgePrompt(options: {
+export async function runLocalBridgePrompt(options: {
   input: BridgePromptRunInput;
   origin?: string;
+  transport?: LocalBridgeStatus['transport'];
   signal: AbortSignal;
   onDelta: (patch: { text?: string; stage?: string }) => void;
 }): Promise<BridgePromptRunResult> {
@@ -178,12 +192,13 @@ export async function runDirectBridgePrompt(options: {
   if (new Blob([body]).size > 4 * 1024 * 1024) {
     return { ok: false, status: 'failed', text: '', files: {}, error: 'This request exceeds 4 MB. Remove some attachments and try again.' };
   }
-  const response = await fetchLocalBridge('/api/workbench/bridge-run', origin, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body,
-    signal,
-  });
+  let response: Response;
+  try {
+    response = await requestLocalBridge('/api/workbench/bridge-run', { baseUrl: origin, transport: options.transport }, { body, signal });
+  } catch (error) {
+    if (signal.aborted) return { ok: false, status: 'canceled', text: 'Stopped.', files: {} };
+    return { ok: false, status: 'failed', text: '', files: {}, error: error instanceof Error ? error.message : 'Could not reach Proto Local Agent.' };
+  }
 
   if (!response.ok || !response.body) {
     const payload = (await response.json().catch(() => null)) as { error?: string } | null;

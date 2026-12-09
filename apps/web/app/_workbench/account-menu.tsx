@@ -19,6 +19,7 @@ export interface AccountMenuProps {
   activeAgentReady?: boolean;
   onOpenAiAccounts?: () => void;
   homeHref?: string;
+  onHomeClick?: ((event: React.MouseEvent<HTMLAnchorElement>) => void) | undefined;
   onSignOut?: () => void | Promise<void>;
 }
 
@@ -44,6 +45,7 @@ export function AccountMenu({
   activeAgentReady = false,
   onOpenAiAccounts,
   homeHref,
+  onHomeClick,
   onSignOut,
 }: AccountMenuProps) {
   const [open, setOpen] = useState(false);
@@ -190,7 +192,7 @@ export function AccountMenu({
             <>
               <div className={styles.divider} role="separator" />
               <div className={styles.section}>
-                <a role="menuitem" href={homeHref} className={styles.menuItem} onClick={() => setOpen(false)}>
+                <a role="menuitem" href={homeHref} className={styles.menuItem} onClick={event => { setOpen(false); onHomeClick?.(event); }}>
                   <HouseIcon aria-hidden="true" />
                   <span>Home</span>
                 </a>

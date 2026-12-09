@@ -1,6 +1,6 @@
 import { CloudAPIDriver } from '../../src/runtime/cloud-api-driver';
 import {
-  runDirectBridgePrompt,
+  runLocalBridgePrompt,
   type BridgeAttachmentInput,
 } from '../../src/runtime/local-ai-bridge';
 import type { ChatMessage, ChatRunStatus, ChatSessionMode } from '@open-design/contracts';
@@ -17,7 +17,7 @@ const modes: Record<ComposerOptions['mode'], ChatSessionMode> = { Build: 'design
 
 export type WorkbenchProject = { id: string; conversationId: string; synced: Partial<Files> };
 export type WorkbenchTurnRequest = { id: string; message: string; mentions: ElementMention[]; context: string[]; options: ComposerOptions; newProject?: boolean };
-export type LocalBridgeTransport = { transport: 'direct'; baseUrl: string };
+export type LocalBridgeTransport = { transport: 'direct' | 'companion'; baseUrl: string };
 
 const MAX_BRIDGE_ATTACHMENTS = 6;
 const MAX_BRIDGE_FILE_BYTES = 1_500_000;
@@ -224,7 +224,7 @@ export async function runLocalBridgeWorkbenchAgent(
     attachments,
   };
 
-  const result = await runDirectBridgePrompt({ input, origin: transport.baseUrl, signal, onDelta: handleDelta });
+  const result = await runLocalBridgePrompt({ input, origin: transport.baseUrl, transport: transport.transport, signal, onDelta: handleDelta });
 
   const cleanText = visibleReply(result.text).trim();
   if (cleanText) onDelta(cleanText);

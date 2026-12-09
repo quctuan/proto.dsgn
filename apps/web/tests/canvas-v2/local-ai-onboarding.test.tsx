@@ -2,7 +2,9 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WORKBENCH_LOCAL_PROTOCOL } from '@open-design/contracts';
 import { LocalAiOnboarding } from '../../app/_workbench/local-ai-onboarding';
+import { disconnectLocalCompanion } from '../../src/runtime/local-ai-companion';
 
 vi.mock('../../src/providers/registry', () => ({
   fetchAgents: vi.fn(),
@@ -12,13 +14,45 @@ import { fetchAgents } from '../../src/providers/registry';
 
 const mockedFetchAgents = vi.mocked(fetchAgents);
 
+function mockCompanionWindow(onRequest: (path: string, body: string | undefined, port: MessagePort) => void) {
+  let closed = false;
+  const companion = {
+    get closed() { return closed; },
+    close: vi.fn(() => { closed = true; }),
+    postMessage: vi.fn((data: { protocol?: string; type?: string; path?: string; body?: string }, _origin: string, transfer?: Transferable[]) => {
+      if (data?.protocol !== WORKBENCH_LOCAL_PROTOCOL) return;
+      if (data.type === 'hello') {
+        queueMicrotask(() => {
+          window.dispatchEvent(new MessageEvent('message', {
+            origin: 'http://127.0.0.1:29576',
+            source: companion as unknown as MessageEventSource,
+            data: { protocol: WORKBENCH_LOCAL_PROTOCOL, type: 'connected' },
+          }));
+        });
+      } else if (data.type === 'request' && transfer?.[0]) {
+        onRequest(String(data.path), data.body, transfer[0] as MessagePort);
+      }
+    }),
+  };
+  const ready = () => {
+    window.dispatchEvent(new MessageEvent('message', {
+      origin: 'http://127.0.0.1:29576',
+      source: companion as unknown as MessageEventSource,
+      data: { protocol: WORKBENCH_LOCAL_PROTOCOL, type: 'ready' },
+    }));
+  };
+  return { companion, ready };
+}
+
 beforeEach(() => {
+  sessionStorage.clear();
+  disconnectLocalCompanion();
   vi.restoreAllMocks();
   mockedFetchAgents.mockClear();
-  sessionStorage.clear();
 });
 
 afterEach(() => {
+  disconnectLocalCompanion();
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -128,12 +162,12 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
-  it('probes the Local AI Bridge in cloudMode and shows Connected when local daemon responds', async () => {
+  it('probes the Local AI Bridge automatically in cloudMode when direct loopback access is already granted', async () => {
     vi.stubGlobal('navigator', { permissions: { query: vi.fn().mockResolvedValue({ state: 'granted' }) } });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url === 'http://127.0.0.1:29576/api/workbench/bridge-health') {
-        return new Response(JSON.stringify({ ok: true, bridge: 'proto-local', version: '0.25.1' }), { status: 200 });
+        return new Response(JSON.stringify({ ok: true, bridge: 'proto-local', version: '0.25.1', companion: true }), { status: 200 });
       }
       if (url.endsWith('/bridge-agents')) {
         return Response.json({ ok: true, agents: [{ id: 'codex', available: true, authStatus: 'ok' }] });
@@ -156,17 +190,17 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
   });
 
-  it('shows Local agent offline helper and keeps Skip for now enabled in cloudMode when local daemon is unreachable', async () => {
-    vi.stubGlobal('navigator', { permissions: { query: vi.fn().mockResolvedValue({ state: 'granted' }) } });
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
+  it('shows not-connected helper without firing background loopback fetch on first visit and keeps Skip for now enabled', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
 
     const onContinue = vi.fn();
     const onBack = vi.fn();
     render(<LocalAiOnboarding cloudMode onContinue={onContinue} onBack={onBack} />);
 
     await waitFor(() => {
-      expect(screen.getByText('Local agent offline')).toBeInTheDocument();
+      expect(screen.getByText('Local agent not connected')).toBeInTheDocument();
     });
+    expect(fetchSpy).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /Connect local agent/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
 
@@ -174,63 +208,91 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the browser permission to change and reconnects without an installer', async () => {
-    vi.stubGlobal('navigator', { permissions: { query: vi.fn().mockResolvedValue({ state: 'denied' }) } });
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
-      if (url.endsWith('/bridge-health')) return Response.json({ ok: true, bridge: 'proto-local' });
-      return Response.json({ ok: true, agents: [{ id: 'codex', available: true, authStatus: 'ok' }] });
+  it('connects through the Local Agent companion tab in any browser even when direct fetch is blocked', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
+    const { companion, ready } = mockCompanionWindow((path, _body, port) => {
+      expect(path).toBe('/api/workbench/bridge-agents');
+      const payload = new TextEncoder().encode(JSON.stringify({
+        ok: true,
+        agents: [{ id: 'codex', available: true, authStatus: 'ok' }],
+      }));
+      port.postMessage({ type: 'response', status: 200 });
+      port.postMessage({ type: 'chunk', bytes: payload }, [payload.buffer]);
+      port.postMessage({ type: 'end' });
     });
-
-    render(<LocalAiOnboarding cloudMode onContinue={vi.fn()} onBack={vi.fn()} />);
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('Apps on device');
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: 'Copy terminal command' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Connect local agent' }));
-    expect(await screen.findByTestId('codex-connected')).toHaveTextContent('Connected');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('recovers from an older local agent without a pairing popup', async () => {
-    vi.stubGlobal('navigator', { permissions: { query: vi.fn().mockResolvedValue({ state: 'granted' }) } });
-    let upgraded = false;
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
-      if (String(input).endsWith('/bridge-health')) return Response.json({ ok: true, bridge: 'proto-local' });
-      if (!upgraded) return new Response('Cannot GET /api/workbench/bridge-agents', { status: 404 });
-      return Response.json({ ok: true, agents: [{ id: 'codex', available: true, authStatus: 'ok' }] });
-    });
-    const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
+    const openSpy = vi.spyOn(window, 'open')
+      .mockReturnValueOnce(null)
+      .mockImplementationOnce(() => {
+        queueMicrotask(ready);
+        return companion as unknown as Window;
+      });
     const onContinue = vi.fn();
+
     render(<LocalAiOnboarding cloudMode onContinue={onContinue} onBack={vi.fn()} />);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/update Proto Local Agent/i);
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Copy terminal command' })).toBeEnabled();
-    upgraded = true;
+    await waitFor(() => {
+      expect(screen.getByText('Local agent not connected')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/Chrome/i)).not.toBeInTheDocument();
+
+    // First click hits popup blocker -> shows actionable error alert.
+    fireEvent.click(screen.getByRole('button', { name: 'Connect local agent' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Allow this site to open a tab');
+
+    // Second click opens companion tab, approves, and loads agents over MessageChannel.
     fireEvent.click(screen.getByRole('button', { name: 'Connect local agent' }));
     expect(await screen.findByTestId('codex-connected')).toHaveTextContent('Connected');
-    expect(openSpy).not.toHaveBeenCalled();
+    expect(openSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        href: `http://127.0.0.1:29576/api/workbench/bridge-connect?origin=${encodeURIComponent(window.location.origin)}`,
+      }),
+      '_blank',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(onContinue).toHaveBeenCalledWith('codex');
   });
 
-  it('waits for a foreground click and keeps it active when the browser regains focus', async () => {
-    vi.stubGlobal('navigator', { permissions: { query: vi.fn().mockResolvedValue({ state: 'prompt' }) } });
-    let finishHealth!: (response: Response) => void;
-    const fetchSpy = vi.spyOn(globalThis, 'fetch')
-      .mockImplementationOnce(() => new Promise(resolve => { finishHealth = resolve; }))
-      .mockResolvedValueOnce(Response.json({ ok: true, agents: [{ id: 'codex', available: true, authStatus: 'ok' }] }));
-    render(<LocalAiOnboarding cloudMode onContinue={vi.fn()} onBack={vi.fn()} />);
+  it('guides users to update when an older local agent returns 404 and reconnects via companion after upgrading', async () => {
+    vi.stubGlobal('navigator', { permissions: { query: vi.fn().mockResolvedValue({ state: 'granted' }) } });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      if (String(input).endsWith('/bridge-health')) return Response.json({ ok: true, bridge: 'proto-local' });
+      return new Response('Cannot GET /api/workbench/bridge-agents', { status: 404 });
+    });
+    const { companion, ready } = mockCompanionWindow((path, _body, port) => {
+      expect(path).toBe('/api/workbench/bridge-agents');
+      const payload = new TextEncoder().encode(JSON.stringify({
+        ok: true,
+        agents: [{ id: 'codex', available: true, authStatus: 'ok' }],
+      }));
+      port.postMessage({ type: 'response', status: 200 });
+      port.postMessage({ type: 'chunk', bytes: payload }, [payload.buffer]);
+      port.postMessage({ type: 'end' });
+    });
+    vi.spyOn(window, 'open').mockImplementation(() => {
+      queueMicrotask(ready);
+      return companion as unknown as Window;
+    });
 
-    const connect = await screen.findByRole('button', { name: 'Connect local agent' });
-    expect(fetchSpy).not.toHaveBeenCalled();
-    fireEvent.click(connect);
-    expect(screen.getByText(/Allow access to apps on your device/)).toBeInTheDocument();
-    fireEvent.focus(window);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    finishHealth(Response.json({ ok: true, bridge: 'proto-local' }));
-    expect(await screen.findByTestId('codex-connected')).toBeInTheDocument();
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const onContinue = vi.fn();
+    render(<LocalAiOnboarding cloudMode onContinue={onContinue} onBack={vi.fn()} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('install or update the agent');
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Copy terminal command' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Connect local agent' }));
+    expect(await screen.findByTestId('codex-connected')).toHaveTextContent('Connected');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(onContinue).toHaveBeenCalledWith('codex');
+  });
+
+  it('opens the setup command details when clipboard copy fails', async () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
+    render(<LocalAiOnboarding cloudMode onContinue={vi.fn()} onBack={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Copy terminal command' })).toBeEnabled();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy terminal command' }));
+    expect(await screen.findByText('Select and copy the command manually.')).toBeInTheDocument();
   });
 });

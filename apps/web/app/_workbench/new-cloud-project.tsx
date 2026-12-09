@@ -15,6 +15,7 @@ import { buildCloudAgentList, probeCloudLocalBridge, readWorkbenchModel, resolve
 import { workbenchAgents, workbenchAgentStatus } from './agent-options';
 import { runCloudWorkbenchAgent, runLocalBridgeWorkbenchAgent, type LocalBridgeTransport, type WorkbenchTurnRequest } from './agent-run';
 import type { Files } from './fixture';
+import { followCloudLink } from './cloud-navigation';
 import { LocalAiOnboarding } from './local-ai-onboarding';
 import { loadLocalState, saveLocalState } from './local-state';
 import type { Revision } from './version-history';
@@ -253,7 +254,7 @@ export function NewCloudProject({ workspace, aiAvailable, onBack }: {
         <button type="button" className={styles.ghostCta} disabled={phase !== 'idle'} onClick={() => onBack(Boolean(project.current))}>
           <ArrowLeftIcon size={16} /> Projects
         </button>
-        {savedProject && <a ref={openProject} className={styles.starfieldButton} href={`/?project=${encodeURIComponent(savedProject)}`}>
+        {savedProject && <a ref={openProject} onClick={followCloudLink} className={styles.starfieldButton} href={`/?project=${encodeURIComponent(savedProject)}`}>
           <span>Open project <ArrowUpRightIcon size={16} /></span>
         </a>}
       </header>

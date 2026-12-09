@@ -46,7 +46,11 @@ export function WorkbenchEntry() {
     readRoute();
     if (cloudWorkbenchEnabled) {
       window.addEventListener('hashchange', readRoute);
-      return () => window.removeEventListener('hashchange', readRoute);
+      window.addEventListener('popstate', readRoute);
+      return () => {
+        window.removeEventListener('hashchange', readRoute);
+        window.removeEventListener('popstate', readRoute);
+      };
     }
   }, []);
 
