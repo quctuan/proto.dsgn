@@ -1,7 +1,10 @@
-import { cloudEndpoint, cloudFetch, cloudWorkbenchEnabled, isDesktopWorkbench, protoCloudOrigin } from '../../src/runtime/workbench-cloud';
+import { WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS } from '@open-design/contracts';
+import { cloudEndpoint, cloudFetch, cloudRequest, cloudWorkbenchEnabled, isDesktopWorkbench, protoCloudOrigin } from '../../src/runtime/workbench-cloud';
 
 type LocalKey = 'agent' | 'annotations' | 'board' | 'comments' | 'flow' | 'revisions';
 type Snapshot = { version: string | null; data: unknown };
+type ArchiveCollection = typeof WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS[number];
+type ArchiveProject = { id: string; title: string; entry_file: string; updated_at: string; workspace_id?: string | null };
 
 const snapshots = new Map<string, Snapshot>();
 const loading = new Map<string, Promise<unknown>>();
@@ -50,12 +53,13 @@ function requestFor(url: string) {
   return cloudWorkbenchEnabled || url.startsWith(protoCloudOrigin + '/api/') ? cloudFetch : fetch;
 }
 
-async function writeSnapshot(url: string, version: string | null, data: unknown): Promise<Snapshot> {
+async function writeSnapshot(url: string, version: string | null, data: unknown, signal?: AbortSignal): Promise<Snapshot> {
   const body = JSON.stringify({ version, data });
   const response = await requestFor(url)(url, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body,
+    signal,
     keepalive: new Blob([body]).size < 48_000,
   });
   if (!response.ok) {
@@ -63,6 +67,46 @@ async function writeSnapshot(url: string, version: string | null, data: unknown)
     throw new Error(detail?.error ?? 'Could not save to the local Workbench.');
   }
   return { version: (await response.json()).version, data };
+}
+
+async function writeProjectArchive(project: string, key: ArchiveCollection | 'project', read: () => Promise<unknown>, signal?: AbortSignal) {
+  const account = desktopAccount;
+  if (!account || !isDesktopWorkbench()) return;
+  const generation = accountGeneration;
+  const params = new URLSearchParams({ project: account + '_' + project, archive: '1' });
+  const url = `/api/workbench/local-state/${key}?${params}`;
+  const pending = writes.get(url);
+  const operation = (pending ?? Promise.resolve()).catch(() => {}).then(async () => {
+    signal?.throwIfAborted();
+    const response = await fetch(url, { cache: 'no-store', signal });
+    if (!response.ok) throw new Error('Could not read the local project copy.');
+    const previous = await response.json() as Snapshot;
+    // Read the authoritative snapshot after the local version. Another window
+    // that writes first will invalidate this update through the local CAS.
+    const data = await read();
+    if (accountGeneration !== generation || data === null) return;
+    await writeSnapshot(url, previous.version, data, signal);
+  });
+  writes.set(url, operation);
+  try { await operation; } finally {
+    if (writes.get(url) === operation) writes.delete(url);
+  }
+}
+
+function syncProjectCollection(project: string, key: ArchiveCollection, signal?: AbortSignal) {
+  return writeProjectArchive(project, key, async () => {
+    const { data } = await cloudRequest<Snapshot>('state', { project, collection: key }, { signal });
+    return data;
+  }, signal);
+}
+
+export async function syncDesktopProject(project: ArchiveProject, signal?: AbortSignal) {
+  if (!desktopAccount || !isDesktopWorkbench()) return;
+  const { id, title, entry_file, updated_at, workspace_id } = project;
+  await Promise.all([
+    writeProjectArchive(id, 'project', async () => ({ id, title, entry_file, updated_at, workspace_id }), signal),
+    ...WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS.map(key => syncProjectCollection(id, key, signal)),
+  ]);
 }
 
 export async function loadLocalState<T>(key: LocalKey, legacyKey?: string, valid?: (data: T) => boolean, project?: string): Promise<T | null> {
@@ -110,7 +154,13 @@ export async function saveLocalState(key: LocalKey, data: unknown, project?: str
     if (!previous) throw new Error('The local Workbench file is still loading.');
     if (previous.data === data) return;
     const snapshot = await writeSnapshot(url, previous.version, data);
-    if (generation === accountGeneration) snapshots.set(url, snapshot);
+    if (generation === accountGeneration) {
+      snapshots.set(url, snapshot);
+      const archiveKey = WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS.find(collection => collection === key);
+      if (archiveKey && project && isDesktopWorkbench()) {
+        await syncProjectCollection(project, archiveKey).catch(error => console.warn('Could not update the local project copy.', error));
+      }
+    }
   });
   writes.set(url, operation);
   try { await operation; } finally {

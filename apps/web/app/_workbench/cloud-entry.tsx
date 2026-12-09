@@ -15,30 +15,28 @@ import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { isOpenDesignHostAvailable } from '@open-design/host';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
-import type { WorkbenchSubscriptionProvider } from '@open-design/contracts';
+import { WORKBENCH_SUBSCRIPTION_PROVIDERS, type WorkbenchSubscriptionProvider } from '@open-design/contracts';
 import { ProtoWordmark } from '../../src/components/ProtoBrand';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { SvgParticles } from '../../src/components/SvgParticles';
 import { cloudConnection, cloudEndpoint, cloudError, cloudJson, cloudRequest, finishPasswordRecovery, passwordRecoveryUrl, protoCloudOrigin } from '../../src/runtime/workbench-cloud';
 import { disconnectLocalCompanion, onLocalCompanionDisconnect } from '../../src/runtime/local-ai-companion';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
-import { probeCloudLocalBridge } from './agent-connection';
-import { defaultWorkbenchModel, isWorkbenchAgent, type WorkbenchAgentId } from './agent-options';
+import { probeCloudLocalBridge, readWorkbenchModel, storeWorkbenchModel } from './agent-connection';
+import { defaultWorkbenchModel, type WorkbenchAgentId } from './agent-options';
 import { followCloudLink } from './cloud-navigation';
 import { AccountMenu } from './account-menu';
-import { MemberAvatar } from './member-avatar';
 import { NewCloudProject } from './new-cloud-project';
 import { StarfieldButton } from './starfield-button';
 import { readProjectRecents, recordProjectVisit } from './project-recents';
 import { LOCAL_AI_ONBOARDED_KEY, LocalAiOnboarding } from './local-ai-onboarding';
-import { loadLocalState, resetWorkbenchSnapshots } from './local-state';
+import { loadLocalState, resetWorkbenchSnapshots, syncDesktopProject } from './local-state';
 import type { Revision } from './version-history';
 import { Workbench, type WorkbenchSource } from './workbench';
 import styles from './cloud-entry.module.css';
 
 type Project = { id: string; title: string; entry_file: string; owner_id?: string; workspace_id?: string | null; updated_at: string };
-type WorkspaceMember = { user_id: string; email: string; role: string };
-type Workspace = { id: string; name: string; members: WorkspaceMember[] };
+type Workspace = { id: string; name: string };
 type Preview = { title: string; html: string; react: boolean };
 type Connection = { auth: SupabaseClient; aiAvailable: boolean; session: Session | null };
 const UpdateDialog = dynamic(() => import('../../src/components/UpdateDialog').then(module => module.UpdateDialog), { ssr: false });
@@ -90,14 +88,18 @@ function readAiOnboarded(): boolean {
   }
 }
 
-function readStoredAgentId(): WorkbenchAgentId {
-  try {
-    const raw = window.localStorage.getItem('proto.dsgn:model');
-    const parsed = raw ? (JSON.parse(raw) as { agentId?: unknown } | null) : null;
-    if (isWorkbenchAgent(parsed?.agentId)) return parsed.agentId;
-  } catch { /* ignore storage errors */ }
-  return 'codex';
+function desktopAgentKey(userId: string) {
+  return `${LOCAL_AI_ONBOARDED_KEY}:${userId}`;
 }
+
+function readDesktopAgent(userId: string): WorkbenchSubscriptionProvider | undefined {
+  try {
+    const saved = window.localStorage.getItem(desktopAgentKey(userId));
+    return WORKBENCH_SUBSCRIPTION_PROVIDERS.find(provider => provider === saved);
+  } catch { /* ignore storage errors */ }
+}
+
+type AiStep = 'checking' | 'gate' | 'menu';
 
 function readSessionUserName(session: Session | null): string | undefined {
   const meta = session?.user.user_metadata as Record<string, unknown> | undefined;
@@ -124,41 +126,66 @@ function CloudWorkspace({
   const [connection, setConnection] = useState<Connection>();
   const [recovery, setRecovery] = useState<{ userId: string | null }>();
   const [error, setError] = useState('');
-  const [aiOnboarded, setAiOnboarded] = useState<boolean>(() => readAiOnboarded());
-  const [showAiOnboarding, setShowAiOnboarding] = useState<boolean>(signin);
+  const [aiStep, setAiStep] = useState<AiStep | null>(signin ? 'gate' : null);
   useEffect(() => {
     let active = true;
     let unsubscribe: (() => void) | undefined;
     let user: string | undefined;
+    let initialized = false;
+    let agentCheck = 0;
     void cloudConnection().then(({ auth, config, recovery }) => {
       if (!active) return;
       setRecovery(recovery);
-      const { data } = auth.auth.onAuthStateChange((_event, session) => {
+      const { data } = auth.auth.onAuthStateChange((event, session) => {
         if (!active) return;
-        if (user !== session?.user.id) {
+        // Supabase may emit SIGNED_IN while recovering its persisted session.
+        if (desktop && !initialized && event !== 'INITIAL_SESSION') return;
+        initialized = true;
+        const next = session?.user.id;
+        if (user !== next) {
+          const check = ++agentCheck;
           if (user) disconnectLocalCompanion();
-          resetWorkbenchSnapshots(desktop ? session?.user.id : undefined);
+          resetWorkbenchSnapshots(desktop ? next : undefined);
+          if (!next) {
+            setAiStep(null);
+          } else if (desktop) {
+            const preferred = readDesktopAgent(next);
+            if (event !== 'INITIAL_SESSION' || signin || !preferred) {
+              setAiStep('gate');
+            } else {
+              setAiStep('checking');
+              void probeCloudLocalBridge(true).then(({ agents }) => {
+                if (!active || check !== agentCheck) return;
+                const ready = agents.some(agent => agent.id === preferred && agent.available && agent.authStatus === 'ok');
+                setAiStep(ready ? null : 'gate');
+              }, () => {
+                if (active && check === agentCheck) setAiStep('gate');
+              });
+            }
+          }
         }
-        user = session?.user.id;
+        user = next;
         setConnection({ auth, session, aiAvailable: !desktop && config.aiAvailable });
       });
       unsubscribe = () => data.subscription.unsubscribe();
     }).catch(cause => { if (active) setError(message(cause)); });
     return () => { active = false; unsubscribe?.(); };
-  }, [desktop]);
+  }, [desktop, signin]);
 
   function finishAiOnboarding(preferredAgent: WorkbenchAgentId | null) {
     try {
-      window.localStorage.setItem(LOCAL_AI_ONBOARDED_KEY, '1');
+      if (desktop && connection?.session && preferredAgent && preferredAgent !== 'api') {
+        window.localStorage.setItem(desktopAgentKey(connection.session.user.id), preferredAgent);
+      } else if (!desktop) {
+        window.localStorage.setItem(LOCAL_AI_ONBOARDED_KEY, '1');
+      }
       if (preferredAgent) {
-        const previous = readStoredAgentId();
-        if (previous !== preferredAgent || !window.localStorage.getItem('proto.dsgn:model')) {
-          window.localStorage.setItem('proto.dsgn:model', JSON.stringify(defaultWorkbenchModel(preferredAgent)));
+        if (readWorkbenchModel(!desktop).agentId !== preferredAgent || !window.localStorage.getItem('proto.dsgn:model')) {
+          storeWorkbenchModel(defaultWorkbenchModel(preferredAgent));
         }
       }
     } catch { /* ignore storage errors */ }
-    setAiOnboarded(true);
-    setShowAiOnboarding(false);
+    setAiStep(null);
     const url = new URL(window.location.href);
     if (url.searchParams.has('signin')) {
       url.searchParams.delete('signin');
@@ -192,23 +219,38 @@ function CloudWorkspace({
   // Step 1: Email + Password Sign in / Create account
   if (!connection.session) return <SignIn auth={connection.auth} hasInvite={Boolean(invite)} desktop={desktop} />;
 
-  // Step 2: Choose AI Agent ("Use your own AI" via Local AI Bridge)
-  if (showAiOnboarding || (!project && !aiOnboarded && !showFiles)) {
-    return (
-      <LocalAiOnboarding
-        cloudMode={!desktop}
-        initialProvider={desktop ? initialProvider ?? null : null}
-        canGoBack={aiOnboarded || showFiles}
-        onContinue={(agent) => finishAiOnboarding(agent)}
-        onBack={() => finishAiOnboarding(null)}
-      />
-    );
-  }
-
   const authClient = connection.auth;
   const userName = readSessionUserName(connection.session);
   async function handleSignOut() {
     await authClient.auth.signOut({ scope: 'local' });
+  }
+
+  const sessionUser = connection.session.user;
+  if (aiStep === 'checking') {
+    return (
+      <main className={styles.workspace}>
+        <ProtoLoadingOverlay variant="fullscreen" label="Checking your AI agent…" />
+      </main>
+    );
+  }
+
+  // Step 2: Choose AI Agent ("Use your own AI"). On desktop it follows every
+  // sign-in and Back returns to sign-in, like Onlook.
+  const onboarded = !desktop && readAiOnboarded();
+  if (aiStep || (!desktop && !project && !onboarded && !showFiles)) {
+    const required = desktop && aiStep === 'gate';
+    return (
+      <LocalAiOnboarding
+        key={sessionUser.id}
+        cloudMode={!desktop}
+        initialProvider={required ? initialProvider ?? null : null}
+        preferredAgent={desktop ? readDesktopAgent(sessionUser.id) : undefined}
+        canGoBack={desktop || aiStep === 'menu' || onboarded || showFiles}
+        profile={desktop ? { userId: sessionUser.id, label: userName ?? sessionUser.email ?? 'Account' } : undefined}
+        onContinue={(agent) => finishAiOnboarding(agent)}
+        onBack={required ? () => void handleSignOut() : () => finishAiOnboarding(null)}
+      />
+    );
   }
 
   // Step 4: Project detail (Workbench) vs Step 3: Team Workspaces & Projects hub
@@ -223,7 +265,7 @@ function CloudWorkspace({
         userId={connection.session.user.id}
         userEmail={connection.session.user.email}
         userName={userName}
-        onOpenAiAccounts={() => setShowAiOnboarding(true)}
+        onOpenAiAccounts={() => setAiStep('menu')}
         onSignOut={handleSignOut}
       />
     )
@@ -234,7 +276,7 @@ function CloudWorkspace({
         desktop={desktop}
         invite={invite}
         showFiles={showFiles}
-        onOpenAiAccounts={() => setShowAiOnboarding(true)}
+        onOpenAiAccounts={() => setAiStep('menu')}
       />
     );
 }
@@ -507,7 +549,7 @@ function ProjectList({
   const [busy, setBusy] = useState(false);
   const [creatingProject, setCreatingProject] = useState(false);
   const [localAgentReady, setLocalAgentReady] = useState(false);
-  const activeAgentId = readStoredAgentId();
+  const activeAgentId = readWorkbenchModel(!desktop).agentId;
   useEffect(() => {
     if (activeAgentId === 'api') return;
     let latest: ReturnType<typeof probeCloudLocalBridge> | undefined;
@@ -564,6 +606,14 @@ function ProjectList({
         if (current && wsList.some(w => w.id === current)) return current;
         return wsList[0]?.id ?? null;
       });
+      if (desktop) {
+        for (const project of projList) {
+          if (signal?.aborted) break;
+          await syncDesktopProject(project, signal).catch(() => {
+            if (!signal?.aborted) setError('Some projects could not be copied to this Mac. Reopen Files to try again.');
+          });
+        }
+      }
     } catch (cause) {
       if (!signal?.aborted) setError(message(cause));
     }
@@ -594,7 +644,7 @@ function ProjectList({
       await loadAll(joinedWorkspaceId, controller.signal);
     })();
     return () => controller.abort();
-  }, [invite]);
+  }, [desktop, invite]);
 
   async function createWorkspace(event: FormEvent) {
     event.preventDefault();
@@ -711,24 +761,7 @@ function ProjectList({
           </StarfieldButton>
         </header>
         <div className={styles.dashboardBody}>
-          <div className={styles.heading}>
-            <h1 id="dashboard-projects-heading" className={styles.headingTitle}>{heading}</h1>
-            <div className={styles.headingActions}>
-              {!search && view === 'files' && Boolean(activeWorkspace?.members.length) && (
-                <div className={styles.memberAvatars} role="group" aria-label="Workspace members">
-                  {activeWorkspace?.members.slice(0, 6).map(member => (
-                    <MemberAvatar key={member.user_id} userId={member.user_id} className={styles.memberAvatar}
-                      label={`${member.email || 'Member'} (${member.role})`} />
-                  ))}
-                  {activeWorkspace && activeWorkspace.members.length > 6 && (
-                    <span className={styles.additionalMembers} aria-label={`${activeWorkspace.members.length - 6} more members`}>
-                      +{activeWorkspace.members.length - 6}
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
+          <h1 id="dashboard-projects-heading" className={styles.headingTitle}>{heading}</h1>
 
           {creatingWorkspace && (
             <form className={styles.createCard} onSubmit={event => void createWorkspace(event)}>
@@ -807,8 +840,9 @@ function CloudProjectEntry({
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     void Promise.all([
-      cloudRequest<Project>('project', { project: id }),
+      cloudRequest<Project>('project', { project: id }, { signal: controller.signal }),
       loadLocalState<Revision[]>('revisions', undefined, value => Array.isArray(value), id),
     ]).then(([project, revisions]) => {
       if (!active) return;
@@ -823,8 +857,11 @@ function CloudProjectEntry({
         files,
         cloud: { aiAvailable, desktop, userId, userEmail, userName },
       });
+      if (desktop) void syncDesktopProject(project, controller.signal).catch(cause => {
+        if (!controller.signal.aborted) console.warn('Could not copy the project to this Mac.', cause);
+      });
     }).catch(cause => { if (active) setError(message(cause)); });
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [id, aiAvailable, desktop, userId, userEmail, userName]);
   if (source) return <Workbench source={source} supabase={supabase} onOpenAiAccounts={onOpenAiAccounts} onSignOut={onSignOut} />;
   return (

@@ -1,10 +1,11 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { accessSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, renameSync } from 'node:fs';
+import { accessSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, renameSync, symlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createConnection } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { WORKBENCH_MACOS_INSTALL_SCRIPT } from '../packages/contracts/src/api/workbench-local-connection.js';
 
 if (process.platform !== 'darwin') throw new Error('This installer requires macOS.');
 
@@ -19,6 +20,7 @@ const domain = 'gui/' + process.getuid?.();
 const agents = path.join(homedir(), 'Library/LaunchAgents');
 const plist = path.join(agents, label + '.plist');
 const data = path.join(homedir(), 'Library/Application Support/proto.dsgn');
+const application = path.join(homedir(), 'Applications', 'Proto Local Agent.app');
 const bundledCodex = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS';
 const bin = [
   path.dirname(process.execPath),
@@ -28,9 +30,9 @@ const bin = [
 ];
 
 function installLauncher() {
-  const applications = path.join(homedir(), 'Applications');
+  const applications = path.dirname(application);
   mkdirSync(applications, { recursive: true });
-  const target = path.join(applications, 'Proto Local Agent.app');
+  const target = application;
   const stage = mkdtempSync(path.join(applications, '.proto-install-'));
   try {
     const bundle = path.join(stage, 'Proto Local Agent.app');
@@ -73,6 +75,35 @@ function installLauncher() {
   }
 }
 
+function createMacFolder() {
+  const folder = path.join(homedir(), 'Documents', 'Proto');
+  const projectFolder = path.join(data, 'Project');
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  mkdirSync(projectFolder, { recursive: true, mode: 0o700 });
+
+  const createOnce = (create: () => void) => {
+    try { create(); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+  };
+  createOnce(() => symlinkSync(application, path.join(folder, 'Proto Local Agent.app')));
+  createOnce(() => symlinkSync(projectFolder, path.join(folder, 'Project')));
+  createOnce(() => symlinkSync(projectFolder, path.join(root, 'Project', 'Local')));
+  createOnce(() => writeFileSync(path.join(folder, 'Install or Update Proto.command'),
+    '#!/bin/bash\nexport PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"\n' + WORKBENCH_MACOS_INSTALL_SCRIPT + '\n',
+    { mode: 0o700, flag: 'wx' }));
+  createOnce(() => writeFileSync(path.join(folder, 'README.md'), [
+    '# Proto on this Mac',
+    '',
+    'Open **Proto Local Agent.app** to sign in and work on your projects.',
+    'Run **Install or Update Proto.command** to install the latest version from the Proto repository.',
+    'Open **Project** to find this Mac’s copies of your project information, versions, and design data.',
+    '',
+    'Source code and storage format are documented in the [Proto repository](https://github.com/quctuan/proto.dsgn/tree/main/Project).',
+    '',
+  ].join('\n'), { mode: 0o600, flag: 'wx' }));
+}
+
 installLauncher();
 
 const configuration = {
@@ -98,6 +129,7 @@ const configuration = {
 const xml = execFileSync('/usr/bin/plutil', ['-convert', 'xml1', '-o', '-', '-'], { input: JSON.stringify(configuration) });
 mkdirSync(agents, { recursive: true, mode: 0o700 });
 mkdirSync(data, { recursive: true, mode: 0o700 });
+createMacFolder();
 const temporary = plist + '.' + process.pid;
 
 const service = domain + '/' + label;

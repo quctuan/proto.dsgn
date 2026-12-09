@@ -1,6 +1,7 @@
 'use client';
 
 import { XIcon } from '@phosphor-icons/react/dist/ssr/X';
+import { StarIcon } from '@phosphor-icons/react/dist/ssr/Star';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   type AgentInfo,
@@ -10,6 +11,7 @@ import {
 } from '@open-design/contracts';
 import { AgentIcon } from '../../src/components/AgentIcon';
 import { ProtoWordmark } from '../../src/components/ProtoBrand';
+import { MemberAvatar } from './member-avatar';
 import { SvgParticles } from '../../src/components/SvgParticles';
 import {
   discoverLocalBridge,
@@ -26,7 +28,10 @@ export const LOCAL_AI_ONBOARDED_KEY = 'proto.dsgn:local-ai-onboarded:v1';
 interface LocalAiOnboardingProps {
   canGoBack?: boolean;
   cloudMode?: boolean;
+  /** Signed-in Proto account, shown in the top bar like Onlook. */
+  profile?: { userId: string; label: string } | undefined;
   initialProvider?: WorkbenchSubscriptionProvider | null;
+  preferredAgent?: WorkbenchSubscriptionProvider | undefined;
   onContinue: (preferredAgent: WorkbenchAgentId | null) => void;
   onBack: () => void;
 }
@@ -63,12 +68,12 @@ function planLabel(provider: WorkbenchSubscriptionProvider, plan: string) {
   return providers[provider].title + ' ' + name.charAt(0).toUpperCase() + name.slice(1) + ' plan';
 }
 
-export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, initialProvider, onContinue, onBack }: LocalAiOnboardingProps) {
+export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profile, initialProvider, preferredAgent, onContinue, onBack }: LocalAiOnboardingProps) {
   const [bridge, setBridge] = useState<LocalBridgeStatus | null>(null);
   const connection = useRef<LocalBridgeStatus | null>(null);
   const discovery = useRef(0);
   const [provider, setProvider] = useState<WorkbenchSubscriptionProvider | null>(null);
-  const [selected, setSelected] = useState<WorkbenchSubscriptionProvider | null>(null);
+  const [selected, setSelected] = useState(preferredAgent ?? null);
   const [phase, setPhase] = useState<Phase>('setup');
   const [account, setAccount] = useState<WorkbenchSubscriptionReply>({});
   const [error, setError] = useState('');
@@ -80,6 +85,12 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, initia
   const active = useRef<AbortController | null>(null);
   const openedInitial = useRef(false);
   const titleId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const showProfile = Boolean(profile);
+
+  useEffect(() => {
+    if (showProfile && !initialProvider) heading.current?.focus({ preventScroll: true });
+  }, [showProfile, initialProvider]);
 
   const discover = useCallback(async (userInitiated = false): Promise<LocalBridgeStatus> => {
     const id = ++discovery.current;
@@ -124,14 +135,15 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, initia
   const showReply = useCallback((id: WorkbenchSubscriptionProvider, reply: WorkbenchSubscriptionReply) => {
     setAccount(reply);
     if (reply.state === 'connected') {
-      setSelected(id);
+      // Opening an already connected account to inspect it should keep the current default.
+      if (!showProfile) setSelected(id);
       setPhase('connected');
     } else if (reply.state === 'signing-in' || reply.url || reply.command) {
       setPhase('waiting');
     } else {
       setPhase(reply.state === 'missing' ? 'setup' : 'sign-in');
     }
-  }, []);
+  }, [showProfile]);
 
   const perform = useCallback(async (work: (signal: AbortSignal) => Promise<void>, failurePhase: Phase) => {
     active.current?.abort();
@@ -231,7 +243,10 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, initia
         const host = window as Window & { webkit?: { messageHandlers?: { openSubscriptionSignIn?: { postMessage: (url: string) => void } } } };
         host.webkit?.messageHandlers?.openSubscriptionSignIn?.postMessage(reply.url);
       }
-      if (reply.state === 'connected') await discover();
+      if (reply.state === 'connected') {
+        await discover();
+        if (!signal.aborted) setSelected(id);
+      }
       if (!signal.aborted) showReply(id, reply);
     }, installFirst ? 'setup' : 'sign-in');
   }
@@ -244,7 +259,10 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, initia
         const reply = await request(id, 'status', target, signal);
         if (reply.state !== 'connected' || signal.aborted) return;
         await discover();
-        if (!signal.aborted) showReply(id, reply);
+        if (!signal.aborted) {
+          setSelected(id);
+          showReply(id, reply);
+        }
       } else {
         const fresh = await discover();
         if (!signal.aborted && isConnected(id, fresh)) showReply(id, { state: 'connected' });
@@ -292,7 +310,8 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, initia
     }
   }
 
-  const connectedAgent = selected && isConnected(selected, bridge) ? selected : defaultProviders.find(id => isConnected(id, bridge)) ?? null;
+  const readyAgents = defaultProviders.filter(id => isConnected(id, bridge));
+  const connectedAgent = selected && readyAgents.includes(selected) ? selected : readyAgents[0] ?? null;
   const hasConnected = connectedAgent !== null;
   const busy = phase === 'installing' || phase === 'connecting' || phase === 'checking';
   const agent = provider ? providers[provider] : null;
@@ -305,27 +324,29 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, initia
           <div className={styles.brand}>
             <ProtoWordmark size={20} fontSize={15} />
           </div>
-          <div className={styles.statusPill} role="status">
-            <span className={styles.statusDot} data-connected={hasConnected} aria-hidden="true" />
-            <span>
-              {hasConnected ? 'AI connected' : cloudMode
-                ? !bridge || phase === 'connecting' ? 'Connecting local agent…'
-                  : bridge.reachable ? 'Local agent ready' : 'Local agent not connected'
-                : 'Local mode'}
-            </span>
-          </div>
+          {profile && !cloudMode
+            ? <MemberAvatar userId={profile.userId} label={profile.label} className={styles.accountAvatar} />
+            : <div className={styles.statusPill} role="status">
+              <span className={styles.statusDot} data-connected={hasConnected} aria-hidden="true" />
+              <span>
+                {hasConnected ? 'AI connected' : cloudMode
+                  ? !bridge || phase === 'connecting' ? 'Connecting local agent…'
+                    : bridge.reachable ? 'Local agent ready' : 'Local agent not connected'
+                  : 'Local mode'}
+              </span>
+            </div>}
         </header>
 
 
         <div className={styles.main}>
           <div className={styles.headingBlock}>
-            <h1 className={styles.title}>Use your own AI</h1>
+            <h1 ref={heading} tabIndex={profile ? -1 : undefined} className={styles.title}>Use your own AI</h1>
           </div>
-          <div className={styles.providerCard} role="list" aria-label="AI account providers">
+          <ul className={styles.providerCard} aria-label="AI account providers">
             {defaultProviders.map(id => {
-              const ready = isConnected(id, bridge);
+              const ready = readyAgents.includes(id);
               return (
-                <div className={styles.providerRow} role="listitem" key={id}>
+                <li className={styles.providerRow} key={id}>
                   <div className={styles.providerInfo}>
                     <span className={styles.iconTile} aria-hidden="true"><AgentIcon id={id} size={18} /></span>
                     <div className={styles.providerMeta}>
@@ -333,15 +354,30 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, initia
                       {ready && <span className={styles.providerConnected} data-testid={id + '-connected'}>Connected</span>}
                     </div>
                   </div>
-                  <button type="button" className={ready ? styles.helperButton : styles.signInButton}
-                    aria-label={`${ready ? 'Manage' : 'Sign in to'} ${providers[id].title}`}
-                    onClick={event => open(id, event.currentTarget)}>
-                    {ready ? 'Manage' : 'Sign in'}
-                  </button>
-                </div>
+                  <div className={styles.providerActions}>
+                    {profile && ready && readyAgents.length > 1 && <button type="button" className={styles.preferredButton}
+                      aria-label={`${providers[id].title} default agent`} aria-pressed={connectedAgent === id}
+                      title={connectedAgent === id ? 'Default agent' : 'Set as default agent'} onClick={() => setSelected(id)}>
+                      <StarIcon size={16} weight={connectedAgent === id ? 'fill' : 'regular'} aria-hidden="true" />
+                    </button>}
+                    <button type="button" className={ready ? styles.helperButton : styles.signInButton}
+                      aria-label={`${ready ? 'Manage' : 'Sign in to'} ${providers[id].title}`}
+                      disabled={!cloudMode && !bridge}
+                      onClick={event => open(id, event.currentTarget)}>
+                      {ready ? 'Manage' : 'Sign in'}
+                    </button>
+                  </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
+          {!cloudMode && !bridge?.reachable && <div className={styles.connectionNotice}>
+            <span role="status">{bridge ? 'Proto Local Agent is unavailable.' : 'Checking local agents…'}</span>
+            {bridge && <button type="button" className={styles.helperButton} onClick={() => {
+              setBridge(null);
+              void discover();
+            }}>Check again</button>}
+          </div>}
         </div>
 
         <dialog ref={dialog} className={styles.subscriptionDialog} aria-labelledby={titleId} onClose={afterClose}>
@@ -357,7 +393,7 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, initia
                 <h3>{phase === 'installing' ? `Downloading the ${agent.title} agent` : phase === 'connecting' ? 'Connecting to Proto Local Agent' : 'Checking the local agent'}</h3>
                 {phase === 'connecting' ? <p>Choose Allow connection if the Local Agent tab opens.</p> : <progress aria-label={phase === 'installing' ? 'Downloading agent' : 'Checking agent'} />}
               </div>}
-              {phase === 'setup' && !bridge?.reachable && <>
+              {phase === 'setup' && !bridge?.reachable && cloudMode && <>
                 <h3>Open Proto Local Agent</h3>
                 <p>{openedLauncher ? 'Finish sign-in in Proto Local Agent, then connect this browser.' : 'Choose Open to set up the agent and sign in on this Mac.'}</p>
                 {(openedLauncher || recovery) && <details className={styles.setupCommand}>
@@ -367,6 +403,7 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, initia
                   <button type="button" className={styles.helperButton} onClick={() => void copyCommand(LOCAL_BRIDGE_INSTALL_COMMAND)}>{copyState}</button>
                 </details>}
               </>}
+              {phase === 'setup' && !bridge?.reachable && !cloudMode && <h3>{bridge ? 'Could not reach the local agent' : 'Checking the local agent'}</h3>}
               {phase === 'setup' && bridge?.reachable && <>
                 <h3>Set up the {agent.title} agent</h3>
                 <p>{provider === 'antigravity' ? 'Install the Antigravity CLI from Google, then return to sign in.'
@@ -390,12 +427,22 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, initia
             </div>
             <footer className={styles.dialogActions}>
               {busy ? <button type="button" className={styles.helperButton} onClick={close}>Cancel</button> : null}
-              {phase === 'setup' && !bridge?.reachable && <>
+              {phase === 'setup' && !bridge?.reachable && cloudMode && <>
                 <button type="button" className={styles.helperButton} onClick={() => connect(provider, 'tab')}>Connect in browser tab</button>
                 {(openedLauncher || recovery) && <button type="button" className={styles.helperButton} onClick={() => connect(provider, 'browser')}>Use browser access</button>}
                 <a className={styles.signInButton} data-dialog-primary href={`proto-local-agent://open/${provider}`}
                   onClick={() => setOpenedLauncher(true)}>Open Proto Local Agent</a>
               </>}
+              {phase === 'setup' && !bridge?.reachable && !cloudMode &&
+                <button type="button" className={styles.signInButton} data-dialog-primary onClick={() => {
+                  setPhase('checking');
+                  void perform(async signal => {
+                    const target = await discover();
+                    if (signal.aborted) return;
+                    if (!target.reachable) throw new Error('Proto Local Agent is unavailable. Reopen Proto and try again.');
+                    await inspect(provider, target, signal);
+                  }, 'setup');
+                }}>Check again</button>}
               {phase === 'setup' && bridge?.reachable && agentMissing && provider === 'antigravity' &&
                 <a className={styles.helperLink} href="https://antigravity.google/docs/cli-getting-started" target="_blank" rel="noreferrer">Install Antigravity CLI</a>}
               {phase === 'setup' && bridge?.reachable &&

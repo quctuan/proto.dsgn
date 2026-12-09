@@ -613,24 +613,7 @@
 .dashboardTopbar > span { display: flex; align-items: center; gap: 8px; font-size: .875rem; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
 .dashboardTopbar > span > svg { flex: none; }
 .dashboardBody { display: grid; align-content: start; gap: 22px; padding: clamp(16px, 2.2vw, 36px); }
-.heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .headingTitle { margin: 0; font-size: 1.625rem; font-weight: 600; line-height: 1.25; letter-spacing: -.035em; text-wrap: balance; }
-.memberAvatars { display: inline-flex; align-items: center; }
-.memberAvatar, .additionalMembers {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  border: 2px solid var(--surface);
-  box-sizing: border-box;
-  margin-inline-start: -6px;
-  font-size: 0.6875rem;
-  font-weight: 600;
-}
-.memberAvatar:first-child { margin-inline-start: 0; }
-.additionalMembers { background: var(--stroke); font-variant-numeric: tabular-nums; }
 
 .starfieldButton {
   isolation: isolate;

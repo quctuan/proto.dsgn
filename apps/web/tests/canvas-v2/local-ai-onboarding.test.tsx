@@ -114,6 +114,28 @@ describe('Local AI subscriptions', () => {
     expect(continueWith).toHaveBeenCalledWith('codex');
   });
 
+  it('lets a desktop user pick a default among ready providers and inspect another without changing it', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      if (String(input).endsWith('/bridge-agents')) return Response.json({
+        ...agentsResponse('ok'),
+        agents: [...agentsResponse('ok').agents, { id: 'claude', available: true, authStatus: 'ok' }],
+      });
+      return Response.json(signedIn);
+    });
+    const onContinue = vi.fn();
+    render(<LocalAiOnboarding profile={{ userId: 'proto-user', label: 'Proto User' }} preferredAgent="claude"
+      onContinue={onContinue} onBack={vi.fn()} />);
+
+    expect(await screen.findByRole('button', { name: 'Claude default agent' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'ChatGPT default agent' }));
+    expect(screen.getByRole('button', { name: 'ChatGPT default agent' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Claude' }));
+    await screen.findByText('Signed in as test@example.com');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(onContinue).toHaveBeenCalledWith('codex');
+  });
+
   it('approves the companion, recovers from a closed tab, and keeps Continue gated', async () => {
     const first = mockCompanionWindow((path, body, port) => {
       reply(port, path.endsWith('/bridge-agents') ? agentsResponse('ok') : signedIn);

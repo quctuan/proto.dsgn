@@ -18,7 +18,7 @@ import { runCloudWorkbenchAgent, runLocalBridgeWorkbenchAgent, type LocalBridgeT
 import type { Files } from './fixture';
 import { followCloudLink } from './cloud-navigation';
 import { LocalAiOnboarding } from './local-ai-onboarding';
-import { loadLocalState, saveLocalState } from './local-state';
+import { loadLocalState, saveLocalState, syncDesktopProject } from './local-state';
 import type { Revision } from './version-history';
 import styles from './cloud-entry.module.css';
 
@@ -166,6 +166,10 @@ export function NewCloudProject({ workspace, aiAvailable, desktop = false, onBac
       { id: crypto.randomUUID(), role: 'assistant', content: turn.response, agentId: turn.options.agentId },
     ];
     await saveLocalState('agent', { project: null, history, turns: [turn] }, id);
+    if (desktop) {
+      const metadata = await cloudRequest<Parameters<typeof syncDesktopProject>[0]>('project', { project: id }, { signal });
+      await syncDesktopProject(metadata, signal);
+    }
     signal.throwIfAborted();
     updateTurn(turn.id, { revision: build.revision, response: turn.response, error: false });
     setSavePending(false);

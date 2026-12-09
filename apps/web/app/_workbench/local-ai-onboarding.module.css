@@ -93,10 +93,15 @@
   text-wrap: balance;
 }
 
+.title:focus { outline: none; }
+
 /* better-typography: Body copy -> weight 400, unitless line-height 1.55 */
 /* Grouped provider card (concentric 12px outer -> 8px inner tiles/buttons) */
 .providerCard {
   position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   border-radius: 12px;
   border: 1px solid var(--proto-neutral-800, #262626);
   background: var(--proto-neutral-900, #141414);
@@ -123,6 +128,43 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
+}
+
+.providerActions, .connectionNotice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.providerActions {
+  flex-shrink: 0;
+}
+
+.preferredButton {
+  display: grid;
+  place-items: center;
+  inline-size: 32px;
+  block-size: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--proto-neutral-400, #a3a3a3);
+  cursor: pointer;
+}
+
+.preferredButton[aria-pressed='true'] {
+  color: var(--proto-white, #fff);
+}
+
+@media (hover: hover) {
+  .preferredButton:hover { background: var(--proto-neutral-800, #262626); }
+}
+
+.connectionNotice {
+  flex-wrap: wrap;
+  color: var(--proto-neutral-400, #a3a3a3);
+  font-size: 0.8125rem;
 }
 
 .iconTile {
@@ -155,19 +197,20 @@
 }
 
 .providerConnected {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   color: var(--proto-neutral-400, #a3a3a3);
   font-size: 0.75rem;
 }
 
 .providerConnected::before {
   content: '';
-  display: inline-block;
   width: 6px;
   height: 6px;
-  margin-inline-end: 6px;
+  flex: none;
   border-radius: 50%;
   background: #4ade80;
-  vertical-align: 0.1em;
 }
 
 .subscriptionDialog {
@@ -233,6 +276,7 @@
 @media (pointer: coarse) {
   .dialogClose { width: 44px; height: 44px; }
   .providerRow button, .dialogActions button, .dialogActions a { min-height: 44px; }
+  .preferredButton { inline-size: 44px; }
 }
 
 .signInButton {
@@ -564,6 +608,13 @@
   }
 }
 
+@media (max-width: 400px) {
+  .providerRow { padding-inline: 12px; gap: 8px; }
+  .providerInfo { gap: 8px; }
+  .iconTile { width: 28px; height: 28px; }
+  .providerActions { gap: 4px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .signInButton,
   .secondaryBtn,
@@ -578,4 +629,11 @@
   .meshOrbC {
     animation: none;
   }
+}
+
+.accountAvatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1);
 }

@@ -1,4 +1,4 @@
-import { WORKBENCH_LOCAL_CONNECT_PATH, type WorkbenchSubscriptionAction } from '@open-design/contracts';
+import { WORKBENCH_LOCAL_CONNECT_PATH, WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS, type WorkbenchSubscriptionAction } from '@open-design/contracts';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -126,6 +126,8 @@ const collections = new Map([
   ['revisions', 'array'], ['comments', 'array'], ['annotations', 'array'],
   ['board', 'object'], ['flow', 'object'], ['agent', 'object'],
 ]);
+const projectArchiveCollections = new Set<string>(['project', ...WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS]);
+const scopedProjectId = /^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})_([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
 
 async function readState(file: string) {
   try {
@@ -1129,16 +1131,24 @@ export function registerWorkbenchLocalRoutes(
 
   function fileFor(req: Request, res: Response) {
     const key = String(req.params.key);
+    const project = req.query.project;
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.query.archive === '1') {
+      const ids = typeof project === 'string' ? scopedProjectId.exec(project) : null;
+      if (!ids || !projectArchiveCollections.has(key)) {
+        res.status(400).json({ error: 'Invalid Workbench project archive.' });
+        return;
+      }
+      return path.join(dataDir, 'Project', ids[1]!.toLowerCase(), ids[2]!.toLowerCase(), key + '.json');
+    }
     if (!collections.has(key)) {
       res.status(404).json({ error: 'Unknown Workbench data.' });
       return;
     }
-    const project = req.query.project;
     if (project !== undefined && (typeof project !== 'string' || !/^[a-z0-9_-]{1,128}$/i.test(project))) {
       res.status(400).json({ error: 'Invalid Workbench project.' });
       return;
     }
-    res.setHeader('Cache-Control', 'no-store');
     return path.join(project ? path.join(directory, 'projects', project) : directory, key + '.json');
   }
 

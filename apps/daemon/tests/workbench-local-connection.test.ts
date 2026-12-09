@@ -1,6 +1,6 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import express from 'express';
@@ -110,5 +110,23 @@ describe('workbench-local companion connection route', () => {
     const canceled = await fetch(endpoint, { method: 'POST', headers, body });
     expect(canceled.status).toBe(200);
     await expect(canceled.json()).resolves.toEqual({});
+  });
+
+  it('writes an account-scoped project copy and rejects stale writes and cross-origin access', async () => {
+    const account = '00000000-0000-4000-8000-000000000001';
+    const project = '00000000-0000-4000-8000-000000000002';
+    const endpoint = `${baseUrl}/api/workbench/local-state/revisions?archive=1&project=${account}_${project}`;
+    const data = [{ id: 1, files: { 'index.html': '<h1>Local project</h1>' } }];
+    const body = JSON.stringify({ version: null, data });
+    const headers = { 'Content-Type': 'application/json', Origin: baseUrl };
+    const write = await fetch(endpoint, { method: 'PUT', headers, body });
+    expect(write.status).toBe(200);
+    const version = (await write.json() as { version: string }).version;
+    await expect(readFile(path.join(dataDir, 'Project', account, project, 'revisions.json'), 'utf8'))
+      .resolves.toContain('<h1>Local project</h1>');
+    await expect((await fetch(endpoint, { headers })).json()).resolves.toEqual({ version, data });
+    expect((await fetch(endpoint, { method: 'PUT', headers, body })).status).toBe(409);
+    expect((await fetch(endpoint, { headers: { Origin: 'https://proto-dsgn-cloud.vercel.app' } })).status).toBe(403);
+    expect((await fetch(endpoint.replace(`${account}_${project}`, '../bad'), { headers })).status).toBe(400);
   });
 });
