@@ -38,10 +38,18 @@ function installLauncher() {
     const executable = path.join(contents, 'MacOS', 'Proto Local Agent');
     mkdirSync(path.dirname(executable), { recursive: true });
     execFileSync('/usr/bin/swiftc', [path.join(root, 'scripts/proto-local-agent.swift'), '-o', executable]);
+    const iconRenderer = path.join(stage, 'render-icon');
+    const iconset = path.join(stage, 'AppIcon.iconset');
+    const resources = path.join(contents, 'Resources');
+    mkdirSync(resources, { recursive: true });
+    execFileSync('/usr/bin/swiftc', [path.join(root, 'scripts/proto-local-agent-icon.swift'), '-o', iconRenderer]);
+    execFileSync(iconRenderer, [iconset]);
+    execFileSync('/usr/bin/iconutil', ['-c', 'icns', iconset, '-o', path.join(resources, 'AppIcon.icns')]);
     const manifest = {
       CFBundleIdentifier: agentBundleId,
       CFBundleName: 'Proto Local Agent',
       CFBundleExecutable: 'Proto Local Agent',
+      CFBundleIconFile: 'AppIcon',
       CFBundlePackageType: 'APPL',
       CFBundleShortVersionString: '1.0.0',
       CFBundleVersion: '1',
