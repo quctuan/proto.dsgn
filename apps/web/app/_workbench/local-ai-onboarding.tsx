@@ -1,16 +1,16 @@
 'use client';
 
-import { ArrowCounterClockwiseIcon as RefreshCw } from '@phosphor-icons/react/dist/ssr/ArrowCounterClockwise';
-import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
-import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
-import { CopyIcon as Copy } from '@phosphor-icons/react/dist/ssr/Copy';
-import { PlugsConnectedIcon as PlugsConnected } from '@phosphor-icons/react/dist/ssr/PlugsConnected';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { XIcon } from '@phosphor-icons/react/dist/ssr/X';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+  type AgentInfo,
+  type WorkbenchSubscriptionAction,
+  type WorkbenchSubscriptionProvider,
+  type WorkbenchSubscriptionReply,
+} from '@open-design/contracts';
 import { AgentIcon } from '../../src/components/AgentIcon';
 import { ProtoWordmark } from '../../src/components/ProtoBrand';
-import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { SvgParticles } from '../../src/components/SvgParticles';
-import { fetchAgents } from '../../src/providers/registry';
 import {
   discoverLocalBridge,
   LOCAL_BRIDGE_INSTALL_COMMAND,
@@ -18,377 +18,288 @@ import {
   type LocalBridgeStatus,
 } from '../../src/runtime/local-ai-bridge';
 import { connectLocalCompanion, onLocalCompanionDisconnect, requestLocalBridge } from '../../src/runtime/local-ai-companion';
-import { workbenchAgentStatus, type WorkbenchAgentId } from './agent-options';
+import type { WorkbenchAgentId } from './agent-options';
 import styles from './local-ai-onboarding.module.css';
 
 export const LOCAL_AI_ONBOARDED_KEY = 'proto.dsgn:local-ai-onboarded:v1';
 
-interface ProviderState {
-  status: 'checking' | 'ready' | 'signed-out' | 'unavailable';
-}
-
-export interface LocalAiOnboardingProps {
-  /** True when opened from inside the Workbench (shows "Back"); false on initial launch (shows "Skip for now"). */
+interface LocalAiOnboardingProps {
   canGoBack?: boolean;
-  /** True when rendered on Cloud — connects to the teammate's local daemon on this device. */
   cloudMode?: boolean;
+  initialProvider?: WorkbenchSubscriptionProvider | null;
   onContinue: (preferredAgent: WorkbenchAgentId | null) => void;
   onBack: () => void;
 }
 
-function offlineHelper(reason: LocalBridgeStatus['reason'], attempted: boolean) {
-  switch (reason) {
-    case 'popup-blocked':
-      return { tone: 'error', message: 'Allow this site to open a tab, or select Use browser access.' } as const;
-    case 'window-closed':
-      return { tone: 'error', message: 'The Local Agent tab closed. Reopen it to reconnect, or select Use browser access.' } as const;
-    case 'approval-timeout':
-      return { tone: 'error', message: 'The connection request expired. Select Connect local agent and choose Allow connection in the new tab.' } as const;
-    case 'permission-denied':
-      return { tone: 'error', message: 'Browser access was denied. Select Connect local agent and approve the connection in the new tab.' } as const;
-    case 'unresponsive':
-      return { tone: 'error', message: 'Proto Local Agent could not load its models. Try again or run the setup command to restart it.', command: LOCAL_BRIDGE_INSTALL_COMMAND } as const;
-    case 'companion-unavailable':
-      return { tone: 'error', message: 'The Local Agent tab could not connect. Try browser access, or run setup to install or update Proto Local Agent.', command: LOCAL_BRIDGE_INSTALL_COMMAND } as const;
-    case 'update-required':
-      return { tone: 'error', message: 'Run the setup command to install or update the agent, then try again.', command: LOCAL_BRIDGE_INSTALL_COMMAND } as const;
-    case 'timeout':
-      return { tone: 'error', message: 'Connection timed out. Select Connect local agent again or run setup to restart the agent.', command: LOCAL_BRIDGE_INSTALL_COMMAND } as const;
-    default:
-      return {
-        tone: attempted ? 'error' : 'info',
-        message: attempted
-          ? 'Could not reach Proto Local Agent. Run setup on this Mac or open the local Workbench to check that it is running.'
-          : 'Connect to Proto Local Agent on this Mac. For first-time setup, run the command below in Terminal.',
-        command: LOCAL_BRIDGE_INSTALL_COMMAND,
-      } as const;
-  }
+const providers = {
+  codex: { title: 'ChatGPT', label: 'ChatGPT subscription' },
+  claude: { title: 'Claude', label: 'Claude subscription' },
+  antigravity: { title: 'Antigravity', label: 'Antigravity' },
+} as const;
+
+const defaultProviders = ['claude', 'codex', 'antigravity'] as const satisfies readonly WorkbenchSubscriptionProvider[];
+const disconnected: LocalBridgeStatus = { reachable: false, baseUrl: LOCAL_BRIDGE_ORIGIN };
+type Phase = 'setup' | 'connecting' | 'installing' | 'checking' | 'sign-in' | 'waiting' | 'connected';
+
+function isConnected(id: WorkbenchSubscriptionProvider, target: LocalBridgeStatus | null) {
+  return target?.reachable === true && target.agents?.some(item => item.id === id && item.available && item.authStatus === 'ok') === true;
 }
 
-export function LocalAiOnboarding({
-  canGoBack = false,
-  cloudMode = false,
-  onContinue,
-  onBack,
-}: LocalAiOnboardingProps) {
-  const [bridgeState, setBridgeState] = useState<'checking' | 'connected' | 'offline'>(
-    cloudMode ? 'checking' : 'connected',
-  );
-  const [bridgeReason, setBridgeReason] = useState<LocalBridgeStatus['reason']>(undefined);
-  const [checkingConnection, setCheckingConnection] = useState(false);
-  const [attemptedConnection, setAttemptedConnection] = useState(false);
-  const [connectionLabel, setConnectionLabel] = useState('Connecting…');
-  const bridgeRef = useRef<Pick<LocalBridgeStatus, 'baseUrl' | 'transport'>>({ baseUrl: '' });
-  const activeCheck = useRef<{ userInitiated: boolean; controller: AbortController | undefined } | null>(null);
-  const [claude, setClaude] = useState<ProviderState>({ status: 'checking' });
-  const [codex, setCodex] = useState<ProviderState>({ status: 'checking' });
-  const [antigravity, setAntigravity] = useState<ProviderState>({ status: 'checking' });
-  const [signingIn, setSigningIn] = useState<'claude' | 'codex' | 'antigravity' | null>(null);
-  const [codexAuthUrl, setCodexAuthUrl] = useState<string | null>(null);
-  const [helper, setHelper] = useState<{
-    tone: 'info' | 'error';
-    message: string;
-    command?: string;
-    url?: string;
-    urlLabel?: string;
-  } | null>(null);
-  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
-  const setupDetails = useRef<HTMLDetailsElement>(null);
+async function request(
+  id: WorkbenchSubscriptionProvider, action: WorkbenchSubscriptionAction, target: LocalBridgeStatus, signal?: AbortSignal,
+): Promise<WorkbenchSubscriptionReply> {
+  const timeout = AbortSignal.timeout(action === 'install' ? 300_000 : 30_000);
+  const res = await requestLocalBridge(`/api/workbench/${id}-login`, target, {
+    ...(target.subscriptionSetup ? { body: JSON.stringify({ action }) } : {}),
+    signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
+  });
+  const reply = await res.json() as WorkbenchSubscriptionReply;
+  if (!res.ok || reply.error) throw new Error(typeof reply.error === 'string' ? reply.error : 'Could not reach the agent. Try again.');
+  return reply;
+}
 
-  const checkProviders = useCallback(async (action: 'auto' | 'check' | 'connect' | 'browser-access' = 'auto') => {
-    const userInitiated = action !== 'auto';
-    if (activeCheck.current && (!userInitiated || activeCheck.current.userInitiated)) return;
-    const check = { userInitiated, controller: action === 'connect' ? new AbortController() : undefined };
-    activeCheck.current = check;
-    if (userInitiated) {
-      setConnectionLabel(action === 'browser-access' ? 'Waiting for browser permission…' : 'Connecting…');
-      setCheckingConnection(true);
-      if (cloudMode) setAttemptedConnection(true);
+function planLabel(provider: WorkbenchSubscriptionProvider, plan: string) {
+  const name = plan.replaceAll('_', ' ');
+  return providers[provider].title + ' ' + name.charAt(0).toUpperCase() + name.slice(1) + ' plan';
+}
+
+export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, initialProvider, onContinue, onBack }: LocalAiOnboardingProps) {
+  const [bridge, setBridge] = useState<LocalBridgeStatus | null>(null);
+  const connection = useRef<LocalBridgeStatus | null>(null);
+  const discovery = useRef(0);
+  const [provider, setProvider] = useState<WorkbenchSubscriptionProvider | null>(null);
+  const [selected, setSelected] = useState<WorkbenchSubscriptionProvider | null>(null);
+  const [phase, setPhase] = useState<Phase>('setup');
+  const [account, setAccount] = useState<WorkbenchSubscriptionReply>({});
+  const [error, setError] = useState('');
+  const [recovery, setRecovery] = useState(false);
+  const [openedLauncher, setOpenedLauncher] = useState(false);
+  const [copyState, setCopyState] = useState('Copy');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const active = useRef<AbortController | null>(null);
+  const openedInitial = useRef(false);
+  const titleId = useId();
+
+  const discover = useCallback(async (userInitiated = false): Promise<LocalBridgeStatus> => {
+    const id = ++discovery.current;
+    const next = cloudMode ? await discoverLocalBridge({ userInitiated }) : await requestLocalBridge(
+      '/api/workbench/bridge-agents', { baseUrl: '' }, { signal: AbortSignal.timeout(15_000) },
+    ).then(async res => {
+      const body = res.ok ? await res.json() as { ok?: boolean; agents?: AgentInfo[]; subscriptionSetup?: boolean } : null;
+      return { baseUrl: '', reachable: body?.ok === true, agents: body?.agents ?? [], subscriptionSetup: body?.subscriptionSetup === true };
+    }).catch((): LocalBridgeStatus => ({ baseUrl: '', reachable: false }));
+    if (id === discovery.current) {
+      connection.current = next;
+      setBridge(next);
     }
-    try {
-      if (cloudMode) {
-        if (action === 'connect') {
-          const failure = await connectLocalCompanion(LOCAL_BRIDGE_ORIGIN, state => {
-            if (activeCheck.current !== check) return;
-            setConnectionLabel(state === 'waiting' ? 'Choose Allow connection in the Local Agent tab.' : 'Connecting…');
-          }, check.controller?.signal);
-          if (activeCheck.current !== check) return;
-          if (failure) {
-            setBridgeState('offline');
-            setBridgeReason(failure);
-            return;
-          }
-        }
-        const bridge = await discoverLocalBridge({ userInitiated });
-        if (activeCheck.current !== check) return;
-        const provider = (id: WorkbenchAgentId): ProviderState => {
-          const agent = bridge.agents?.find(item => item.id === id);
-          return {
-            status: !agent?.available ? 'unavailable' : agent.authStatus === 'ok' ? 'ready' : 'signed-out',
-          };
-        };
-        bridgeRef.current = bridge;
-        setBridgeState(bridge.reachable ? 'connected' : 'offline');
-        setBridgeReason(previous => previous === 'window-closed' && bridge.reason === 'permission-required'
-          ? previous
-          : bridge.reason);
-        const detectedCodex = provider('codex');
-        setCodex(detectedCodex);
-        setClaude(provider('claude'));
-        setAntigravity(provider('antigravity'));
-        if (detectedCodex.status === 'ready') {
-          setCodexAuthUrl(null);
-          setHelper(current => current?.urlLabel === 'Open sign-in page' ? null : current);
-        }
-        if (bridge.reachable && userInitiated) setHelper(null);
-        return;
-      }
-
-      const [agents, codexRes, claudeRes, agyRes] = await Promise.all([
-        fetchAgents({ throwOnError: false }),
-        fetch('/api/workbench/codex-login', { cache: 'no-store' })
-          .then(async (r) => (r.ok ? ((await r.json()) as { installed?: boolean; connected?: boolean }) : null))
-          .catch(() => null),
-        fetch('/api/workbench/claude-login', { cache: 'no-store' })
-          .then(async (r) => (r.ok ? ((await r.json()) as { installed?: boolean; connected?: boolean }) : null))
-          .catch(() => null),
-        fetch('/api/workbench/antigravity-login', { cache: 'no-store' })
-          .then(async (r) => (r.ok ? ((await r.json()) as { installed?: boolean; connected?: boolean }) : null))
-          .catch(() => null),
-      ]);
-
-      if (activeCheck.current !== check) return;
-      if (userInitiated) setHelper(null);
-      const codexAgentStatus = workbenchAgentStatus(agents, 'codex');
-      const codexConnected = codexRes?.connected === true || codexAgentStatus === 'ready';
-      const codexInstalled = codexRes?.installed === true || codexAgentStatus !== 'unavailable';
-      setCodex({
-        status: codexConnected ? 'ready' : codexInstalled ? 'signed-out' : 'unavailable',
-      });
-      if (codexConnected) {
-        setCodexAuthUrl(null);
-      }
-
-      const claudeAgentStatus = workbenchAgentStatus(agents, 'claude');
-      const claudeConnected = claudeRes?.connected === true || claudeAgentStatus === 'ready';
-      const claudeInstalled = claudeRes?.installed === true || claudeAgentStatus !== 'unavailable';
-      setClaude({
-        status: claudeConnected ? 'ready' : claudeInstalled ? 'signed-out' : 'unavailable',
-      });
-
-      const agyAgentStatus = workbenchAgentStatus(agents, 'antigravity');
-      const agyConnected = agyRes?.connected === true || agyAgentStatus === 'ready';
-      const agyInstalled = agyRes?.installed === true || agyAgentStatus !== 'unavailable';
-      setAntigravity({
-        status: agyConnected ? 'ready' : agyInstalled ? 'signed-out' : 'unavailable',
-      });
-    } catch {
-      if (activeCheck.current !== check) return;
-      setCodex({ status: 'unavailable' });
-      setClaude({ status: 'unavailable' });
-      setAntigravity({ status: 'unavailable' });
-      if (cloudMode) {
-        setBridgeState('offline');
-        setBridgeReason('unresponsive');
-      }
-    } finally {
-      if (activeCheck.current === check) {
-        activeCheck.current = null;
-        setCheckingConnection(false);
-      }
-    }
+    return next;
   }, [cloudMode]);
 
   useEffect(() => {
-    void checkProviders();
+    void discover();
+    const focus = () => { if (!active.current) void discover(); };
+    window.addEventListener('focus', focus);
     const unsubscribe = cloudMode ? onLocalCompanionDisconnect(() => {
-      if (bridgeRef.current.transport !== 'companion') return;
-      activeCheck.current = null;
-      bridgeRef.current = { baseUrl: LOCAL_BRIDGE_ORIGIN };
-      setCheckingConnection(false);
-      setBridgeState('offline');
-      setBridgeReason('window-closed');
-      setCodexAuthUrl(null);
-      setHelper(null);
-      void checkProviders();
+      if (connection.current?.transport !== 'companion') return;
+      discovery.current += 1;
+      connection.current = disconnected;
+      setBridge(disconnected);
+      active.current?.abort();
+      active.current = null;
+      setPhase('setup');
+      setAccount({});
+      setRecovery(true);
+      setError('The Local Agent tab closed. Reconnect to continue.');
+      void discover();
     }) : undefined;
     return () => {
-      activeCheck.current?.controller?.abort();
-      activeCheck.current = null;
+      discovery.current += 1;
+      active.current?.abort();
       unsubscribe?.();
+      window.removeEventListener('focus', focus);
     };
-  }, [checkProviders, cloudMode]);
+  }, [cloudMode, discover]);
 
-  // Re-check automatically when returning from browser OAuth tab or Terminal
-  useEffect(() => {
-    const onFocus = () => void checkProviders();
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [checkProviders]);
+  const showReply = useCallback((id: WorkbenchSubscriptionProvider, reply: WorkbenchSubscriptionReply) => {
+    setAccount(reply);
+    if (reply.state === 'connected') {
+      setSelected(id);
+      setPhase('connected');
+    } else if (reply.state === 'signing-in' || reply.url || reply.command) {
+      setPhase('waiting');
+    } else {
+      setPhase(reply.state === 'missing' ? 'setup' : 'sign-in');
+    }
+  }, []);
 
-  // Poll every 2.5s while a ChatGPT OAuth tab is open until connected
-  useEffect(() => {
-    if (!codexAuthUrl || codex.status === 'ready') return;
-    const poll = window.setInterval(() => void checkProviders(), 2500);
-    const expire = window.setTimeout(() => {
-      window.clearInterval(poll);
-      setCodexAuthUrl(null);
-      setHelper(current => current?.url === codexAuthUrl
-        ? { tone: 'error', message: 'ChatGPT sign-in expired. Select Sign in to start again.' }
-        : current);
-    }, 5 * 60_000);
-    return () => {
-      window.clearInterval(poll);
-      window.clearTimeout(expire);
-    };
-  }, [codexAuthUrl, codex.status, checkProviders]);
+  const perform = useCallback(async (work: (signal: AbortSignal) => Promise<void>, failurePhase: Phase) => {
+    active.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    setError('');
+    try {
+      await work(controller.signal);
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        setError(cause instanceof Error ? cause.message : 'Could not set up the agent. Try again.');
+        setPhase(failurePhase);
+      }
+    } finally {
+      if (active.current === controller) active.current = null;
+    }
+  }, []);
 
-  async function postProviderLogin(provider: 'codex' | 'claude' | 'antigravity') {
-    const response = await requestLocalBridge(`/api/workbench/${provider}-login`, bridgeRef.current, {
-      signal: AbortSignal.timeout(20_000),
+  const inspect = useCallback((id: WorkbenchSubscriptionProvider, target: LocalBridgeStatus, signal: AbortSignal) => {
+    if (!target.subscriptionSetup) {
+      showReply(id, { state: isConnected(id, target) ? 'connected' : target.agents?.some(agent => agent.id === id && agent.available) ? 'signed-out' : 'missing' });
+      return Promise.resolve();
+    }
+    return request(id, 'status', target, signal).then(reply => {
+      if (!signal.aborted) showReply(id, reply);
     });
-    const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-    return { ok: response.ok, data };
-  }
+  }, [showReply]);
 
-  async function handleSignInCodex() {
-    setSigningIn('codex');
-    setHelper(null);
-    try {
-      const { ok, data } = await postProviderLogin('codex');
-      const url = typeof data.url === 'string' ? data.url : undefined;
-      const error = typeof data.error === 'string' ? data.error : undefined;
-      if (!ok || !url) {
-        setHelper({
-          tone: 'error',
-          message:
-            error ||
-            'Codex CLI was not found on this machine. Install it and sign in with your ChatGPT account, then click Check sign-in.',
-          command: 'npm install -g @openai/codex && codex login',
-        });
-        return;
+  const open = useCallback((id: WorkbenchSubscriptionProvider, button: HTMLButtonElement | null) => {
+    trigger.current = button;
+    setProvider(id);
+    setError('');
+    setRecovery(false);
+    setOpenedLauncher(false);
+    setAccount({});
+    setCopyState('Copy');
+    const target = connection.current;
+    setPhase(isConnected(id, target) ? 'connected' : target?.reachable ? 'checking' : 'setup');
+    if (target?.reachable) void perform(signal => inspect(id, target, signal), 'setup');
+  }, [inspect, perform]);
+
+  useEffect(() => {
+    const modal = dialog.current;
+    if (!provider || !modal) return;
+    const opening = !modal.open;
+    if (opening) modal.showModal();
+    if (opening || document.activeElement === modal || document.activeElement === document.body) {
+      modal.querySelector<HTMLElement>('[data-dialog-primary]')?.focus();
+    }
+  }, [phase, provider]);
+
+  useEffect(() => {
+    if (!initialProvider || !bridge || openedInitial.current) return;
+    openedInitial.current = true;
+    open(initialProvider, null);
+  }, [bridge, initialProvider, open]);
+
+  function connect(id: WorkbenchSubscriptionProvider, method: 'tab' | 'browser') {
+    setPhase('connecting');
+    void perform(async signal => {
+      if (method === 'tab') {
+        const failure = await connectLocalCompanion(LOCAL_BRIDGE_ORIGIN, () => {}, signal);
+        if (signal.aborted) return;
+        if (failure) {
+          setRecovery(true);
+          throw new Error(failure === 'popup-blocked'
+            ? 'Your browser blocked the Local Agent tab. Try browser access or allow the tab.'
+            : 'Could not open a connection to Proto Local Agent. Try again or run setup on this Mac.');
+        }
       }
-      setCodexAuthUrl(url);
-      window.open(url, '_blank', 'noopener,noreferrer');
-      setHelper({
-        tone: 'info',
-        message: 'Complete ChatGPT sign-in in your browser tab. This page detects your session automatically.',
-        url,
-        urlLabel: 'Open sign-in page',
-      });
-    } catch {
-      setHelper({
-        tone: 'error',
-        message: 'Could not reach the local daemon to start ChatGPT sign-in. Make sure proto.dsgn is running locally.',
-      });
-    } finally {
-      setSigningIn(null);
-    }
-  }
-
-  async function handleSignInClaude() {
-    setSigningIn('claude');
-    setHelper(null);
-    try {
-      const { ok, data } = await postProviderLogin('claude');
-      const installed = data.installed !== false;
-      const error = typeof data.error === 'string' ? data.error : undefined;
-      const message = typeof data.message === 'string' ? data.message : undefined;
-      const command = typeof data.command === 'string' ? data.command : undefined;
-      if (!ok || !installed) {
-        setHelper({
-          tone: 'info',
-          message:
-            error ||
-            'Install Claude Code CLI and sign in with your Claude, then click Check sign-in.',
-          command: command || 'npm install -g @anthropic-ai/claude-code && claude',
-        });
-        return;
+      const target = await discover(true);
+      if (signal.aborted) return;
+      if (!target.reachable) {
+        setRecovery(true);
+        throw new Error(target.reason === 'permission-denied'
+          ? 'Browser access was denied. Choose Open Local Agent to connect in a separate tab.'
+          : 'Proto Local Agent did not respond. Run setup on this Mac and try again.');
       }
-      setHelper({
-        tone: 'info',
-        message:
-          message ||
-          'Run this command in Terminal to sign in to Claude, then click Check sign-in.',
-        command: command || 'claude auth login',
-      });
-    } catch {
-      setHelper({
-        tone: 'error',
-        message: 'Could not check Claude Code CLI on the local daemon.',
-      });
-    } finally {
-      setSigningIn(null);
-    }
+      await inspect(id, target, signal);
+    }, 'setup');
   }
 
-  async function handleSignInAntigravity() {
-    setSigningIn('antigravity');
-    setHelper(null);
-    try {
-      const { ok, data } = await postProviderLogin('antigravity');
-      const installed = data.installed !== false;
-      if (!ok || !installed) {
-        setHelper({
-          tone: 'info',
-          message:
-            'Install the latest Antigravity CLI, run `agy` in Terminal to sign in, then select Check sign-in.',
-          url: 'https://antigravity.google/docs/cli-getting-started',
-          urlLabel: 'Install Antigravity CLI',
-        });
-        return;
+  function start(id: WorkbenchSubscriptionProvider, installFirst: boolean) {
+    const target = connection.current;
+    if (!target?.reachable) return;
+    setPhase(installFirst ? 'installing' : 'checking');
+    void perform(async signal => {
+      if (installFirst) {
+        const installed = await request(id, 'install', target, signal);
+        if (signal.aborted) return;
+        if (installed.state === 'missing') throw new Error('The downloaded agent could not be opened. Try again.');
+        setPhase('checking');
       }
-      setHelper({
-        tone: 'info',
-        message:
-          'Run `agy` in Terminal to sign in, then select Check sign-in. Update the CLI if Proto still asks you to sign in.',
-        command: 'agy',
-      });
-    } catch {
-      setHelper({
-        tone: 'error',
-        message: 'Could not check Antigravity CLI on the local daemon.',
-      });
-    } finally {
-      setSigningIn(null);
-    }
+      const reply = await request(id, 'start', target, signal);
+      if (signal.aborted) return;
+      if (reply.url && !cloudMode) {
+        const host = window as Window & { webkit?: { messageHandlers?: { openSubscriptionSignIn?: { postMessage: (url: string) => void } } } };
+        host.webkit?.messageHandlers?.openSubscriptionSignIn?.postMessage(reply.url);
+      }
+      if (reply.state === 'connected') await discover();
+      if (!signal.aborted) showReply(id, reply);
+    }, installFirst ? 'setup' : 'sign-in');
   }
 
-  async function copyCommand(cmd: string) {
+  const checkSignIn = useCallback((id: WorkbenchSubscriptionProvider) => {
+    const target = connection.current;
+    if (!target?.reachable || active.current) return;
+    void perform(async signal => {
+      if (target.subscriptionSetup) {
+        const reply = await request(id, 'status', target, signal);
+        if (reply.state !== 'connected' || signal.aborted) return;
+        await discover();
+        if (!signal.aborted) showReply(id, reply);
+      } else {
+        const fresh = await discover();
+        if (!signal.aborted && isConnected(id, fresh)) showReply(id, { state: 'connected' });
+      }
+    }, 'sign-in');
+  }, [discover, perform, showReply]);
+
+  useEffect(() => {
+    if (phase !== 'waiting' || !provider) return;
+    const id = provider;
+    const check = () => checkSignIn(id);
+    const interval = window.setInterval(check, 2_500);
+    const expiry = window.setTimeout(() => {
+      active.current?.abort();
+      setPhase('sign-in');
+      setError('Sign-in expired. Select Sign in to try again.');
+    }, 300_000);
+    return () => {
+      window.clearInterval(interval);
+      window.clearTimeout(expiry);
+    };
+  }, [checkSignIn, phase, provider]);
+
+  function close() {
+    dialog.current?.close();
+  }
+
+  function afterClose() {
+    active.current?.abort();
+    active.current = null;
+    const target = connection.current;
+    if (provider && target?.subscriptionSetup && (phase === 'waiting' || phase === 'checking')) {
+      void request(provider, 'cancel', target).catch(() => {});
+    }
+    setProvider(null);
+    trigger.current?.focus();
+  }
+
+  async function copyCommand(command: string) {
     try {
-      await navigator.clipboard.writeText(cmd);
-      setCopyState('copied');
-      window.setTimeout(() => setCopyState(current => current === 'copied' ? 'idle' : current), 1800);
+      await navigator.clipboard.writeText(command);
+      setCopyState('Copied');
     } catch {
-      if (setupDetails.current) setupDetails.current.open = true;
-      setCopyState('failed');
+      setCopyState('Select and copy the command.');
     }
   }
 
-  const connectedAgent: WorkbenchAgentId | null = bridgeState !== 'connected'
-    ? null
-    : claude.status === 'ready'
-      ? 'claude'
-      : codex.status === 'ready'
-        ? 'codex'
-        : antigravity.status === 'ready'
-          ? 'antigravity'
-          : null;
+  const connectedAgent = selected && isConnected(selected, bridge) ? selected : defaultProviders.find(id => isConnected(id, bridge)) ?? null;
   const hasConnected = connectedAgent !== null;
-  const checkingInitial =
-    bridgeState !== 'offline' && claude.status === 'checking' && codex.status === 'checking' && antigravity.status === 'checking';
-  const signInLabel =
-    signingIn === 'codex'
-      ? 'Connecting ChatGPT…'
-      : signingIn === 'claude'
-        ? 'Checking Claude Code CLI…'
-        : signingIn === 'antigravity'
-          ? 'Checking Antigravity CLI…'
-          : null;
+  const busy = phase === 'installing' || phase === 'connecting' || phase === 'checking';
+  const agent = provider ? providers[provider] : null;
+  const agentMissing = account.state === 'missing';
 
   return (
     <main className={styles.page}>
-      {signInLabel && <ProtoLoadingOverlay variant="fullscreen" label={signInLabel} />}
       <section className={styles.left} aria-label="Connect your AI account">
         <header className={styles.topBar}>
           <div className={styles.brand}>
@@ -397,212 +308,113 @@ export function LocalAiOnboarding({
           <div className={styles.statusPill} role="status">
             <span className={styles.statusDot} data-connected={hasConnected} aria-hidden="true" />
             <span>
-              {checkingConnection
-                ? connectionLabel
-                : hasConnected
-                  ? 'AI connected'
-                  : cloudMode
-                    ? bridgeState === 'checking'
-                      ? 'Connecting local agent…'
-                      : bridgeState === 'offline'
-                        ? bridgeReason === 'offline' ? 'Local agent offline' : 'Local agent not connected'
-                        : 'Local agent ready'
-                    : 'Local mode'}
+              {hasConnected ? 'AI connected' : cloudMode
+                ? !bridge || phase === 'connecting' ? 'Connecting local agent…'
+                  : bridge.reachable ? 'Local agent ready' : 'Local agent not connected'
+                : 'Local mode'}
             </span>
           </div>
         </header>
+
 
         <div className={styles.main}>
           <div className={styles.headingBlock}>
             <h1 className={styles.title}>Use your own AI</h1>
           </div>
-
           <div className={styles.providerCard} role="list" aria-label="AI account providers">
-            {checkingInitial && (
-              <ProtoLoadingOverlay variant="panel" loaderSize={24} label="Checking local AI accounts…" />
-            )}
-            {/* Row 1: Claude */}
-            <div className={styles.providerRow} role="listitem">
-              <div className={styles.providerInfo}>
-                <span className={styles.iconTile} aria-hidden="true">
-                  <AgentIcon id="claude" size={18} />
-                </span>
-                <div className={styles.providerMeta}>
-                  <span className={styles.providerName}>Claude</span>
-                </div>
-              </div>
-              <div className={styles.providerActions}>
-                {bridgeState === 'connected' && claude.status === 'ready' ? (
-                  <span className={styles.connectedBadge} data-testid="claude-connected">
-                    <Check size={13} weight="bold" />
-                    Connected
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className={styles.signInButton}
-                    disabled={signingIn !== null || checkingConnection || claude.status === 'checking' || bridgeState === 'offline'}
-                    aria-describedby={bridgeState === 'offline' ? 'local-agent-help' : undefined}
-                    onClick={() => void handleSignInClaude()}
-                  >
-                    {signingIn === 'claude' ? 'Checking…' : 'Sign in'}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Row 2: ChatGPT */}
-            <div className={styles.providerRow} role="listitem">
-              <div className={styles.providerInfo}>
-                <span className={styles.iconTile} aria-hidden="true">
-                  <AgentIcon id="codex" size={18} />
-                </span>
-                <div className={styles.providerMeta}>
-                  <span className={styles.providerName}>ChatGPT</span>
-                </div>
-              </div>
-              <div className={styles.providerActions}>
-                {bridgeState === 'connected' && codex.status === 'ready' ? (
-                  <span className={styles.connectedBadge} data-testid="codex-connected">
-                    <Check size={13} weight="bold" />
-                    Connected
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className={styles.signInButton}
-                    disabled={signingIn !== null || checkingConnection || codex.status === 'checking' || bridgeState === 'offline'}
-                    aria-describedby={bridgeState === 'offline' ? 'local-agent-help' : undefined}
-                    onClick={() => void handleSignInCodex()}
-                  >
-                    {signingIn === 'codex' ? 'Connecting…' : 'Sign in'}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Row 3: Antigravity */}
-            <div className={styles.providerRow} role="listitem">
-              <div className={styles.providerInfo}>
-                <span className={styles.iconTile} aria-hidden="true">
-                  <AgentIcon id="antigravity" size={18} />
-                </span>
-                <div className={styles.providerMeta}>
-                  <span className={styles.providerName}>Antigravity</span>
-                </div>
-              </div>
-              <div className={styles.providerActions}>
-                {bridgeState === 'connected' && antigravity.status === 'ready' ? (
-                  <span className={styles.connectedBadge} data-testid="antigravity-connected">
-                    <Check size={13} weight="bold" />
-                    Connected
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    className={styles.signInButton}
-                    disabled={signingIn !== null || checkingConnection || antigravity.status === 'checking' || bridgeState === 'offline'}
-                    aria-describedby={bridgeState === 'offline' ? 'local-agent-help' : undefined}
-                    onClick={() => void handleSignInAntigravity()}
-                  >
-                    {signingIn === 'antigravity' ? 'Checking…' : 'Sign in'}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {(helper || (cloudMode && bridgeState === 'offline')) && (() => {
-            const isBridgeOffline = cloudMode && bridgeState === 'offline';
-            const activeHelper: typeof helper = isBridgeOffline
-              ? checkingConnection ? { tone: 'info', message: connectionLabel } : offlineHelper(bridgeReason, attemptedConnection)
-              : helper;
-            if (!activeHelper) return null;
-            return (
-              <div
-                className={styles.helperBox}
-                data-tone={activeHelper.tone}
-              >
-                <span id="local-agent-help" role={activeHelper.tone === 'error' ? 'alert' : checkingConnection ? undefined : 'status'}>{activeHelper.message}</span>
-                {activeHelper.command && (
-                  <div className={styles.commandRow}>
-                    {isBridgeOffline ? <details ref={setupDetails} className={styles.setupCommand}>
-                      <summary>Setup command for macOS</summary>
-                      <span>Requires <a href="https://nodejs.org/en/download" target="_blank" rel="noreferrer">Node.js 24</a>.</span>
-                      <code>{activeHelper.command}</code>
-                    </details> : <code>{activeHelper.command}</code>}
-                    <button
-                      type="button"
-                      className={styles.helperButton}
-                      aria-label="Copy terminal command"
-                      onClick={() => void copyCommand(activeHelper.command!)}
-                    >
-                      {copyState === 'copied' ? <Check size={12} /> : <Copy size={12} />}
-                      <span>{copyState === 'copied' ? 'Copied' : 'Copy'}</span>
-                    </button>
+            {defaultProviders.map(id => {
+              const ready = isConnected(id, bridge);
+              return (
+                <div className={styles.providerRow} role="listitem" key={id}>
+                  <div className={styles.providerInfo}>
+                    <span className={styles.iconTile} aria-hidden="true"><AgentIcon id={id} size={18} /></span>
+                    <div className={styles.providerMeta}>
+                      <span className={styles.providerName}>{providers[id].label}</span>
+                      {ready && <span className={styles.providerConnected} data-testid={id + '-connected'}>Connected</span>}
+                    </div>
                   </div>
-                )}
-                {activeHelper.command && copyState === 'failed' && <span role="status">Select and copy the command manually.</span>}
-                <div className={styles.helperActions}>
-                  {isBridgeOffline && (
-                    <button
-                      type="button"
-                      className={styles.helperPrimaryButton}
-                      disabled={checkingConnection}
-                      aria-describedby="local-agent-help"
-                      onClick={() => void checkProviders('connect')}
-                    >
-                      <PlugsConnected size={13} />
-                      <span>Connect local agent</span>
-                    </button>
-                  )}
-                  {isBridgeOffline && !checkingConnection && (
-                    bridgeReason === 'popup-blocked' || bridgeReason === 'window-closed' || bridgeReason === 'companion-unavailable'
-                  ) && (
-                    <button
-                      type="button"
-                      className={styles.helperButton}
-                      aria-describedby="local-agent-help"
-                      onClick={() => void checkProviders('browser-access')}
-                    >
-                      Use browser access
-                    </button>
-                  )}
-                  {isBridgeOffline && attemptedConnection && !checkingConnection && bridgeReason !== 'popup-blocked' && (
-                    <a href={LOCAL_BRIDGE_ORIGIN} target="_blank" rel="noreferrer" className={styles.helperLink}>
-                      Open local Workbench <ArrowUpRight size={12} aria-hidden="true" />
-                    </a>
-                  )}
-                  {activeHelper.url && (
-                    <a
-                      href={activeHelper.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={styles.helperLink}
-                    >
-                      <span>{activeHelper.urlLabel || 'Open sign-in page'}</span>
-                      <ArrowUpRight size={12} />
-                    </a>
-                  )}
-                  {!isBridgeOffline && <button
-                    type="button"
-                    className={styles.helperButton}
-                    disabled={checkingConnection}
-                    onClick={() => void checkProviders('check')}
-                  >
-                    <RefreshCw size={12} />
-                    <span>
-                      {checkingConnection
-                        ? 'Checking…'
-                        : 'Check sign-in'}
-                    </span>
-                  </button>}
+                  <button type="button" className={ready ? styles.helperButton : styles.signInButton}
+                    aria-label={`${ready ? 'Manage' : 'Sign in to'} ${providers[id].title}`}
+                    onClick={event => open(id, event.currentTarget)}>
+                    {ready ? 'Manage' : 'Sign in'}
+                  </button>
                 </div>
-              </div>
-            );
-          })()}
+              );
+            })}
+          </div>
         </div>
 
+        <dialog ref={dialog} className={styles.subscriptionDialog} aria-labelledby={titleId} onClose={afterClose}>
+          {provider && agent && <>
+            <header className={styles.dialogHeader}>
+              <AgentIcon id={provider} size={20} />
+              <h2 id={titleId}>{phase === 'connected' ? agent.title : `Sign in with ${agent.title}${provider === 'antigravity' ? '' : ' Subscription'}`}</h2>
+              <button type="button" className={styles.dialogClose} aria-label="Close" onClick={close}><XIcon size={18} /></button>
+            </header>
+            <div className={styles.dialogContent}>
+              {error && <p role="alert" className={styles.dialogError}>{error}</p>}
+              {busy && <div role="status">
+                <h3>{phase === 'installing' ? `Downloading the ${agent.title} agent` : phase === 'connecting' ? 'Connecting to Proto Local Agent' : 'Checking the local agent'}</h3>
+                {phase === 'connecting' ? <p>Choose Allow connection if the Local Agent tab opens.</p> : <progress aria-label={phase === 'installing' ? 'Downloading agent' : 'Checking agent'} />}
+              </div>}
+              {phase === 'setup' && !bridge?.reachable && <>
+                <h3>Open Proto Local Agent</h3>
+                <p>{openedLauncher ? 'Finish sign-in in Proto Local Agent, then connect this browser.' : 'Choose Open to set up the agent and sign in on this Mac.'}</p>
+                {(openedLauncher || recovery) && <details className={styles.setupCommand}>
+                  <summary>Set up Proto Local Agent on macOS</summary>
+                  <p>Run this command in Terminal with Node.js 24 installed.</p>
+                  <div className={styles.commandRow}><code>{LOCAL_BRIDGE_INSTALL_COMMAND}</code></div>
+                  <button type="button" className={styles.helperButton} onClick={() => void copyCommand(LOCAL_BRIDGE_INSTALL_COMMAND)}>{copyState}</button>
+                </details>}
+              </>}
+              {phase === 'setup' && bridge?.reachable && <>
+                <h3>Set up the {agent.title} agent</h3>
+                <p>{provider === 'antigravity' ? 'Install the Antigravity CLI from Google, then return to sign in.'
+                  : bridge.subscriptionSetup ? `Proto installs its own copy of the ${agent.title} agent on this Mac.`
+                    : 'Update Proto Local Agent to install this provider from Proto.'}</p>
+                {!bridge.subscriptionSetup && provider !== 'antigravity' && <details className={styles.setupCommand}>
+                  <summary>Update Proto Local Agent on macOS</summary>
+                  <div className={styles.commandRow}><code>{LOCAL_BRIDGE_INSTALL_COMMAND}</code></div>
+                  <button type="button" className={styles.helperButton} onClick={() => void copyCommand(LOCAL_BRIDGE_INSTALL_COMMAND)}>{copyState}</button>
+                </details>}
+              </>}
+              {phase === 'sign-in' && <h3>Sign in to {agent.title} to continue</h3>}
+              {phase === 'waiting' && <>
+                <h3>{account.url ? `Finish signing in to ${agent.title} in your browser` : `Finish signing in to ${agent.title}`}</h3>
+                {account.command && <><p>Run this command in Terminal and complete sign-in.</p><div className={styles.commandRow}><code>{account.command}</code></div></>}
+              </>}
+              {phase === 'connected' && <>
+                <h3>{account.email ? `Signed in as ${account.email}` : `${agent.title} connected`}</h3>
+                {account.plan && <p>{planLabel(provider, account.plan)}</p>}
+              </>}
+            </div>
+            <footer className={styles.dialogActions}>
+              {busy ? <button type="button" className={styles.helperButton} onClick={close}>Cancel</button> : null}
+              {phase === 'setup' && !bridge?.reachable && <>
+                <button type="button" className={styles.helperButton} onClick={() => connect(provider, 'tab')}>Connect in browser tab</button>
+                {(openedLauncher || recovery) && <button type="button" className={styles.helperButton} onClick={() => connect(provider, 'browser')}>Use browser access</button>}
+                <a className={styles.signInButton} data-dialog-primary href={`proto-local-agent://open/${provider}`}
+                  onClick={() => setOpenedLauncher(true)}>Open Proto Local Agent</a>
+              </>}
+              {phase === 'setup' && bridge?.reachable && agentMissing && provider === 'antigravity' &&
+                <a className={styles.helperLink} href="https://antigravity.google/docs/cli-getting-started" target="_blank" rel="noreferrer">Install Antigravity CLI</a>}
+              {phase === 'setup' && bridge?.reachable &&
+                <button type="button" className={styles.helperButton} onClick={() => void perform(signal => inspect(provider, bridge, signal), 'setup')}>Check again</button>}
+              {phase === 'setup' && bridge?.reachable && bridge.subscriptionSetup && provider !== 'antigravity' && agentMissing &&
+                <button type="button" className={styles.signInButton} data-dialog-primary onClick={() => start(provider, true)}>
+                  Sign in with {agent.title} Subscription
+                </button>}
+              {phase === 'sign-in' && <button type="button" className={styles.signInButton} data-dialog-primary onClick={() => start(provider, false)}>
+                Sign in with {agent.title}{provider !== 'antigravity' ? ' Subscription' : ''}
+              </button>}
+              {phase === 'waiting' && <>
+                <button type="button" className={styles.helperButton} onClick={() => checkSignIn(provider)}>Check sign-in</button>
+                {account.url && <a className={styles.helperLink} data-dialog-primary href={account.url} target="_blank" rel="noreferrer">Open {agent.title} sign-in</a>}
+              </>}
+              {phase === 'connected' && <button type="button" className={styles.signInButton} data-dialog-primary onClick={close}>Done</button>}
+            </footer>
+          </>}
+        </dialog>
         <footer className={styles.footer}>
           <button type="button" className={styles.secondaryBtn} onClick={onBack}>
             {canGoBack ? 'Back' : 'Skip for now'}

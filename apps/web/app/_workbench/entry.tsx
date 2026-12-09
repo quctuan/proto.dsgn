@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
+import { WORKBENCH_SUBSCRIPTION_PROVIDERS, type WorkbenchSubscriptionProvider } from '@open-design/contracts';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { cloudWorkbenchEnabled } from '../../src/runtime/workbench-cloud';
 import type { WorkbenchAgentId } from './agent-options';
@@ -14,7 +15,7 @@ const ProjectsApp = dynamic(() => import('../[[...slug]]/client-app').then(modul
 const CloudEntry = dynamic(() => import('./cloud-entry').then(module => module.CloudWorkbenchEntry), { ssr: false });
 
 export function WorkbenchEntry() {
-  const [route, setRoute] = useState<{ project: string | null; share: string | null; invite: string | null; projects: boolean; showFiles: boolean; tab: Tab; signin: boolean }>();
+  const [route, setRoute] = useState<{ project: string | null; share: string | null; invite: string | null; projects: boolean; showFiles: boolean; tab: Tab; signin: boolean; localAgent: WorkbenchSubscriptionProvider | null }>();
   const [localOnboarded, setLocalOnboarded] = useState<boolean>(false);
   const [showAiOnboarding, setShowAiOnboarding] = useState<boolean>(false);
 
@@ -38,6 +39,7 @@ export function WorkbenchEntry() {
         showFiles: view === 'files',
         tab: view === 'screens' ? 'Screens' : view === 'flow' || view === 'user-flow' ? 'User Flow' : 'Preview',
         signin,
+        localAgent: signin ? WORKBENCH_SUBSCRIPTION_PROVIDERS.find(id => id === params.get('agent')) ?? null : null,
       });
       if (!cloudWorkbenchEnabled && (signin || !alreadyOnboarded)) {
         setShowAiOnboarding(true);
@@ -85,6 +87,7 @@ export function WorkbenchEntry() {
     return (
       <LocalAiOnboarding
         canGoBack={localOnboarded}
+        initialProvider={route.localAgent}
         onContinue={(agent) => finishLocalOnboarding(agent)}
         onBack={() => finishLocalOnboarding(null)}
       />

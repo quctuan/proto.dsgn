@@ -26,10 +26,10 @@ export function sendWorkbenchLocalConnection(res: Response, origin: string) {
     main { max-width: 400px; padding: 24px; border: 1px solid #303030; border-radius: 14px; background: #141414; }
     h1 { margin: 0; font-size: 1.25rem; line-height: 1.3; }
     p { margin: 12px 0 20px; color: #c4c4c7; overflow-wrap: anywhere; }
-    button { min-height: 44px; padding: 8px 16px; border: 1px solid #7ea7ff; border-radius: 8px; background: #2d5dd7; color: #fff; font: inherit; cursor: pointer; }
-    @media (hover: hover) { button:hover:not(:disabled) { background: #325ec8; } }
-    button:active:not(:disabled) { background: #2547a0; }
-    button:focus-visible { outline: 2px solid #b5cdff; outline-offset: 3px; }
+    button { min-height: 44px; padding: 8px 16px; border: 1px solid transparent; border-radius: 8px; background: #fafafa; color: #141414; font: inherit; cursor: pointer; }
+    @media (hover: hover) { button:hover:not(:disabled) { background: #e5e5e5; } }
+    button:active:not(:disabled) { background: #d4d4d4; }
+    button:focus-visible { outline: 2px solid #d4d4d4; outline-offset: 3px; }
     button:disabled { opacity: .55; cursor: default; }
   </style>
 </head>
@@ -109,7 +109,8 @@ const connectionScript = String.raw`
     const port = event.ports[0];
     if (!port) return;
     if (!Object.prototype.hasOwnProperty.call(config.requests, path) ||
-        (path === '/api/workbench/bridge-run' ? typeof body !== 'string' : body !== undefined)) {
+        (path === '/api/workbench/bridge-run' && typeof body !== 'string') ||
+        (body !== undefined && (config.requests[path] !== 'POST' || typeof body !== 'string'))) {
       port.postMessage({ type: 'error' });
       port.close();
       return;

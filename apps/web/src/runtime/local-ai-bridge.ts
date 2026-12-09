@@ -37,6 +37,7 @@ export interface LocalBridgeStatus {
     | CompanionFailure;
   transport?: 'direct' | 'companion';
   agents?: AgentInfo[];
+  subscriptionSetup?: boolean;
 }
 
 export interface BridgeAttachmentInput {
@@ -162,7 +163,7 @@ export async function discoverLocalBridge(options?: { userInitiated?: boolean })
     });
     if (response.status === 404) return { ...health, reachable: false, reason: 'update-required' };
     if (response.ok) {
-      const payload = (await response.json().catch(() => null)) as { ok?: boolean; agents?: unknown } | null;
+      const payload = (await response.json().catch(() => null)) as { ok?: boolean; agents?: unknown; subscriptionSetup?: boolean } | null;
       if (health.transport === 'companion' && !hasLocalCompanion()) {
         return { ...health, reachable: false, reason: 'window-closed' };
       }
@@ -171,7 +172,7 @@ export async function discoverLocalBridge(options?: { userInitiated?: boolean })
         if (health.transport === 'direct') {
           try { sessionStorage.setItem(CONNECTED_SESSION_KEY, '1'); } catch { /* Optional. */ }
         }
-        return { ...health, agents };
+        return { ...health, agents, subscriptionSetup: payload.subscriptionSetup === true };
       }
       return { ...health, reachable: false, reason: 'update-required' };
     }

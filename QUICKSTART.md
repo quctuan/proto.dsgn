@@ -33,8 +33,8 @@ Use the web origin printed by the server if you start on another port. See the [
 
 ## Connect your Mac to Proto Cloud
 
-Open Proto Cloud in any browser on the Mac that runs your agent. Install Node.js 24, then run **AI accounts → Setup command for macOS** in Terminal to install or update Proto Local Agent. Once Terminal reports that the agent is ready, select **Connect local agent** and choose **Allow connection** in the Local Agent tab (keep that tab open while using Proto Cloud). Sign in to Claude, ChatGPT, or Antigravity with your own account. Antigravity account detection uses `agy usage --json` (CLI v1.5.22 or newer).
+In Proto Cloud, open **AI accounts** and select **Sign in** beside your provider. Choose **Open Proto Local Agent** and allow the browser to open the macOS app. If the app is missing, expand **Set up Proto Local Agent on macOS** in that dialog and follow the Terminal instructions. Setup requires Node.js 24 and Xcode Command Line Tools.
 
-If your browser blocks or closes the Local Agent tab, select **Use browser access** and grant access to the local network when prompted. You can also allow pop-ups for Proto Cloud and retry **Connect local agent**.
+In Proto Local Agent, set up the provider and complete sign-in in your browser. Return to Proto Cloud and use **Connect in browser tab**, then choose **Allow connection** and keep the Local Agent tab open. **Use browser access** is also available in browsers that let Proto Cloud reach the local agent directly. Antigravity uses Google's separately installed CLI (v1.5.22 or newer).
 
 A recipient can open Proto Cloud and sign in with their own account. Workspace files require a workspace invite. **Skip for now** opens the dashboard without connecting a local agent.

@@ -66,4 +66,29 @@ describe('workbench-local companion connection route', () => {
     const untrusted = await fetch(`${baseUrl}${WORKBENCH_LOCAL_CONNECT_PATH}?origin=${encodeURIComponent('https://evil.example')}`);
     expect(untrusted.status).toBe(403);
   });
+
+  it('advertises subscription setup and accepts actions only as trusted JSON requests', async () => {
+    const discovery = await fetch(`${baseUrl}/api/workbench/bridge-agents`);
+    await expect(discovery.json()).resolves.toMatchObject({ ok: true, subscriptionSetup: true });
+
+    const endpoint = `${baseUrl}/api/workbench/codex-login`;
+    const body = JSON.stringify({ action: 'cancel' });
+    const missing = await fetch(endpoint, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+    });
+    expect(missing.status).toBe(403);
+
+    const forbidden = await fetch(endpoint, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://untrusted.example' }, body,
+    });
+    expect(forbidden.status).toBe(403);
+
+    const headers = { 'Content-Type': 'application/json', Origin: 'https://proto-dsgn-cloud.vercel.app' };
+    const invalid = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({ action: 'unrecognized' }) });
+    expect(invalid.status).toBe(400);
+
+    const canceled = await fetch(endpoint, { method: 'POST', headers, body });
+    expect(canceled.status).toBe(200);
+    await expect(canceled.json()).resolves.toEqual({});
+  });
 });

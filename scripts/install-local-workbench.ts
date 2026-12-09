@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { accessSync, mkdirSync, writeFileSync, renameSync } from 'node:fs';
+import { accessSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createConnection } from 'node:net';
@@ -14,6 +14,7 @@ accessSync(daemon);
 accessSync(path.join(root, 'apps/web/out/index.html'));
 
 const label = 'com.proto.dsgn.workbench';
+const agentBundleId = 'com.proto.dsgn.local-agent';
 const domain = 'gui/' + process.getuid?.();
 const agents = path.join(homedir(), 'Library/LaunchAgents');
 const plist = path.join(agents, label + '.plist');
@@ -25,6 +26,46 @@ const bin = [
   path.join(homedir(), '.local/bin'),
   '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin', bundledCodex,
 ];
+
+function installLauncher() {
+  const applications = path.join(homedir(), 'Applications');
+  mkdirSync(applications, { recursive: true });
+  const target = path.join(applications, 'Proto Local Agent.app');
+  const stage = mkdtempSync(path.join(applications, '.proto-install-'));
+  try {
+    const bundle = path.join(stage, 'Proto Local Agent.app');
+    const contents = path.join(bundle, 'Contents');
+    const executable = path.join(contents, 'MacOS', 'Proto Local Agent');
+    mkdirSync(path.dirname(executable), { recursive: true });
+    execFileSync('/usr/bin/swiftc', [path.join(root, 'scripts/proto-local-agent.swift'), '-o', executable]);
+    const manifest = {
+      CFBundleIdentifier: agentBundleId,
+      CFBundleName: 'Proto Local Agent',
+      CFBundleExecutable: 'Proto Local Agent',
+      CFBundlePackageType: 'APPL',
+      CFBundleShortVersionString: '1.0.0',
+      CFBundleVersion: '1',
+      CFBundleURLTypes: [{ CFBundleURLName: agentBundleId, CFBundleURLSchemes: ['proto-local-agent'] }],
+    };
+    const plist = execFileSync('/usr/bin/plutil', ['-convert', 'xml1', '-o', '-', '-'], { input: JSON.stringify(manifest) });
+    writeFileSync(path.join(contents, 'Info.plist'), plist);
+    execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', bundle]);
+    const previous = path.join(stage, 'Previous.app');
+    try { renameSync(target, previous); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    try {
+      renameSync(bundle, target);
+    } catch (error) {
+      try { renameSync(previous, target); } catch { /* A first install has no backup. */ }
+      throw error;
+    }
+    execFileSync('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister', ['-f', target]);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
+
+installLauncher();
 
 const configuration = {
   Label: label,
@@ -85,7 +126,7 @@ for (let attempt = 0; attempt < 30; attempt += 1) {
     .then(async response => response.ok ? await response.json() as { ok?: boolean; bridge?: string; companion?: boolean } : null)
     .catch(() => null);
   if (health?.ok === true && health.bridge === 'proto-local' && health.companion === true) {
-    console.log('Proto Local Agent is ready. Return to Proto Cloud and select Connect local agent.');
+    console.log('Proto Local Agent is ready. Return to AI accounts in Proto Cloud, choose your provider, then select Open Proto Local Agent.');
     process.exit(0);
   }
   await delay(500);

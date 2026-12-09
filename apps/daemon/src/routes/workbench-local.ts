@@ -1,4 +1,4 @@
-import { WORKBENCH_LOCAL_CONNECT_PATH } from '@open-design/contracts';
+import { WORKBENCH_LOCAL_CONNECT_PATH, type WorkbenchSubscriptionAction } from '@open-design/contracts';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -10,6 +10,7 @@ import type { Express, NextFunction, Request, Response } from 'express';
 import { isAntigravityAuthFailureText } from '../runtimes/auth.js';
 import { sendApiError } from '../http/api-errors.js';
 import { sendWorkbenchLocalConnection } from './workbench-local-connection.js';
+import { createWorkbenchSubscriptions, workbenchSubscriptionEnv } from './workbench-subscriptions.js';
 import {
   isValidBridgeChannel,
   WorkbenchCloudBridge,
@@ -393,13 +394,14 @@ export function registerWorkbenchLocalRoutes(
   options?: WorkbenchLocalRouteOptions,
 ) {
   const directory = path.join(dataDir, 'workbench');
+  const subscriptions = createWorkbenchSubscriptions(dataDir);
   const writes = new Map<string, Promise<unknown>>();
   let login: ReturnType<typeof beginCodexLogin> | undefined;
   let cleanCodexModelsCache: { models: BridgeModelOption[]; fetchedAt: number } | null = null;
 
   const checkCodexStatus = (): Promise<BridgeProviderStatus> =>
     new Promise((resolve) => {
-      execFile('codex', ['login', 'status'], { cwd: dataDir, timeout: 5_000 }, (error, stdout, stderr) => {
+      execFile(subscriptions.binary('codex'), ['login', 'status'], { cwd: dataDir, env: workbenchSubscriptionEnv('codex'), timeout: 5_000 }, (error, stdout, stderr) => {
         const code = (error as NodeJS.ErrnoException | null)?.code;
         const installed = code !== 'ENOENT';
         const connected = !error && /logged in using chatgpt/i.test(stdout + '\n' + stderr);
@@ -407,16 +409,10 @@ export function registerWorkbenchLocalRoutes(
       });
     });
 
-  const checkClaudeStatus = (): Promise<BridgeProviderStatus> =>
-    new Promise((resolve) => {
-      execFile('claude', ['auth', 'status'], { cwd: dataDir, timeout: 5_000 }, (error, stdout, stderr) => {
-        const code = (error as NodeJS.ErrnoException | null)?.code;
-        const installed = code !== 'ENOENT';
-        const output = stdout + '\n' + stderr;
-        const connected = !error && /loggedIn["']?\s*:\s*true|logged in|authenticated/i.test(output);
-        resolve({ installed, connected });
-      });
-    });
+  const checkClaudeStatus = async (): Promise<BridgeProviderStatus> => {
+    const { state } = await subscriptions.status('claude');
+    return { installed: state !== 'missing', connected: state === 'connected' };
+  };
 
   const checkAntigravityStatus = (): Promise<BridgeProviderStatus> =>
     new Promise((resolve) => {
@@ -466,15 +462,11 @@ export function registerWorkbenchLocalRoutes(
     return BRIDGE_AGENT_IDS.map<BridgeAgentInfo>((id) => {
       const entry = detected.find((a) => a.id === id);
       const status = statusById[id];
-      const available = Boolean(entry?.available ?? status.installed);
+      const available = status.installed;
       const authStatus: 'ok' | 'missing' | 'unknown' =
         status.connected
           ? 'ok'
-          : entry?.authStatus === 'ok'
-            ? 'ok'
-            : available
-              ? 'missing'
-              : 'unknown';
+          : available ? 'missing' : 'unknown';
       const detectedModels = compactModelOptions(entry?.models);
       const models = id === 'codex' && cleanCodexModels ? cleanCodexModels : detectedModels;
       const reasoningOptions = Array.isArray(entry?.reasoningOptions)
@@ -542,7 +534,7 @@ export function registerWorkbenchLocalRoutes(
     }
 
     return new Promise((resolve) => {
-      const child = spawn('codex', args, { cwd: tmpDir, stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawn(subscriptions.binary('codex'), args, { cwd: tmpDir, env: workbenchSubscriptionEnv('codex'), stdio: ['pipe', 'pipe', 'pipe'] });
       state.child = child;
       const rl = createInterface({ input: child.stdout });
       let finalText = '';
@@ -641,7 +633,7 @@ export function registerWorkbenchLocalRoutes(
     state: BridgeRunState,
     onDelta: (patch: { text?: string; stage?: string }) => void,
   ): Promise<{ ok: boolean; text: string; error?: string }> => {
-    const args = ['-p', '--output-format', 'stream-json', '--verbose'];
+    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--setting-sources', ''];
     if (req.mode === 'Build') {
       args.push('--permission-mode', 'acceptEdits');
     }
@@ -650,7 +642,7 @@ export function registerWorkbenchLocalRoutes(
     }
 
     return new Promise((resolve) => {
-      const child = spawn('claude', args, { cwd: tmpDir, stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawn(subscriptions.binary('claude'), args, { cwd: tmpDir, env: workbenchSubscriptionEnv('claude'), stdio: ['pipe', 'pipe', 'pipe'] });
       state.child = child;
       const rl = createInterface({ input: child.stdout });
       let finalText = '';
@@ -1001,7 +993,7 @@ export function registerWorkbenchLocalRoutes(
   app.get('/api/workbench/bridge-agents', requireWorkbenchBridgeRequest, async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const agents = await getBridgeAgents();
-    res.json({ ok: true, agents });
+    res.json({ ok: true, agents, subscriptionSetup: true });
   });
 
   app.options('/api/workbench/bridge-run', requireWorkbenchBridgeRequest);
@@ -1024,6 +1016,12 @@ export function registerWorkbenchLocalRoutes(
     ) {
       return res.status(400).json({ ok: false, error: 'Invalid prompt request.' });
     }
+
+    const provider = await subscriptions.status(agentId);
+    if (provider.state !== 'connected') {
+      return res.status(409).json({ ok: false, error: 'Your local AI account is signed out. Open AI accounts to sign in again.' });
+    }
+    if (res.destroyed) return;
 
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
@@ -1089,29 +1087,36 @@ export function registerWorkbenchLocalRoutes(
     res.json(await checkClaudeStatus());
   });
 
-  app.post('/api/workbench/claude-login', requireWorkbenchBridgeRequest, async (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const result = await startProviderLogin('claude');
-    return res.status(result.status).json(result.data);
-  });
-
   app.options('/api/workbench/antigravity-login', requireWorkbenchBridgeRequest);
   app.get('/api/workbench/antigravity-login', requireWorkbenchBridgeRequest, async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json(await checkAntigravityStatus());
   });
 
-  app.post('/api/workbench/antigravity-login', requireWorkbenchBridgeRequest, async (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const result = await startProviderLogin('antigravity');
-    return res.status(result.status).json(result.data);
-  });
-
-  app.post('/api/workbench/codex-login', requireWorkbenchBridgeRequest, async (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const result = await startProviderLogin('codex');
-    return res.status(result.status).json(result.data);
-  });
+  for (const provider of BRIDGE_AGENT_IDS) {
+    app.post(`/api/workbench/${provider}-login`, requireWorkbenchBridgeRequest, async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const action: unknown = req.body?.action;
+      if (action === undefined) {
+        const result = await startProviderLogin(provider);
+        return res.status(result.status).json(result.data);
+      }
+      if (!allowedBridgeOrigin(req.get('origin')) || !req.is('application/json')) {
+        return sendApiError(res, 403, 'FORBIDDEN', 'A trusted Workbench origin is required to manage subscriptions.');
+      }
+      if (action !== 'status' && action !== 'install' && action !== 'start' && action !== 'cancel') {
+        return sendApiError(res, 400, 'BAD_REQUEST', 'Unknown subscription action.');
+      }
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      res.once('close', abort);
+      try {
+        return res.json(await subscriptions.act(provider, action satisfies WorkbenchSubscriptionAction, controller.signal));
+      } finally {
+        res.off('close', abort);
+      }
+    });
+  }
 
   function fileFor(req: Request, res: Response) {
     const key = String(req.params.key);

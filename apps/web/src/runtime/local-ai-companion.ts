@@ -137,7 +137,7 @@ export function fetchThroughLocalCompanion(
     const responseTimeout = setTimeout(() => {
       abortRequest(new Error('Local Agent did not respond. Open AI accounts to reconnect.'));
       current.disconnect();
-    }, 20_000);
+    }, path.endsWith('-login') && body !== undefined ? 310_000 : 20_000);
 
     function cleanup() {
       closed = true;
