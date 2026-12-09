@@ -17,6 +17,7 @@ type CompanionSession = {
 };
 
 let session: CompanionSession | null = null;
+const disconnectListeners = new Set<() => void>();
 
 export function hasLocalCompanion() {
   return session?.state === 'connected' && !session.window.closed;
@@ -26,12 +27,22 @@ export function disconnectLocalCompanion() {
   session?.disconnect();
 }
 
+export function onLocalCompanionDisconnect(listener: () => void): () => void {
+  disconnectListeners.add(listener);
+  return () => { disconnectListeners.delete(listener); };
+}
+
 // Call from a user gesture so browsers can open a top-level tab.
 export function connectLocalCompanion(origin: string, onState: (state: CompanionState) => void): Promise<CompanionFailure | null> {
   disconnectLocalCompanion();
   const url = new URL(WORKBENCH_LOCAL_CONNECT_PATH, origin);
   url.searchParams.set('origin', window.location.origin);
-  const companion = window.open(url, '_blank');
+  let companion: Window | null;
+  try {
+    companion = window.open(url, '_blank');
+  } catch {
+    return Promise.resolve('popup-blocked');
+  }
   if (!companion) return Promise.resolve('popup-blocked');
 
   return new Promise(resolve => {
@@ -58,12 +69,20 @@ export function connectLocalCompanion(origin: string, onState: (state: Companion
       for (const notify of current.onDisconnect) notify();
       try { if (!current.window.closed) current.window.close(); } catch { /* ignore */ }
       resolve(reason);
+      if (current.state === 'connected') {
+        for (const notify of disconnectListeners) notify();
+      }
     }
 
     function receive(event: MessageEvent) {
       if (event.origin !== origin || event.source !== companion || event.data?.protocol !== WORKBENCH_LOCAL_PROTOCOL) return;
       if (event.data.type === 'ready' && current.state === 'opening') {
-        current.window.postMessage({ protocol: WORKBENCH_LOCAL_PROTOCOL, type: 'hello' }, origin);
+        try {
+          current.window.postMessage({ protocol: WORKBENCH_LOCAL_PROTOCOL, type: 'hello' }, origin);
+        } catch {
+          end('companion-unavailable');
+          return;
+        }
         clearTimeout(timeout);
         timeout = setTimeout(() => end('approval-timeout'), 120_000);
         current.state = 'waiting';
@@ -105,9 +124,16 @@ export function fetchThroughLocalCompanion(
       start(controller) { stream = controller; },
       cancel() { cancel(); },
     });
+    // The daemon flushes prompt headers before starting the agent. Bound the
+    // wait for those headers without imposing a deadline on the prompt stream.
+    const responseTimeout = setTimeout(() => {
+      abortRequest(new Error('Local Agent did not respond. Open AI accounts to reconnect.'));
+      current.disconnect();
+    }, 20_000);
 
     function cleanup() {
       closed = true;
+      clearTimeout(responseTimeout);
       current?.onDisconnect.delete(disconnected);
       signal?.removeEventListener('abort', cancel);
       port.close();
@@ -121,10 +147,13 @@ export function fetchThroughLocalCompanion(
     function disconnected() {
       fail(new Error('Local Agent tab closed. Open AI accounts to reconnect.'));
     }
-    function cancel() {
+    function abortRequest(error: unknown) {
       if (closed) return;
       port.postMessage('cancel');
-      fail(signal?.reason ?? new DOMException('Request canceled.', 'AbortError'));
+      fail(error);
+    }
+    function cancel() {
+      abortRequest(signal?.reason ?? new DOMException('Request canceled.', 'AbortError'));
     }
 
     current.onDisconnect.add(disconnected);
@@ -133,6 +162,7 @@ export function fetchThroughLocalCompanion(
       const frame = event.data;
       switch (frame.type) {
         case 'response':
+          clearTimeout(responseTimeout);
           resolve(new Response([204, 205, 304].includes(frame.status) ? null : responseBody, { status: frame.status }));
           break;
         case 'chunk': stream.enqueue(frame.bytes); break;

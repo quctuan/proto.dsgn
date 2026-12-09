@@ -163,6 +163,9 @@ export async function discoverLocalBridge(options?: { userInitiated?: boolean })
     if (response.status === 404) return { ...health, reachable: false, reason: 'update-required' };
     if (response.ok) {
       const payload = (await response.json().catch(() => null)) as { ok?: boolean; agents?: unknown } | null;
+      if (health.transport === 'companion' && !hasLocalCompanion()) {
+        return { ...health, reachable: false, reason: 'window-closed' };
+      }
       const agents = parseAgents(payload?.agents);
       if (payload?.ok === true && agents) {
         if (health.transport === 'direct') {
@@ -173,6 +176,9 @@ export async function discoverLocalBridge(options?: { userInitiated?: boolean })
       return { ...health, reachable: false, reason: 'update-required' };
     }
   } catch {
+    if (health.transport === 'companion' && !hasLocalCompanion()) {
+      return { ...health, reachable: false, reason: 'window-closed' };
+    }
     if (health.transport === 'direct' && await loopbackPermission() === 'denied') {
       return { ...health, reachable: false, reason: 'permission-denied' };
     }

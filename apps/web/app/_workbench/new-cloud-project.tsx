@@ -8,6 +8,7 @@ import type { AgentInfo, ChatMessage } from '@open-design/contracts';
 import { STARTER_GLOBAL_CSS, STARTER_MAIN_TSX } from '../../src/canvas-v2/starter-template';
 import { AgentIcon } from '../../src/components/AgentIcon';
 import { ProtoLoader } from '../../src/components/ProtoLoader';
+import { onLocalCompanionDisconnect } from '../../src/runtime/local-ai-companion';
 import { renderMarkdown } from '../../src/runtime/markdown';
 import { cloudJson, cloudRequest } from '../../src/runtime/workbench-cloud';
 import { AgentComposer, type ComposerOptions } from './agent-composer';
@@ -90,7 +91,14 @@ export function NewCloudProject({ workspace, aiAvailable, onBack }: {
   useEffect(() => {
     void checkConnection();
     heading.current?.focus();
-    return () => run.current?.abort();
+    const unsubscribe = onLocalCompanionDisconnect(() => {
+      transport.current = null;
+      void checkConnection();
+    });
+    return () => {
+      unsubscribe();
+      run.current?.abort();
+    };
   }, [checkConnection]);
 
   useEffect(() => {

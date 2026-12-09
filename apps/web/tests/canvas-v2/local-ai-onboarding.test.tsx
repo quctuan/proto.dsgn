@@ -34,14 +34,24 @@ function mockCompanionWindow(onRequest: (path: string, body: string | undefined,
       }
     }),
   };
-  const ready = () => {
+  const dispatch = (type: string) => {
     window.dispatchEvent(new MessageEvent('message', {
       origin: 'http://127.0.0.1:29576',
       source: companion as unknown as MessageEventSource,
-      data: { protocol: WORKBENCH_LOCAL_PROTOCOL, type: 'ready' },
+      data: { protocol: WORKBENCH_LOCAL_PROTOCOL, type },
     }));
   };
-  return { companion, ready };
+  return { companion, ready: () => dispatch('ready'), disconnected: () => dispatch('disconnected') };
+}
+
+function replyWithCodexAgent(port: MessagePort) {
+  const payload = new TextEncoder().encode(JSON.stringify({
+    ok: true,
+    agents: [{ id: 'codex', available: true, authStatus: 'ok' }],
+  }));
+  port.postMessage({ type: 'response', status: 200 });
+  port.postMessage({ type: 'chunk', bytes: payload }, [payload.buffer]);
+  port.postMessage({ type: 'end' });
 }
 
 beforeEach(() => {
@@ -250,6 +260,55 @@ describe('LocalAiOnboarding ("Use your own AI")', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(onContinue).toHaveBeenCalledWith('codex');
+  });
+
+  it('clears stale provider badges and reconnects after the approved Local Agent tab closes', async () => {
+    const first = mockCompanionWindow((_path, _body, port) => replyWithCodexAgent(port));
+    const second = mockCompanionWindow((_path, _body, port) => replyWithCodexAgent(port));
+    vi.spyOn(window, 'open')
+      .mockImplementationOnce(() => {
+        queueMicrotask(first.ready);
+        return first.companion as unknown as Window;
+      })
+      .mockImplementationOnce(() => {
+        queueMicrotask(second.ready);
+        return second.companion as unknown as Window;
+      });
+    const onContinue = vi.fn();
+    render(<LocalAiOnboarding cloudMode onContinue={onContinue} onBack={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect local agent' }));
+    expect(await screen.findByTestId('codex-connected')).toBeInTheDocument();
+    first.disconnected();
+    await waitFor(() => {
+      expect(screen.queryByTestId('codex-connected')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Connect local agent' }));
+    expect(await screen.findByTestId('codex-connected')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(onContinue).toHaveBeenCalledWith('codex');
+  });
+
+  it('offers browser permission as a recovery when the browser blocks the Local Agent tab', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      return String(input).endsWith('/bridge-health')
+        ? Response.json({ ok: true, bridge: 'proto-local' })
+        : Response.json({ ok: true, agents: [{ id: 'codex', available: true, authStatus: 'ok' }] });
+    });
+    render(<LocalAiOnboarding cloudMode onContinue={vi.fn()} onBack={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect local agent' }));
+    const fallback = await screen.findByRole('button', { name: 'Use browser access' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fireEvent.click(fallback);
+    expect(await screen.findByTestId('codex-connected')).toBeInTheDocument();
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'http://127.0.0.1:29576/api/workbench/bridge-health',
+      expect.objectContaining({ targetAddressSpace: 'loopback' }),
+    );
   });
 
   it('guides users to update when an older local agent returns 404 and reconnects via companion after upgrading', async () => {

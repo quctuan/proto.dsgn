@@ -46,6 +46,7 @@ import type { ProjectFile } from '../../src/types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentInfo, ChatMessage } from '@open-design/contracts';
 import { fetchAgents, writeProjectTextFileDetailed } from '../../src/providers/registry';
+import { onLocalCompanionDisconnect } from '../../src/runtime/local-ai-companion';
 import { buildCloudAgentList, probeCloudLocalBridge, readWorkbenchModel, resolvePreferredModelChoice, storeWorkbenchModel } from './agent-connection';
 import {
   createWorkbenchProject,
@@ -404,8 +405,13 @@ export function Workbench({
     setModelChoice(readWorkbenchModel(Boolean(cloud)));
     checkConnection();
     window.addEventListener('focus', checkConnection);
+    const unsubscribe = cloud ? onLocalCompanionDisconnect(() => {
+      bridgeTransportRef.current = null;
+      checkConnection();
+    }) : undefined;
     return () => {
       window.removeEventListener('focus', checkConnection);
+      unsubscribe?.();
       pendingRun.current?.stream.abort();
     };
   }, [checkConnection]);
