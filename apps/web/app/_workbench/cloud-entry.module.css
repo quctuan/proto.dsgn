@@ -738,8 +738,15 @@
 .creationInput { position: relative; padding-block: 10px 20px; }
 .creationInput > div { padding: 0; }
 .creationBody[data-started='false'] .creationInput { padding-block: 0; }
-.creationInput [data-slot='prompt-box'] { padding-block: 5px; box-shadow: 0 8px 30px #0005; }
-.creationInput [data-slot='prompt-box']:focus-within { border-color: #3b82f6; }
+.creationInput [data-slot='prompt-box'] {
+  --prompt-box-inset: 12px;
+  --prompt-box-action-gap: 15px;
+  padding-block-start: 12px;
+  box-shadow: 0 8px 30px #0005;
+}
+.creationInput [data-slot='prompt-box']:focus-within {
+  border-color: color-mix(in srgb, var(--ui-input) 55%, #3b82f6);
+}
 .creationInput [data-slot='prompt-box-input'] { color: var(--text); font: inherit; font-size: 1rem; line-height: 24px; }
 .creationInput [data-slot='prompt-box-actions'] button, .creationInput [data-slot='prompt-box'] [aria-label^='Remove file'] {
   display: inline-flex;

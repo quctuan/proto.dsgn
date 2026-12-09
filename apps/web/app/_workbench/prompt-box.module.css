@@ -6,7 +6,7 @@
   .root:focus-within { border-color: var(--accent); }
 }
 .root[data-disabled] { opacity: .6; }
-.field { position: relative; padding: 13px 12px 0; }
+.field { position: relative; padding: 13px var(--prompt-box-inset, 12px) 0; }
 .fieldInner { position: relative; overflow: hidden; }
 .placeholder { pointer-events: none; position: absolute; inset: 0 0 auto; display: grid; color: var(--muted); line-height: 24px; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -16,7 +16,7 @@
 .ghostText { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 24px; }
 .word { display: inline-block; }
 .actions, .actionsStart, .levels { display: flex; align-items: center; gap: 8px; }
-.actions { padding: 7px 8px 8px; }
+.actions { padding: var(--prompt-box-action-gap, 7px) var(--prompt-box-inset, 8px) var(--prompt-box-inset, 8px); }
 .actionsStart { min-width: 0; flex: 1; gap: 5px; }
 .screenReader { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .hint, .grid { display: grid; }
