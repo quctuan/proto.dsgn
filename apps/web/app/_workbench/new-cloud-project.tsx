@@ -42,12 +42,13 @@ function getProjectTitle(text: string, files: File[]) {
   return label.replace(/^#+\s*/, '').trim().split(/\s+/).slice(0, 8).join(' ').slice(0, 100).trim() || 'Untitled project';
 }
 
-export function NewCloudProject({ workspace, aiAvailable, onBack }: {
+export function NewCloudProject({ workspace, aiAvailable, desktop = false, onBack }: {
   workspace: string | null;
   aiAvailable: boolean;
+  desktop?: boolean;
   onBack: (created: boolean) => void;
 }) {
-  const [choice, setChoice] = useState(() => readWorkbenchModel(true));
+  const [choice, setChoice] = useState(() => readWorkbenchModel(!desktop));
   const [agents, setAgents] = useState<AgentInfo[] | null>(null);
   const [checking, setChecking] = useState(true);
   const [showAccounts, setShowAccounts] = useState(false);
@@ -76,30 +77,30 @@ export function NewCloudProject({ workspace, aiAvailable, onBack }: {
     if (connectionCheck.current) return connectionCheck.current;
     setChecking(true);
     setAgents(null);
-    connectionCheck.current = probeCloudLocalBridge().catch(() => ({ agents: [], transport: null })).then(local => {
+    connectionCheck.current = probeCloudLocalBridge(desktop).catch(() => ({ agents: [], transport: null })).then(local => {
       transport.current = local.transport;
-      const available = buildCloudAgentList(local.agents, aiAvailable);
+      const available = buildCloudAgentList(local.agents, aiAvailable, desktop);
       setAgents(available);
-      setChoice(current => resolvePreferredModelChoice(available, current, true));
+      setChoice(current => resolvePreferredModelChoice(available, current, !desktop));
     }).finally(() => {
       connectionCheck.current = null;
       setChecking(false);
     });
     return connectionCheck.current;
-  }, [aiAvailable]);
+  }, [aiAvailable, desktop]);
 
   useEffect(() => {
     void checkConnection();
     heading.current?.focus();
-    const unsubscribe = onLocalCompanionDisconnect(() => {
+    const unsubscribe = !desktop ? onLocalCompanionDisconnect(() => {
       transport.current = null;
       void checkConnection();
-    });
+    }) : undefined;
     return () => {
-      unsubscribe();
+      unsubscribe?.();
       run.current?.abort();
     };
-  }, [checkConnection]);
+  }, [checkConnection, desktop]);
 
   useEffect(() => {
     if (savedProject) openProject.current?.focus();
@@ -211,13 +212,13 @@ export function NewCloudProject({ workspace, aiAvailable, onBack }: {
     try {
       const local = transport.current;
       const onDelta = (response: string) => updateTurn(turn.id, { response });
-      const result = options.agentId === 'api'
+      const result = options.agentId === 'api' && !desktop
         ? await runCloudWorkbenchAgent(() => ensureProject(title, starter), 1, request, [], starter, signal, onDelta)
         : local
           ? await runLocalBridgeWorkbenchAgent(local, request, [], starter, signal, onDelta)
           : null;
       signal.throwIfAborted();
-      if (!result) throw new Error('Reconnect Proto Local Agent in AI accounts, or choose Cloud API.');
+      if (!result) throw new Error(desktop ? 'Reconnect your provider in AI accounts.' : 'Reconnect Proto Local Agent in AI accounts, or choose Cloud API.');
       if (result.status !== 'succeeded') throw result.error ?? new Error('The agent could not build the project. Try again.');
       if (result.files[entry] === starter[entry]) {
         throw new Error('The agent did not build the main screen. Try adding more detail to the request.');
@@ -252,7 +253,7 @@ export function NewCloudProject({ workspace, aiAvailable, onBack }: {
   }
 
   return (<>
-    {showAccounts && <LocalAiOnboarding cloudMode canGoBack onBack={closeAccounts}
+    {showAccounts && <LocalAiOnboarding cloudMode={!desktop} canGoBack onBack={closeAccounts}
       onContinue={id => {
         if (id) storeWorkbenchModel({ agentId: id, modelId: '', reasoning: '', serviceTier: '' });
         closeAccounts();

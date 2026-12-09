@@ -20,7 +20,7 @@ cd "$checkout"
 pnpm_version=$(node -p "require(\"./package.json\").packageManager.split(\"@\")[1]")
 run_pnpm() { npm exec --yes --package="pnpm@$pnpm_version" -- pnpm "$@"; }
 ONNXRUNTIME_NODE_INSTALL_CUDA=skip ELECTRON_SKIP_BINARY_DOWNLOAD=1 run_pnpm install --frozen-lockfile
-NEXT_PUBLIC_WORKBENCH_CLOUD=0 OD_WEB_OUTPUT_MODE= run_pnpm --filter @open-design/web build
+NEXT_PUBLIC_WORKBENCH_CLOUD=0 NEXT_PUBLIC_WORKBENCH_DESKTOP=1 OD_WEB_OUTPUT_MODE= run_pnpm --filter @open-design/web build
 run_pnpm exec tsx scripts/install-local-workbench.ts'`;
 
 export interface LocalBridgeStatus {

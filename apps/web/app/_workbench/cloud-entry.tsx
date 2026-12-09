@@ -11,12 +11,15 @@ import { FolderIcon as Folder } from '@phosphor-icons/react/dist/ssr/Folder';
 import { MagnifyingGlassIcon as MagnifyingGlass } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
 import { XIcon } from '@phosphor-icons/react/dist/ssr/X';
 import { UsersIcon as Users } from '@phosphor-icons/react/dist/ssr/Users';
+import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { isOpenDesignHostAvailable } from '@open-design/host';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
+import type { WorkbenchSubscriptionProvider } from '@open-design/contracts';
 import { ProtoWordmark } from '../../src/components/ProtoBrand';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { SvgParticles } from '../../src/components/SvgParticles';
-import { cloudConnection, cloudEndpoint, cloudError, cloudJson, cloudRequest, finishPasswordRecovery, passwordRecoveryUrl } from '../../src/runtime/workbench-cloud';
+import { cloudConnection, cloudEndpoint, cloudError, cloudJson, cloudRequest, finishPasswordRecovery, passwordRecoveryUrl, protoCloudOrigin } from '../../src/runtime/workbench-cloud';
 import { disconnectLocalCompanion, onLocalCompanionDisconnect } from '../../src/runtime/local-ai-companion';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { probeCloudLocalBridge } from './agent-connection';
@@ -38,6 +41,8 @@ type WorkspaceMember = { user_id: string; email: string; role: string };
 type Workspace = { id: string; name: string; members: WorkspaceMember[] };
 type Preview = { title: string; html: string; react: boolean };
 type Connection = { auth: SupabaseClient; aiAvailable: boolean; session: Session | null };
+const UpdateDialog = dynamic(() => import('../../src/components/UpdateDialog').then(module => module.UpdateDialog), { ssr: false });
+const UpdaterPopup = dynamic(() => import('../../src/components/UpdaterPopup').then(module => module.UpdaterPopup), { ssr: false });
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Could not open the cloud workspace.';
@@ -55,15 +60,26 @@ export function CloudWorkbenchEntry({
   invite = null,
   signin = false,
   showFiles = false,
+  desktop = false,
+  initialProvider,
 }: {
   project: string | null;
   share: string | null;
   invite?: string | null;
   signin?: boolean;
   showFiles?: boolean;
+  desktop?: boolean;
+  initialProvider?: WorkbenchSubscriptionProvider | null | undefined;
 }) {
   if (share) return <SharedPreview token={share} />;
-  return <CloudWorkspace project={project} invite={invite} signin={signin} showFiles={showFiles} />;
+  return <>
+    <CloudWorkspace project={project} invite={invite} signin={signin} showFiles={showFiles}
+      desktop={desktop} initialProvider={initialProvider} />
+    {desktop && isOpenDesignHostAvailable() && <>
+      <div className={styles.desktopUpdate}><UpdaterPopup /></div>
+      <UpdateDialog />
+    </>}
+  </>;
 }
 
 function readAiOnboarded(): boolean {
@@ -95,11 +111,15 @@ function CloudWorkspace({
   invite,
   signin,
   showFiles,
+  desktop,
+  initialProvider,
 }: {
   project: string | null;
   invite: string | null;
   signin: boolean;
   showFiles: boolean;
+  desktop: boolean;
+  initialProvider: WorkbenchSubscriptionProvider | null | undefined;
 }) {
   const [connection, setConnection] = useState<Connection>();
   const [recovery, setRecovery] = useState<{ userId: string | null }>();
@@ -117,15 +137,15 @@ function CloudWorkspace({
         if (!active) return;
         if (user !== session?.user.id) {
           if (user) disconnectLocalCompanion();
-          resetWorkbenchSnapshots();
+          resetWorkbenchSnapshots(desktop ? session?.user.id : undefined);
         }
         user = session?.user.id;
-        setConnection({ auth, session, aiAvailable: config.aiAvailable });
+        setConnection({ auth, session, aiAvailable: !desktop && config.aiAvailable });
       });
       unsubscribe = () => data.subscription.unsubscribe();
     }).catch(cause => { if (active) setError(message(cause)); });
     return () => { active = false; unsubscribe?.(); };
-  }, []);
+  }, [desktop]);
 
   function finishAiOnboarding(preferredAgent: WorkbenchAgentId | null) {
     try {
@@ -142,6 +162,7 @@ function CloudWorkspace({
     const url = new URL(window.location.href);
     if (url.searchParams.has('signin')) {
       url.searchParams.delete('signin');
+      url.searchParams.delete('agent');
       window.history.replaceState(window.history.state, '', url);
     }
   }
@@ -169,13 +190,14 @@ function CloudWorkspace({
     }} />;
   }
   // Step 1: Email + Password Sign in / Create account
-  if (!connection.session) return <SignIn auth={connection.auth} hasInvite={Boolean(invite)} />;
+  if (!connection.session) return <SignIn auth={connection.auth} hasInvite={Boolean(invite)} desktop={desktop} />;
 
   // Step 2: Choose AI Agent ("Use your own AI" via Local AI Bridge)
   if (showAiOnboarding || (!project && !aiOnboarded && !showFiles)) {
     return (
       <LocalAiOnboarding
-        cloudMode
+        cloudMode={!desktop}
+        initialProvider={desktop ? initialProvider ?? null : null}
         canGoBack={aiOnboarded || showFiles}
         onContinue={(agent) => finishAiOnboarding(agent)}
         onBack={() => finishAiOnboarding(null)}
@@ -195,6 +217,7 @@ function CloudWorkspace({
       <CloudProjectEntry
         key={connection.session.user.id + project}
         id={project}
+        desktop={desktop}
         aiAvailable={connection.aiAvailable}
         supabase={connection.auth}
         userId={connection.session.user.id}
@@ -208,6 +231,7 @@ function CloudWorkspace({
       <ProjectList
         key={connection.session.user.id}
         connection={connection}
+        desktop={desktop}
         invite={invite}
         showFiles={showFiles}
         onOpenAiAccounts={() => setShowAiOnboarding(true)}
@@ -239,13 +263,15 @@ const authTitles: Record<AuthMode, string> = {
   updated: 'Password updated',
 };
 
-function SignIn({ auth, hasInvite, recovery, onCloseRecovery }: {
+function SignIn({ auth, hasInvite, recovery, onCloseRecovery, desktop = false }: {
   auth: SupabaseClient;
   hasInvite: boolean;
   recovery?: 'reset' | 'invalid';
   onCloseRecovery?: () => void;
+  desktop?: boolean;
 }) {
-  const [mode, setMode] = useState<AuthMode>(recovery ?? 'signin');
+  const [mode, setMode] = useState<AuthMode>(() => recovery ??
+    (!desktop && new URLSearchParams(window.location.search).has('forgot') ? 'forgot' : 'signin'));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -422,7 +448,9 @@ function SignIn({ auth, hasInvite, recovery, onCloseRecovery }: {
               {error && <p id="workbench-sign-in-error" className={styles.alertBox} role="alert">{error}</p>}
               {status && <p className={styles.statusBox} role="status">{status}</p>}
             </form>}
-            {mode === 'signin' && <button type="button" className={styles.authTextButton} disabled={busy} onClick={() => switchMode('forgot')}>Forgot password?</button>}
+            {mode === 'signin' && (desktop
+              ? <a href={protoCloudOrigin + '/?forgot=1'} target="_blank" rel="noreferrer" className={styles.authTextButton}>Forgot password?</a>
+              : <button type="button" className={styles.authTextButton} disabled={busy} onClick={() => switchMode('forgot')}>Forgot password?</button>)}
             {mode === 'invalid' && <button type="button" className={styles.primaryCta} onClick={() => switchMode('forgot')}>Request a new link</button>}
             {(mode === 'forgot' || mode === 'invalid') && <button type="button" className={styles.authTextButton} disabled={busy} onClick={backToSignIn}>Back to sign in</button>}
             {mode === 'updated' && <button type="button" className={styles.primaryCta} onClick={onCloseRecovery}>Continue to workspace</button>}
@@ -460,11 +488,13 @@ async function loadProjectPages(signal?: AbortSignal) {
 
 function ProjectList({
   connection,
+  desktop,
   invite,
   showFiles,
   onOpenAiAccounts,
 }: {
   connection: Connection;
+  desktop: boolean;
   invite: string | null;
   showFiles: boolean;
   onOpenAiAccounts: () => void;
@@ -482,7 +512,7 @@ function ProjectList({
     if (activeAgentId === 'api') return;
     let latest: ReturnType<typeof probeCloudLocalBridge> | undefined;
     const check = () => {
-      const pending = probeCloudLocalBridge();
+      const pending = probeCloudLocalBridge(desktop);
       latest = pending;
       void pending.then(({ agents }) => {
         if (latest === pending) {
@@ -493,17 +523,17 @@ function ProjectList({
       });
     };
     check();
-    const unsubscribe = onLocalCompanionDisconnect(() => {
+    const unsubscribe = !desktop ? onLocalCompanionDisconnect(() => {
       setLocalAgentReady(false);
       check();
-    });
+    }) : undefined;
     window.addEventListener('focus', check);
     return () => {
       latest = undefined;
-      unsubscribe();
+      unsubscribe?.();
       window.removeEventListener('focus', check);
     };
-  }, [activeAgentId]);
+  }, [activeAgentId, desktop]);
   const searchInput = useRef<HTMLInputElement>(null);
   const newProjectButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
@@ -612,7 +642,7 @@ function ProjectList({
   }
 
   if (creatingProject) {
-    return <NewCloudProject workspace={activeWorkspaceId ?? null} aiAvailable={connection.aiAvailable}
+    return <NewCloudProject workspace={activeWorkspaceId ?? null} aiAvailable={connection.aiAvailable} desktop={desktop}
       onBack={created => {
         restoreFocus.current = true;
         setCreatingProject(false);
@@ -754,6 +784,7 @@ function ProjectList({
 
 function CloudProjectEntry({
   id,
+  desktop,
   aiAvailable,
   supabase,
   userId,
@@ -763,6 +794,7 @@ function CloudProjectEntry({
   onSignOut,
 }: {
   id: string;
+  desktop: boolean;
   aiAvailable: boolean;
   supabase: SupabaseClient;
   userId: string;
@@ -789,11 +821,11 @@ function CloudProjectEntry({
         entry: project.entry_file,
         catalog: [],
         files,
-        cloud: { aiAvailable, userId, userEmail, userName },
+        cloud: { aiAvailable, desktop, userId, userEmail, userName },
       });
     }).catch(cause => { if (active) setError(message(cause)); });
     return () => { active = false; };
-  }, [id, aiAvailable, userId, userEmail, userName]);
+  }, [id, aiAvailable, desktop, userId, userEmail, userName]);
   if (source) return <Workbench source={source} supabase={supabase} onOpenAiAccounts={onOpenAiAccounts} onSignOut={onSignOut} />;
   return (
     <WorkspaceShell>

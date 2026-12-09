@@ -203,6 +203,19 @@ export default async function handler(req: Request, res: ServerResponse) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Vary', 'Origin');
+  const origin = req.headers.origin;
+  const desktopOrigin = origin === 'http://127.0.0.1:29576' || origin === 'od://app';
+  if (desktopOrigin) res.setHeader('Access-Control-Allow-Origin', origin);
+  if (req.method === 'OPTIONS') {
+    res.statusCode = desktopOrigin ? 204 : 403;
+    if (desktopOrigin) {
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    }
+    res.end();
+    return;
+  }
   const cancel = new AbortController();
   res.on('close', () => { if (!res.writableEnded) cancel.abort(); });
 
@@ -373,7 +386,7 @@ export default async function handler(req: Request, res: ServerResponse) {
       return;
     }
     if (action === 'share' && method === 'POST') {
-      const { revision, entry } = await readBody(req);
+      const { revision, entry, html: localHtml } = await readBody(req);
       requireValue(Number.isInteger(revision) && typeof entry === 'string' && isPreviewFile(entry), 'Invalid preview version.');
       const [snapshot] = await database<{ data: { id: number; files: FileMap }[] }[]>(session,
         `/rest/v1/proto_project_state?project_id=eq.${projectId}&collection=eq.revisions&select=data`);
@@ -381,7 +394,11 @@ export default async function handler(req: Request, res: ServerResponse) {
       requireValue(files && Object.hasOwn(files, entry), 'Version or screen not found.', 404);
       const react = /\.[jt]sx$/i.test(entry);
       let html = files[entry]!;
-      if (react) {
+      if (react && localHtml !== undefined) {
+        requireValue(typeof localHtml === 'string' && localHtml.length > 0 && Buffer.byteLength(localHtml) <= 1_700_000,
+          'Invalid published preview.', 422);
+        html = localHtml;
+      } else if (react) {
         const result = await bundlePreviewProject({
           files,
           entryFile: entry === 'src/App.tsx' && files['src/main.tsx'] ? 'src/main.tsx' : entry,

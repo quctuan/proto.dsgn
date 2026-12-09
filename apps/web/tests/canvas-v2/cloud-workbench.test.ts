@@ -5,10 +5,13 @@ import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { collaboratorColor, collaboratorInitials } from '../../src/runtime/cloud-realtime';
 import { fetchLocalBridge, LOCAL_BRIDGE_ORIGIN, probeLocalBridge } from '../../src/runtime/local-ai-bridge';
 import { cloudRequest } from '../../src/runtime/workbench-cloud';
+import { buildCloudAgentList, probeCloudLocalBridge } from '../../app/_workbench/agent-connection';
 import { applyRemoteSnapshot, getSnapshotVersion, resetWorkbenchSnapshots } from '../../app/_workbench/local-state';
 
 vi.mock('../../src/runtime/workbench-cloud', () => ({
   cloudWorkbenchEnabled: true,
+  protoCloudOrigin: 'https://proto-dsgn-cloud.vercel.app',
+  isDesktopWorkbench: () => false,
   cloudEndpoint: (action: string, params: Record<string, string> = {}) =>
     '/api/workbench-cloud?' + new URLSearchParams({ action, ...params }),
   cloudFetch: vi.fn(),
@@ -125,6 +128,29 @@ describe('Cloud Workbench', () => {
         expect.objectContaining({ targetAddressSpace: 'loopback' }));
     } finally {
       vi.unstubAllGlobals();
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('omits Cloud API and probes same-origin local agents in desktop mode', async () => {
+    const cloudList = buildCloudAgentList([], true, false);
+    expect(cloudList.some(agent => agent.id === 'api')).toBe(true);
+
+    const desktopList = buildCloudAgentList([], true, true);
+    expect(desktopList.some(agent => agent.id === 'api')).toBe(false);
+    expect(desktopList.map(agent => agent.id)).toEqual(['codex', 'claude', 'antigravity']);
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true, agents: [{ id: 'codex', name: 'Codex CLI', bin: 'codex', available: true, authStatus: 'ok', models: [] }] }), { status: 200 }),
+    );
+    try {
+      const result = await probeCloudLocalBridge(true);
+      expect(fetchSpy).toHaveBeenCalledWith('/api/workbench/bridge-agents', expect.objectContaining({ method: 'GET' }));
+      expect(result).toEqual({
+        agents: [{ id: 'codex', name: 'Codex CLI', bin: 'codex', available: true, authStatus: 'ok', models: [] }],
+        transport: { transport: 'direct', baseUrl: '' },
+      });
+    } finally {
       fetchSpy.mockRestore();
     }
   });

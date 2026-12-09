@@ -115,7 +115,7 @@ export interface WorkbenchSource {
   entry: string;
   previewBase?: string;
   conversationId?: string;
-  cloud?: { aiAvailable: boolean; userId?: string; userEmail?: string; userName?: string };
+  cloud?: { aiAvailable: boolean; desktop?: boolean; userId?: string; userEmail?: string; userName?: string };
 }
 
 const panelTabs = [
@@ -319,9 +319,9 @@ export function Workbench({
     if (agentCheck.current) return;
     setAgentCheckFailed(false);
     if (cloud) {
-      agentCheck.current = probeCloudLocalBridge().then(({ agents: localAgents, transport }) => {
+      agentCheck.current = probeCloudLocalBridge(cloud.desktop).then(({ agents: localAgents, transport }) => {
         bridgeTransportRef.current = transport;
-        const merged = buildCloudAgentList(localAgents, cloud.aiAvailable);
+        const merged = buildCloudAgentList(localAgents, cloud.aiAvailable, cloud.desktop);
         setAgents(merged);
         const preferred = resolvePreferredModelChoice(merged, modelChoiceRef.current, true);
         if (preferred !== modelChoiceRef.current) {
@@ -329,7 +329,7 @@ export function Workbench({
         }
       }).catch(() => {
         bridgeTransportRef.current = null;
-        const fallback = buildCloudAgentList([], cloud.aiAvailable);
+        const fallback = buildCloudAgentList([], cloud.aiAvailable, cloud.desktop);
         setAgents(fallback);
         setAgentCheckFailed(true);
       }).finally(() => { agentCheck.current = null; });
@@ -402,10 +402,10 @@ export function Workbench({
     const view = new URLSearchParams(window.location.search).get('view');
     if (view === 'screens') setTab('Screens');
     if (view === 'flow' || view === 'user-flow') updateTab('User Flow');
-    setModelChoice(readWorkbenchModel(Boolean(cloud)));
+    setModelChoice(readWorkbenchModel(Boolean(cloud && !cloud.desktop)));
     checkConnection();
     window.addEventListener('focus', checkConnection);
-    const unsubscribe = cloud ? onLocalCompanionDisconnect(() => {
+    const unsubscribe = cloud && !cloud.desktop ? onLocalCompanionDisconnect(() => {
       bridgeTransportRef.current = null;
       checkConnection();
     }) : undefined;
@@ -530,7 +530,7 @@ export function Workbench({
     }
   }, [turns.length, lastTurnResponse, panel, collapsed, activeTurnId]);
   useEffect(() => {
-    if (!cloud || !source?.id || !localLoaded) return;
+    if (!cloud || cloud.desktop || !source?.id || !localLoaded) return;
     const handle = subscribeProjectRealtime({
       projectId: source.id,
       initialTab: tab,
@@ -1277,7 +1277,7 @@ export function Workbench({
         }, source?.id);
         reportStorageError('Agent');
       } else if (options.agentId !== 'api' && !bridgeTransport) {
-        const probed = await probeCloudLocalBridge();
+        const probed = await probeCloudLocalBridge(cloud.desktop);
         bridgeTransport = probed.transport;
         bridgeTransportRef.current = probed.transport;
         if (!bridgeTransport) {
@@ -1318,7 +1318,9 @@ export function Workbench({
           ? await runWorkbenchAgent(project, turn, chatHistory.current, active.stream.signal, active.cancel.signal, onDelta)
           : cloud && options.agentId !== 'api' && bridgeTransport
             ? await runLocalBridgeWorkbenchAgent(bridgeTransport, turn, chatHistory.current, files, combinedSignal, onDelta)
-            : await runCloudWorkbenchAgent(projectKey, latest.id, turn, chatHistory.current, files, combinedSignal, onDelta);
+            : cloud?.desktop
+              ? { status: 'failed' as const, text: 'Connect your local provider in AI accounts.', files }
+              : await runCloudWorkbenchAgent(projectKey, latest.id, turn, chatHistory.current, files, combinedSignal, onDelta);
         const reply = result.error?.message || result.text || (result.status === 'canceled' ? 'Stopped.' : `${runAgentName} returned no message.`);
         updateTurn({ response: reply });
         if (result.status === 'succeeded') {
@@ -1604,7 +1606,7 @@ export function Workbench({
               } : undefined)}
             />
           )}
-          {cloud && <SharePreview project={projectKey} revision={revisionId} entry={currentFile}
+          {cloud && <SharePreview project={projectKey} revision={revisionId} entry={currentFile} files={revision.files}
             disabled={!localLoaded || runState !== 'idle'} />}
           <ExportMenu
             canExportFigma={true}

@@ -39,9 +39,10 @@ final class LocalAgent: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
     func applicationShouldTerminateAfterLastWindowClosed(_ application: NSApplication) -> Bool { true }
 
     private func openSetup() {
-        guard var location = URLComponents(string: origin + "/workbench-demo/") else { return }
-        location.queryItems = [URLQueryItem(name: "signin", value: "1")]
-        if let provider { location.queryItems?.append(URLQueryItem(name: "agent", value: provider)) }
+        guard var location = URLComponents(string: origin + "/") else { return }
+        if let provider {
+            location.queryItems = [URLQueryItem(name: "signin", value: "1"), URLQueryItem(name: "agent", value: provider)]
+        }
         if let url = location.url { webView.load(URLRequest(url: url)) }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -53,7 +54,7 @@ final class LocalAgent: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
 
     private func openProvider(_ url: URL) {
         let hosts = ["auth.openai.com", "claude.ai", "claude.com", "console.anthropic.com",
-                     "platform.claude.com", "antigravity.google", "nodejs.org"]
+                     "platform.claude.com", "antigravity.google", "nodejs.org", "proto-dsgn-cloud.vercel.app"]
         if url.scheme == "https", let host = url.host, hosts.contains(host), url.user == nil, url.password == nil {
             NSWorkspace.shared.open(url)
         }
@@ -61,7 +62,7 @@ final class LocalAgent: NSObject, NSApplicationDelegate, WKNavigationDelegate, W
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let source = message.frameInfo.request.url, isLocal(source),
-              source.path == "/workbench-demo/" || source.path == "/workbench-demo",
+              ["/", "/workbench-demo/", "/workbench-demo"].contains(source.path),
               let raw = message.body as? String, let url = URL(string: raw)
         else { return }
         openProvider(url)

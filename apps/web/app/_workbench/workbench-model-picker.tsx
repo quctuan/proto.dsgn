@@ -96,7 +96,7 @@ export function WorkbenchModelPicker({
 
   const providers = useMemo(() => {
     const all = Object.entries(workbenchAgents) as Array<[WorkbenchAgentId, string]>;
-    const hasApi = cloud || Boolean(agents?.some((item) => item.id === 'api'));
+    const hasApi = agents ? agents.some(item => item.id === 'api') : cloud;
     return all.filter(([key]) => key !== 'api' || hasApi);
   }, [agents, cloud]);
 

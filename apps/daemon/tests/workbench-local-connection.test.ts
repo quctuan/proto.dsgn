@@ -60,12 +60,31 @@ describe('workbench-local companion connection route', () => {
     expect(html).toContain(WORKBENCH_LOCAL_PROTOCOL);
   });
 
-  it('rejects untrusted or missing origins with 403', async () => {
+  it('rejects untrusted, missing, or desktop-origin companion requests with 403', async () => {
     const missing = await fetch(`${baseUrl}${WORKBENCH_LOCAL_CONNECT_PATH}`);
     expect(missing.status).toBe(403);
 
     const untrusted = await fetch(`${baseUrl}${WORKBENCH_LOCAL_CONNECT_PATH}?origin=${encodeURIComponent('https://evil.example')}`);
     expect(untrusted.status).toBe(403);
+
+    const desktopOrigin = await fetch(`${baseUrl}${WORKBENCH_LOCAL_CONNECT_PATH}?origin=${encodeURIComponent('od://app')}`);
+    expect(desktopOrigin.status).toBe(403);
+  });
+
+  it('allows the desktop od://app origin to read and write local workbench state', async () => {
+    const endpoint = `${baseUrl}/api/workbench/local-state/agent?project=user-1_proj-1`;
+    const writeRes = await fetch(endpoint, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Origin: 'od://app' },
+      body: JSON.stringify({ version: null, data: { turns: ['hello'] } }),
+    });
+    expect(writeRes.status).toBe(200);
+    const saved = await writeRes.json() as { version: string };
+    expect(saved.version).toBeTruthy();
+
+    const readRes = await fetch(endpoint, { headers: { Origin: 'od://app' } });
+    expect(readRes.status).toBe(200);
+    await expect(readRes.json()).resolves.toMatchObject({ version: saved.version, data: { turns: ['hello'] } });
   });
 
   it('advertises subscription setup and accepts actions only as trusted JSON requests', async () => {

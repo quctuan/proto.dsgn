@@ -1,6 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export const cloudWorkbenchEnabled = process.env.NEXT_PUBLIC_WORKBENCH_CLOUD === '1';
+export const protoCloudOrigin = 'https://proto-dsgn-cloud.vercel.app';
+
+export function isDesktopWorkbench() {
+  if (typeof window === 'undefined' || cloudWorkbenchEnabled) return false;
+  const { protocol, hostname, origin, pathname } = window.location;
+  if (pathname === '/workbench-demo' || pathname === '/workbench-demo/') return false;
+  return (protocol === 'od:' && hostname === 'app') ||
+    (process.env.NEXT_PUBLIC_WORKBENCH_DESKTOP === '1' && origin === 'http://127.0.0.1:29576');
+}
 
 type CloudConfig = { url: string; key: string; aiAvailable: boolean };
 type CloudRequestParams = { [key: string]: string };
@@ -53,7 +62,8 @@ export function finishPasswordRecovery() {
 }
 
 export function cloudEndpoint(action: string, params: CloudRequestParams = {}): string {
-  return '/api/workbench-cloud?' + new URLSearchParams({ action, ...params });
+  const path = '/api/workbench-cloud?' + new URLSearchParams({ action, ...params });
+  return isDesktopWorkbench() ? protoCloudOrigin + path : path;
 }
 
 export async function cloudError(response: Response): Promise<Error> {

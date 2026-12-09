@@ -65,6 +65,7 @@ export interface WorkbenchLocalRouteOptions {
 
 function allowedBridgeOrigin(originHeader: string | undefined): string | null {
   if (originHeader === undefined) return null;
+  if (originHeader === 'od://app') return originHeader;
   const local = localOriginFromHeader(originHeader);
   if (local) return local;
   const trimmed = originHeader.trim();
@@ -138,12 +139,20 @@ async function readState(file: string) {
 
 function sameOrigin(req: Request) {
   const origin = req.get('origin');
-  if (origin === undefined || origin === `http://${req.get('host')}`) return true;
+  if (origin === undefined || origin === 'od://app' || origin === `http://${req.get('host')}`) return true;
   const configured = (process.env.OD_ALLOWED_ORIGINS ?? '')
     .split(',')
     .map((entry) => entry.trim())
     .filter(Boolean);
   return configured.includes(origin);
+}
+
+function requireWorkbenchStateRequest(req: Request, res: Response, next: NextFunction) {
+  // The installed renderer uses a dedicated Electron origin. Other callers
+  // retain the existing local-daemon validation.
+  return req.get('origin') === 'od://app'
+    ? requireWorkbenchBridgeRequest(req, res, next)
+    : requireLocalDaemonRequest(req, res, next);
 }
 
 function beginCodexLogin(cwd: string) {
@@ -979,7 +988,7 @@ export function registerWorkbenchLocalRoutes(
 
   app.get(WORKBENCH_LOCAL_CONNECT_PATH, requireWorkbenchBridgeRequest, (req, res) => {
     const origin = typeof req.query.origin === 'string' ? allowedBridgeOrigin(req.query.origin) : null;
-    if (!origin) return res.status(403).type('text').send('Open Proto Cloud to connect the local agent.');
+    if (!origin || origin === 'od://app') return res.status(403).type('text').send('Open Proto Cloud to connect the local agent.');
     sendWorkbenchLocalConnection(res, origin);
   });
 
@@ -1133,7 +1142,7 @@ export function registerWorkbenchLocalRoutes(
     return path.join(project ? path.join(directory, 'projects', project) : directory, key + '.json');
   }
 
-  app.get('/api/workbench/local-state/:key', requireLocalDaemonRequest, async (req, res) => {
+  app.get('/api/workbench/local-state/:key', requireWorkbenchStateRequest, async (req, res) => {
     if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to read files.' });
     const file = fileFor(req, res);
     if (!file) return;
@@ -1144,7 +1153,7 @@ export function registerWorkbenchLocalRoutes(
     }
   });
 
-  app.put('/api/workbench/local-state/:key', requireLocalDaemonRequest, async (req, res) => {
+  app.put('/api/workbench/local-state/:key', requireWorkbenchStateRequest, async (req, res) => {
     if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to save files.' });
     const file = fileFor(req, res);
     if (!file) return;

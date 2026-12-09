@@ -907,3 +907,9 @@
     animation: none;
   }
 }
+.desktopUpdate {
+  position: fixed;
+  inset-inline-start: 16px;
+  inset-block-end: 16px;
+  z-index: 30;
+}

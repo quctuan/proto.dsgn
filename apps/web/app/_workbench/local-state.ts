@@ -1,4 +1,4 @@
-import { cloudEndpoint, cloudFetch, cloudWorkbenchEnabled } from '../../src/runtime/workbench-cloud';
+import { cloudEndpoint, cloudFetch, cloudWorkbenchEnabled, isDesktopWorkbench, protoCloudOrigin } from '../../src/runtime/workbench-cloud';
 
 type LocalKey = 'agent' | 'annotations' | 'board' | 'comments' | 'flow' | 'revisions';
 type Snapshot = { version: string | null; data: unknown };
@@ -7,9 +7,11 @@ const snapshots = new Map<string, Snapshot>();
 const loading = new Map<string, Promise<unknown>>();
 const writes = new Map<string, Promise<void>>();
 let accountGeneration = 0;
+let desktopAccount: string | undefined;
 
-export function resetWorkbenchSnapshots() {
+export function resetWorkbenchSnapshots(account?: string) {
   accountGeneration += 1;
+  desktopAccount = account;
   snapshots.clear();
   loading.clear();
   writes.clear();
@@ -37,13 +39,20 @@ export function applyRemoteSnapshot(
 }
 
 function endpoint(key: LocalKey, project?: string) {
-  if (cloudWorkbenchEnabled) return cloudEndpoint('state', { collection: key, project: project ?? '' });
-  return '/api/workbench/local-state/' + key + (project ? '?project=' + encodeURIComponent(project) : '');
+  if (cloudWorkbenchEnabled || (isDesktopWorkbench() && key !== 'agent')) {
+    return cloudEndpoint('state', { collection: key, project: project ?? '' });
+  }
+  const localProject = isDesktopWorkbench() && desktopAccount && project ? desktopAccount + '_' + project : project;
+  return '/api/workbench/local-state/' + key + (localProject ? '?project=' + encodeURIComponent(localProject) : '');
+}
+
+function requestFor(url: string) {
+  return cloudWorkbenchEnabled || url.startsWith(protoCloudOrigin + '/api/') ? cloudFetch : fetch;
 }
 
 async function writeSnapshot(url: string, version: string | null, data: unknown): Promise<Snapshot> {
   const body = JSON.stringify({ version, data });
-  const response = await (cloudWorkbenchEnabled ? cloudFetch : fetch)(url, {
+  const response = await requestFor(url)(url, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body,
@@ -65,10 +74,10 @@ export async function loadLocalState<T>(key: LocalKey, legacyKey?: string, valid
 
   const generation = accountGeneration;
   const request = (async () => {
-    const response = await (cloudWorkbenchEnabled ? cloudFetch : fetch)(url, { cache: 'no-store' });
+    const response = await requestFor(url)(url, { cache: 'no-store' });
     if (!response.ok) throw new Error('Could not read the local Workbench.');
     let snapshot: Snapshot = await response.json();
-    if (!cloudWorkbenchEnabled && snapshot.version === null && legacyKey) {
+    if (url.startsWith('/api/workbench/local-state/') && snapshot.version === null && legacyKey) {
       let legacy: T | null = null;
       try { legacy = JSON.parse(localStorage.getItem(legacyKey) ?? 'null'); } catch { /* Invalid legacy data stays untouched. */ }
       if (legacy !== null && (!valid || valid(legacy))) {

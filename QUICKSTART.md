@@ -31,10 +31,13 @@ corepack pnpm tools-dev stop
 
 Use the web origin printed by the server if you start on another port. See the [daemon data-directory contract](AGENTS.md#daemon-data-directory-contract) for project storage.
 
-## Connect your Mac to Proto Cloud
+## Use Proto on your Mac
 
-In Proto Cloud, open **AI accounts** and select **Sign in** beside your provider. Choose **Open Proto Local Agent** and allow the browser to open the macOS app. If the app is missing, expand **Set up Proto Local Agent on macOS** in that dialog and follow the Terminal instructions. Setup requires Node.js 24 and Xcode Command Line Tools.
+If the Mac app is missing, open [Proto Cloud](https://proto-dsgn-cloud.vercel.app/?signin=1), open a provider's **Sign in** dialog, and choose **Open Proto Local Agent**. Expand **Set up Proto Local Agent on macOS** for the Terminal command. Setup requires Node.js 24 and Xcode Command Line Tools.
 
-In Proto Local Agent, set up the provider and complete sign-in in your browser. Return to Proto Cloud and use **Connect in browser tab**, then choose **Allow connection** and keep the Local Agent tab open. **Use browser access** is also available in browsers that let Proto Cloud reach the local agent directly. Antigravity uses Google's separately installed CLI (v1.5.22 or newer).
+1. Open **Proto Local Agent** from Applications and sign in with your Proto account. New users can create an account in the app.
+2. Open **AI accounts** and sign in to your provider. The app uses the agent on your Mac. Antigravity uses Google's separately installed CLI (v1.5.22 or newer).
+3. Return to the dashboard in the app to create or open projects. Project data is saved to your cloud workspace. Chat history stays on this Mac.
+4. To share a screen, select **Share → Publish** in the project and copy the link. Anyone with the link can view the published version in a browser, even after you close the app.
 
-A recipient can open Proto Cloud and sign in with their own account. Workspace files require a workspace invite. **Skip for now** opens the dashboard without connecting a local agent.
+The Terminal-installed Mac launcher is updated by rerunning its setup command. In-app updates require a packaged desktop release configured with a Proto release feed. The packaged updater checks for a newer version when the app runs and offers the downloaded update in the app.

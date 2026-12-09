@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import { WORKBENCH_SUBSCRIPTION_PROVIDERS, type WorkbenchSubscriptionProvider } from '@open-design/contracts';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
-import { cloudWorkbenchEnabled } from '../../src/runtime/workbench-cloud';
+import { cloudWorkbenchEnabled, isDesktopWorkbench } from '../../src/runtime/workbench-cloud';
 import type { WorkbenchAgentId } from './agent-options';
 import { LOCAL_AI_ONBOARDED_KEY, LocalAiOnboarding } from './local-ai-onboarding';
 import { ProjectWorkbenchEntry } from './project-entry';
@@ -41,12 +41,12 @@ export function WorkbenchEntry() {
         signin,
         localAgent: signin ? WORKBENCH_SUBSCRIPTION_PROVIDERS.find(id => id === params.get('agent')) ?? null : null,
       });
-      if (!cloudWorkbenchEnabled && (signin || !alreadyOnboarded)) {
+      if (!cloudWorkbenchEnabled && !isDesktopWorkbench() && (signin || !alreadyOnboarded)) {
         setShowAiOnboarding(true);
       }
     }
     readRoute();
-    if (cloudWorkbenchEnabled) {
+    if (cloudWorkbenchEnabled || isDesktopWorkbench()) {
       window.addEventListener('hashchange', readRoute);
       window.addEventListener('popstate', readRoute);
       return () => {
@@ -79,8 +79,10 @@ export function WorkbenchEntry() {
   }
 
   if (!route) return <ProtoLoadingOverlay variant="fullscreen" label="Starting proto.dsgn…" />;
-  if (cloudWorkbenchEnabled) {
-    return <CloudEntry project={route.project} share={route.share} invite={route.invite} signin={route.signin} showFiles={route.showFiles} />;
+  const desktop = isDesktopWorkbench();
+  if (cloudWorkbenchEnabled || desktop) {
+    return <CloudEntry project={route.project} share={route.share} invite={route.invite} signin={route.signin}
+      showFiles={route.showFiles} desktop={desktop} initialProvider={route.localAgent} />;
   }
   if (route.projects) return <ProjectsApp />;
   if (showAiOnboarding) {

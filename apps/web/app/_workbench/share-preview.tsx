@@ -2,14 +2,16 @@
 
 import { useRef, useState } from 'react';
 import { Button } from './arc/button';
-import { cloudJson, cloudRequest } from '../../src/runtime/workbench-cloud';
+import { bundlePreviewProject } from '@open-design/tailwind-ast-engine';
+import { getBrowserEsbuild } from '../../src/canvas-v2/esbuild-browser';
+import { cloudJson, cloudRequest, isDesktopWorkbench, protoCloudOrigin } from '../../src/runtime/workbench-cloud';
 import styles from './cloud-entry.module.css';
 import shell from './workbench.module.css';
 
 type Share = { token: string; revision_id: number };
 
-export function SharePreview({ project, revision, entry, disabled }: {
-  project: string; revision: number; entry: string; disabled: boolean;
+export function SharePreview({ project, revision, entry, disabled, files }: {
+  project: string; revision: number; entry: string; disabled: boolean; files: Record<string, string>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -34,7 +36,19 @@ export function SharePreview({ project, revision, entry, disabled }: {
     setError('');
     setStatus('');
     try {
-      const result = await cloudRequest<{ token: string }>('share', params, cloudJson('POST', { revision, entry }));
+      let html: string | undefined;
+      if (isDesktopWorkbench() && /\.[jt]sx$/i.test(entry)) {
+        const preview = await bundlePreviewProject({
+          files,
+          entryFile: entry === 'src/App.tsx' && files['src/main.tsx'] ? 'src/main.tsx' : entry,
+          ...(files['src/globals.css'] ? { globalCss: files['src/globals.css'] } : {}),
+          esbuild: await getBrowserEsbuild(),
+          instrument: false,
+        });
+        if (!preview.ok || !preview.html) throw new Error('This screen could not be built. Fix the preview before publishing.');
+        html = preview.html;
+      }
+      const result = await cloudRequest<{ token: string }>('share', params, cloudJson('POST', { revision, entry, html }));
       setShare({ token: result.token, revision_id: revision });
       setStatus('Preview link is ready.');
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not publish this preview.'); }
@@ -54,7 +68,7 @@ export function SharePreview({ project, revision, entry, disabled }: {
   }
 
   const link = share && typeof window !== 'undefined'
-    ? new URL('/#share=' + encodeURIComponent(share.token), window.location.origin).href : '';
+    ? new URL('/#share=' + encodeURIComponent(share.token), isDesktopWorkbench() ? protoCloudOrigin : window.location.origin).href : '';
 
   async function copy() {
     try {
