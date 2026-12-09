@@ -6,7 +6,7 @@
   .root:focus-within { border-color: var(--accent); }
 }
 .root[data-disabled] { opacity: .6; }
-.field { position: relative; padding: 13px var(--prompt-box-inset, 12px) 0; }
+.field { position: relative; padding: var(--prompt-box-inset, 13px) var(--prompt-box-inset, 12px) 0; }
 .fieldInner { position: relative; overflow: hidden; }
 .placeholder { pointer-events: none; position: absolute; inset: 0 0 auto; display: grid; color: var(--muted); line-height: 24px; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
