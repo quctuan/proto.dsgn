@@ -30,6 +30,7 @@ import { DashboardProjectCard, projectHref } from './dashboard-project-card';
 import { ProjectMutationDialog } from './project-mutation-dialog';
 import { SharePreview } from './share-preview';
 import { copyTextToClipboard } from './export-utils';
+import { StarfieldButton } from './starfield-button';
 import { readProjectRecents, recordProjectVisit } from './project-recents';
 import { LOCAL_AI_ONBOARDED_KEY, LocalAiOnboarding } from './local-ai-onboarding';
 import { loadLocalState, resetWorkbenchSnapshots, syncDesktopProject } from './local-state';
@@ -861,10 +862,10 @@ function ProjectList({
       <main className={styles.dashboardContent} aria-labelledby="dashboard-projects-heading">
         <header className={styles.dashboardTopbar}>
           <span><Folder size={16} aria-hidden="true" />{workspaceName}</span>
-          {view !== 'trash' && <button type="button" className={styles.projectCta} ref={newProjectButton} disabled={!workspaces || busy || projectBusy}
+          {view !== 'trash' && <StarfieldButton ref={newProjectButton} disabled={!workspaces || busy || projectBusy}
             onClick={() => { setCreatingWorkspace(false); setCreatingProject(true); }}>
             <Plus size={17} aria-hidden="true" /> New project
-          </button>}
+          </StarfieldButton>}
         </header>
         <div className={styles.dashboardBody}>
           <h1 id="dashboard-projects-heading" className={styles.headingTitle}>{heading}</h1>
