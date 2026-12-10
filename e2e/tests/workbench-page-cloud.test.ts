@@ -50,7 +50,8 @@ function mockServices(rpc: Record<string, unknown>, completion?: unknown) {
 async function request(action: string, body: unknown, pageParam?: string, method = 'POST') {
   const params = new URLSearchParams({ action, project, ...(pageParam ? { page: pageParam } : {}) });
   return fetchHttp(`${origin}/api/workbench-cloud?${params}`, {
-    method, headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    method, headers: { Authorization: 'Bearer fixture', 'Content-Type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
 
@@ -60,6 +61,21 @@ function rpcCalls() {
 }
 
 describe('Cloud Page Builder and Share Preview', () => {
+  it('streams a saved Page history above the buffered response limit', async () => {
+    const content = {
+      pageId: page, version: leaseId, headRevisionId: 2,
+      revisions: [1, 2].map(id => ({ id, label: `Revision ${id}`, snapshot: snapshot('Thanh toán '.repeat(210_000)) })),
+    };
+    expect(Buffer.byteLength(JSON.stringify(content))).toBeGreaterThan(4_500_000);
+    mockServices({ proto_read_workbench_pages: content });
+    const result = await request('pages', undefined, page, 'GET');
+    expect(result.status).toBe(200);
+    expect(result.headers.get('cache-control')).toBe('private, no-store');
+    expect(result.headers.get('content-length')).toBeNull();
+    expect(result.headers.get('transfer-encoding')).toBe('chunked');
+    await expect(result.json()).resolves.toEqual(content);
+  });
+
   it('returns a first Build candidate without calling a state mutation', async () => {
     const flow = {
       version: 1, spec: 'Confirm payment', removedBranches: [],

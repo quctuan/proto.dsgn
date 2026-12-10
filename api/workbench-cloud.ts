@@ -500,7 +500,14 @@ export default async function handler(req: Request, res: ServerResponse) {
         const result = await rpc<WorkbenchPageIndexResponse | WorkbenchPageContentResponse>(
           session, 'proto_read_workbench_pages', { p_project: projectId, p_page: page },
         );
-        res.end(JSON.stringify(result));
+        const json = JSON.stringify(result);
+        if (page === null) {
+          res.end(json);
+        } else {
+          // A stored Page history can exceed Vercel's buffered response limit.
+          res.write(json);
+          res.end();
+        }
         return;
       }
       if (method === 'POST') {
