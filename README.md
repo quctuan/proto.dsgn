@@ -1,11 +1,23 @@
 # proto.dsgn
 
-proto.dsgn is a local workbench for designing, testing, and handing off interactive web prototypes. Arrange screens, map user flows, and edit the real HTML in a single Dark Mode workspace.
+proto.dsgn is a design workbench for creating, editing, and sharing interactive web prototypes with your own AI accounts. Bring screens, user flows, source code, and feedback into one workspace, then export the result or publish a browser preview.
 
-- **Preview and Screens** let you run the prototype at different viewport sizes or arrange frames and sections on a canvas. Export HTML or copy a screen to Figma as editable layers.
-- **User Flow** turns a structured Markdown spec into a diagram with screen thumbnails and labeled branches. Open a screen in Preview, edit the graph, and save its layout with the project.
-- **Visual Edit and Code** edit the same prototype files. Saved visual changes update the relevant thumbnail, and version history lets you inspect earlier edits.
-- **Comments and Agent** keep feedback tied to canvas positions. Add a comment or selected UI elements to a draft for your local Codex session.
+## Features
+
+- **AI-assisted creation and editing.** Connect ChatGPT through Codex, Claude, or Antigravity with Proto Local Agent. Choose a default agent and send prompts with selected UI elements or canvas comments as context.
+- **Interactive previews.** Run screens at different viewport sizes and test navigation and interactions directly in Preview.
+- **Screen canvas.** Arrange screens in frames and sections, organize the board, and leave comments at specific canvas positions.
+- **User flow diagrams.** Generate a flow from a structured Markdown spec, with screen thumbnails, labeled branches, and business steps. Edit the graph, save its layout, and open linked screens in Preview.
+- **Visual editing and source code.** Change supported text, styles, and attributes with Visual Edit, or edit source files in Code. Save changes to the prototype and refresh the corresponding screen thumbnails.
+- **Version history.** Browse saved versions, rename or bookmark milestones, and return to an earlier version.
+- **Design and code handoff.** Copy supported screens to Figma as editable layers, download source files as a ZIP, or copy code as a prompt.
+- **Published previews.** In cloud projects, publish a saved screen version and share a link anyone can open in a browser. The published preview remains available after you close the app.
+
+## Choose your workspace
+
+**Proto Cloud + Local Agent:** Open [Proto Cloud](https://proto-dsgn-cloud.vercel.app/?signin=1) and connect Proto Local Agent on your Mac to use your AI accounts. Projects are saved to your cloud workspace; chat history stays on your Mac. The desktop app also keeps local project copies. See [Mac setup](QUICKSTART.md#use-proto-on-your-mac) for installation and provider requirements.
+
+**Local development:** Run the workbench from this repository to explore the included demos or open a local project. Agent actions require a connected, authenticated local agent. The local demo and cloud workspace use different project storage and sharing paths.
 
 ## Run locally
 
@@ -22,7 +34,7 @@ Open [Workbench](http://127.0.0.1:5175/workbench-demo) for Atlas Field Guide. To
 corepack pnpm demo:checkout http://127.0.0.1:5175
 ```
 
-The demo creates a local project with its own HTML screens and PO spec. In **User Flow**, choose **Generate user flow**, then select `checkout-spec.md`. Projects backed by local files open at `/workbench-demo?project=<project-id>`. Agent actions require an authenticated local Codex installation.
+The demo creates a local project with its own HTML screens and PO spec. In **User Flow**, choose **Generate user flow**, then select `checkout-spec.md`. Projects backed by local files open at `/workbench-demo?project=<project-id>`. For the local demo, Agent actions use an authenticated local Codex installation.
 
 New projects enable the **proto.dsgn UI Quality** preset by default. The Agent applies
 [Jakub Krehel’s UI skills](https://jakub.kr/skills) when building or editing an
