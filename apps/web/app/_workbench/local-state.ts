@@ -1,9 +1,14 @@
-import { WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS } from '@open-design/contracts';
+import {
+  isWorkbenchPageId, WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS,
+  type WorkbenchPageContentResponse, type WorkbenchPageIndexResponse,
+} from '@open-design/contracts';
 import { cloudEndpoint, cloudFetch, cloudRequest, cloudWorkbenchEnabled, isDesktopWorkbench, protoCloudOrigin } from '../../src/runtime/workbench-cloud';
 
-type LocalKey = 'agent' | 'annotations' | 'board' | 'comments' | 'flow' | 'revisions';
+type PageLegacyKey = 'board' | 'flow' | 'revisions';
+type LocalKey = PageLegacyKey | 'agent' | 'annotations' | 'comments';
 type Snapshot = { version: string | null; data: unknown };
 type ArchiveCollection = typeof WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS[number];
+type PageArchiveCollection = 'page-index' | `page:${string}`;
 type ArchiveProject = { id: string; title: string; entry_file: string; updated_at: string; workspace_id?: string | null };
 
 const snapshots = new Map<string, Snapshot>();
@@ -11,13 +16,27 @@ const loading = new Map<string, Promise<unknown>>();
 const writes = new Map<string, Promise<void>>();
 let accountGeneration = 0;
 let desktopAccount: string | undefined;
+let accountRequests = new AbortController();
 
 export function resetWorkbenchSnapshots(account?: string) {
   accountGeneration += 1;
+  accountRequests.abort();
+  accountRequests = new AbortController();
   desktopAccount = account;
   snapshots.clear();
   loading.clear();
   writes.clear();
+}
+
+export function workbenchSessionSignal() {
+  return accountRequests.signal;
+}
+
+export function workbenchSessionGuard() {
+  const generation = accountGeneration;
+  return () => {
+    if (accountGeneration !== generation) throw new Error('The workspace session changed.');
+  };
 }
 
 export function getSnapshotVersion(key: LocalKey, project?: string): string | null {
@@ -53,6 +72,42 @@ function requestFor(url: string) {
   return cloudWorkbenchEnabled || url.startsWith(protoCloudOrigin + '/api/') ? cloudFetch : fetch;
 }
 
+export function cloudPagesBackendUnavailable(status: number, detail: { error?: string; code?: string } | null) {
+  return !detail?.code && ((status === 404 && detail?.error === 'Cloud workspace route not found.')
+    || (status === 503 && detail?.error === 'Pages are unavailable until the workspace database is updated.'));
+}
+
+/** Read migration inputs without importing browser state into the legacy store. */
+export async function readLegacyPageState(
+  key: PageLegacyKey,
+  project?: string,
+  browserKey?: string,
+): Promise<{ durable: unknown; browser: unknown }> {
+  const url = endpoint(key, project);
+  const checkSession = workbenchSessionGuard();
+  const signal = workbenchSessionSignal();
+  await writes.get(url)?.catch(() => {});
+  checkSession();
+  const response = await requestFor(url)(url, { cache: 'no-store', signal });
+  if (!response.ok) throw new Error(`Could not read legacy ${key}. Reload the project and try again.`);
+  const snapshot = await response.json() as Snapshot;
+  checkSession();
+  if (!snapshot || (snapshot.version !== null && typeof snapshot.version !== 'string') || snapshot.data === undefined
+    || (snapshot.version === null) !== (snapshot.data === null)) {
+    throw new Error(`Could not verify legacy ${key}. Reload the project and try again.`);
+  }
+  if (snapshot.data !== null || !browserKey) return { durable: snapshot.data, browser: null };
+  const raw = window.localStorage.getItem(browserKey);
+  if (raw === null) return { durable: null, browser: null };
+  try {
+    const browser: unknown = JSON.parse(raw);
+    if (browser === null) throw new Error('Missing saved data.');
+    return { durable: null, browser };
+  } catch {
+    throw new Error(`Saved browser ${key} could not be read. Page migration has not started.`);
+  }
+}
+
 async function writeSnapshot(url: string, version: string | null, data: unknown, signal?: AbortSignal): Promise<Snapshot> {
   const body = JSON.stringify({ version, data });
   const response = await requestFor(url)(url, {
@@ -69,7 +124,9 @@ async function writeSnapshot(url: string, version: string | null, data: unknown,
   return { version: (await response.json()).version, data };
 }
 
-async function writeProjectArchive(project: string, key: ArchiveCollection | 'project', read: () => Promise<unknown>, signal?: AbortSignal) {
+async function writeProjectArchive(
+  project: string, key: ArchiveCollection | PageArchiveCollection | 'project', read: (previous: unknown) => Promise<unknown>, signal?: AbortSignal,
+) {
   const account = desktopAccount;
   if (!account || !isDesktopWorkbench()) return;
   const generation = accountGeneration;
@@ -78,12 +135,18 @@ async function writeProjectArchive(project: string, key: ArchiveCollection | 'pr
   const pending = writes.get(url);
   const operation = (pending ?? Promise.resolve()).catch(() => {}).then(async () => {
     signal?.throwIfAborted();
+    if (accountGeneration !== generation) return;
     const response = await fetch(url, { cache: 'no-store', signal });
+    if (key === 'page-index' && response.status === 400
+      && (await response.json().catch(() => null))?.error === 'Invalid Workbench project archive.') {
+      return; // A daemon from before Pages can still mirror the legacy collections.
+    }
     if (!response.ok) throw new Error('Could not read the local project copy.');
     const previous = await response.json() as Snapshot;
     // Read the authoritative snapshot after the local version. Another window
     // that writes first will invalidate this update through the local CAS.
-    const data = await read();
+    if (accountGeneration !== generation) return;
+    const data = await read(previous.data);
     if (accountGeneration !== generation || data === null) return;
     await writeSnapshot(url, previous.version, data, signal);
   });
@@ -100,12 +163,51 @@ function syncProjectCollection(project: string, key: ArchiveCollection, signal?:
   }, signal);
 }
 
+/** Desktop mirrors each authoritative Page document with the local archive's CAS. */
+export async function syncDesktopWorkbenchPages(project: string, options: { pageId?: string; signal?: AbortSignal } = {}) {
+  if (!desktopAccount || !isDesktopWorkbench()) return;
+  const { pageId } = options;
+  const accountSignal = workbenchSessionSignal();
+  const signal = options.signal ? AbortSignal.any([options.signal, accountSignal]) : accountSignal;
+  const checkSession = workbenchSessionGuard();
+  const syncPage = (id: string) => writeProjectArchive(project, `page:${id}`, async previous => {
+    const content = await cloudRequest<WorkbenchPageContentResponse>('pages', { project, page: id }, { signal });
+    if (content.pageId !== id || !isWorkbenchPageId(content.version) || !Array.isArray(content.revisions)) {
+      throw new Error('Could not verify the Page content for the local copy.');
+    }
+    return (previous as WorkbenchPageContentResponse | null)?.version === content.version ? null : content;
+  }, signal);
+  if (pageId) return syncPage(pageId);
+  return writeProjectArchive(project, 'page-index', async previous => {
+    const response = await cloudFetch(cloudEndpoint('pages', { project }), { signal });
+    if (!response.ok) {
+      const detail = await response.json().catch(() => null) as { error?: string; code?: string } | null;
+      if (previous === null && cloudPagesBackendUnavailable(response.status, detail)) return null;
+      throw new Error(detail?.error ?? 'Could not read the Page list for the local copy.');
+    }
+    const { pageIndex } = await response.json() as WorkbenchPageIndexResponse;
+    if (pageIndex === null) return null;
+    if (!isWorkbenchPageId(pageIndex?.version) || !Array.isArray(pageIndex.pages)
+      || !pageIndex.pages.every(page => isWorkbenchPageId(page?.pageId))) {
+      throw new Error('Could not verify the Page list for the local copy.');
+    }
+    // Populate the referenced content before making the index visible in the archive.
+    // Sequential reads bound how much revision history the Desktop holds at a time.
+    for (const page of pageIndex.pages) {
+      checkSession();
+      await syncPage(page.pageId);
+    }
+    return (previous as WorkbenchPageIndexResponse['pageIndex'])?.version === pageIndex.version ? null : pageIndex;
+  }, signal);
+}
+
 export async function syncDesktopProject(project: ArchiveProject, signal?: AbortSignal) {
   if (!desktopAccount || !isDesktopWorkbench()) return;
   const { id, title, entry_file, updated_at, workspace_id } = project;
   await Promise.all([
     writeProjectArchive(id, 'project', async () => ({ id, title, entry_file, updated_at, workspace_id }), signal),
     ...WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS.map(key => syncProjectCollection(id, key, signal)),
+    syncDesktopWorkbenchPages(id, { signal }),
   ]);
 }
 

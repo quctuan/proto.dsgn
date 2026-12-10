@@ -9,7 +9,10 @@ import { StackIcon as Layers } from '@phosphor-icons/react/dist/ssr/Stack';
 import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
 import { SparkleIcon as Sparkles } from '@phosphor-icons/react/dist/ssr/Sparkle';
 import { TrashIcon as Trash2 } from '@phosphor-icons/react/dist/ssr/Trash';
-import type { WorkspaceCollabContext } from '@open-design/contracts';
+import { isWorkbenchPageDocument, type WorkspaceCollabContext } from '@open-design/contracts';
+import { atlasScreens, screenFile, screenName } from '../../app/_workbench/fixture';
+import { useWorkbenchPageDraft } from '../../app/_workbench/use-workbench-pages';
+import type { PageContentFence, WorkbenchPageDocumentBinding } from '../../app/_workbench/workbench-pages-client';
 import type { ProjectFile } from '../types';
 import { fetchProjectFileText, writeProjectTextFileDetailed } from '../providers/registry';
 import { emptyFlow, flowChanges, proposeFlow, readUserFlow, USER_FLOW_FILE, type FlowBranch, type FlowScreen, type FlowStep, type UserFlow } from './model';
@@ -24,6 +27,34 @@ interface Props {
   screens: FlowScreen[];
   workspaceContext?: WorkspaceCollabContext | null;
   openScreen: (id: string) => void;
+  pageAdapter?: UserFlowPageAdapter;
+}
+
+export interface UserFlowPageAdapter extends WorkbenchPageDocumentBinding {
+  sourceFiles: Readonly<Record<string, string>>;
+  openAgent?: () => void;
+}
+
+function readPageFlow(projectId: string, raw: string, screens: FlowScreen[]): UserFlow {
+  if (projectId === 'atlas') {
+    const graph: unknown = JSON.parse(raw);
+    if (isWorkbenchPageDocument(graph) && isWorkbenchPageDocument(graph.positions)
+      && Array.isArray(graph.decisions) && Array.isArray(graph.links)) {
+      const { positions, decisions, links } = graph;
+      const steps = atlasScreens.map((key, index) => {
+        const file = screenFile(key);
+        const screenId = screens.find(screen => screen.id === file || screen.id === key)?.id ?? file;
+        return { id: key, kind: 'screen', label: screenName(key), hint: file, screenId, candidates: [screenId],
+          position: positions[key] ?? { x: index * 545, y: 0 } };
+      });
+      const decisionSteps = decisions.map(decision => {
+        if (!isWorkbenchPageDocument(decision)) throw new Error('Invalid Atlas flow.');
+        return { ...decision, kind: 'business', hint: '', screenId: null, candidates: [] };
+      });
+      return readUserFlow(JSON.stringify({ ...emptyFlow, steps: [...steps, ...decisionSteps], branches: links }));
+    }
+  }
+  return readUserFlow(raw);
 }
 
 type StepNode = Node<{ step: FlowStep }, 'step'>;
@@ -67,7 +98,11 @@ function StepCard({ data: { step }, selected }: NodeProps<StepNode>) {
 }
 const nodeTypes = { step: StepCard };
 
-export function UserFlowWorkspace({ active, projectId, files, browserStorageKey, renderThumbnail, screens, workspaceContext, openScreen }: Props) {
+export function UserFlowWorkspace(props: Props) {
+  return <UserFlowWorkspaceContent key={props.pageAdapter?.scopeKey} {...props} />;
+}
+
+function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey, renderThumbnail, screens, workspaceContext, openScreen, pageAdapter }: Props) {
   const [flow, setFlow] = useState<UserFlow>(emptyFlow);
   const [ready, setReady] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -84,6 +119,8 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
   const [nextTarget, setNextTarget] = useState('');
   const [nextLabel, setNextLabel] = useState('');
   const baseline = useRef<string>();
+  const pageBase = useRef<PageContentFence>();
+  const lastPageWrite = useRef<{ from: string; to: string }>();
   const writeInProgress = useRef(false);
   const editCount = useRef(0);
   const specRequest = useRef(0);
@@ -92,13 +129,15 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
   const buttonRef = useRef<HTMLButtonElement>(null);
   const storedFile = files.some(file => file.name === USER_FLOW_FILE);
   const [unreadableFlow, setUnreadableFlow] = useState(false);
+  const [canvasVersion, setCanvasVersion] = useState(0);
+  const readOnly = pageAdapter !== undefined && (!pageAdapter.save || !pageAdapter.base);
   const context = useMemo(() => ({ screens, openScreen, renderThumbnail }), [screens, openScreen, renderThumbnail]);
   const selectedStep = selection?.type === 'step' ? flow.steps.find(step => step.id === selection.id) : undefined;
   const selectedBranch = selection?.type === 'branch' ? flow.branches.find(branch => branch.id === selection.id) : undefined;
   const changes = useMemo(() => proposal ? flowChanges(flow, proposal) : [], [flow, proposal]);
 
   useEffect(() => {
-    if (!active || ready) return;
+    if (pageAdapter || !active || ready) return;
     const abort = new AbortController();
     async function load() {
       try {
@@ -121,9 +160,48 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
     }
     void load();
     return () => abort.abort();
-  }, [active, browserStorageKey, projectId, ready, storedFile, workspaceContext]);
+  }, [active, browserStorageKey, projectId, ready, storedFile, workspaceContext, pageAdapter]);
+
+  function pageSource(adapter: UserFlowPageAdapter) {
+    if (adapter.document !== null) return JSON.stringify(adapter.document, null, 2) + '\n';
+    return Object.hasOwn(adapter.sourceFiles, USER_FLOW_FILE) ? adapter.sourceFiles[USER_FLOW_FILE] : undefined;
+  }
+
+  function hydratePageFlow(raw: string | undefined) {
+    baseline.current = raw;
+    setNotice('');
+    setSelection(undefined);
+    setMeasurements({});
+    setCanvasVersion(value => value + 1);
+    try {
+      setFlow(raw === undefined ? emptyFlow : readPageFlow(projectId, raw, screens));
+      setUnreadableFlow(false);
+      setError('');
+    } catch {
+      setFlow(emptyFlow);
+      setUnreadableFlow(true);
+      setError('Could not read the saved flow. Reload the Page to retry.');
+    }
+    setReady(true);
+  }
+
+  useEffect(() => {
+    if (!pageAdapter || dirty || saving) return;
+    const incoming = pageAdapter.base;
+    const ownWrite = lastPageWrite.current;
+    if (incoming && incoming.pageVersion === ownWrite?.from) return;
+    pageBase.current = incoming;
+    if (incoming && incoming.pageVersion === ownWrite?.to) {
+      lastPageWrite.current = undefined;
+      return;
+    }
+    const raw = pageSource(pageAdapter);
+    if (ready && raw === baseline.current) return;
+    hydratePageFlow(raw);
+  }, [pageAdapter, dirty, saving, ready]);
 
   function edit(change: (previous: UserFlow) => UserFlow) {
+    if (readOnly) return;
     editCount.current++;
     setFlow(change);
     setDirty(true);
@@ -178,14 +256,22 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
   }
 
   async function save() {
-    if (writeInProgress.current) return;
+    if (writeInProgress.current || readOnly || unreadableFlow) return false;
+    if (!dirty) return true;
     writeInProgress.current = true;
     setSaving(true);
     setError('');
     const savedEditCount = editCount.current;
     const serialized = JSON.stringify(flow, null, 2) + '\n';
     try {
-      if (browserStorageKey) localStorage.setItem(browserStorageKey, serialized);
+      if (pageAdapter?.save && pageBase.current) {
+        const base = pageBase.current;
+        // The model is serialized to keep the existing document format.
+        const receipt = await pageAdapter.save(JSON.parse(serialized), base);
+        lastPageWrite.current = { from: base.pageVersion, to: receipt.pageVersion };
+        pageBase.current = { pageId: receipt.pageId, pageVersion: receipt.pageVersion, baseRevisionId: receipt.headRevisionId };
+      } else if (pageAdapter) throw new Error('Could not verify the Page version. Reload and try again.');
+      else if (browserStorageKey) localStorage.setItem(browserStorageKey, serialized);
       else {
         const result = await writeProjectTextFileDetailed(projectId, USER_FLOW_FILE, serialized, {
           expectedContent: baseline.current,
@@ -195,15 +281,29 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
         if (!result.ok) throw new Error(result.message);
       }
       baseline.current = serialized;
-      setDirty(editCount.current !== savedEditCount);
-      setNotice('Flow saved to this project.');
+      const saved = editCount.current === savedEditCount;
+      setDirty(!saved);
+      setNotice(pageAdapter ? 'Flow saved to this Page.' : 'Flow saved to this project.');
+      return saved;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save the flow.');
+      return false;
     } finally {
       writeInProgress.current = false;
       setSaving(false);
     }
   }
+
+  function discard() {
+    if (!pageAdapter || writeInProgress.current) return false;
+    pageBase.current = pageAdapter.base;
+    lastPageWrite.current = undefined;
+    setDirty(false);
+    hydratePageFlow(pageSource(pageAdapter));
+    return true;
+  }
+
+  useWorkbenchPageDraft(pageAdapter, { dirty, saving, save, discard });
 
   function apply(next: UserFlow) {
     edit(previous => ({ ...next, viewport: previous.viewport }));
@@ -234,7 +334,8 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
     const request = ++specRequest.current;
     setLoadingSpec(Boolean(path));
     if (!path) return;
-    const source = await fetchProjectFileText(projectId, path, { cache: 'no-store', workspaceContext });
+    const source = pageAdapter ? Object.hasOwn(pageAdapter.sourceFiles, path) ? pageAdapter.sourceFiles[path] ?? null : null
+      : await fetchProjectFileText(projectId, path, { cache: 'no-store', workspaceContext });
     if (request !== specRequest.current) return;
     setLoadingSpec(false);
     if (source === null) { setSpecError('Could not read this spec. You can paste it below.'); return; }
@@ -259,13 +360,14 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
       <div className={styles.identity}><GitBranch size={19} aria-hidden="true" /><div><h2>User Flow</h2>{nodes.length > 0 && <span>{nodes.length} steps · {edges.length} connections</span>}</div></div>
       <div className={styles.toolbarActions}>
         {dirty && <span className={styles.unsaved}>Unsaved changes</span>}
-        <button ref={buttonRef} type="button" disabled={!ready || saving || unreadableFlow} onClick={() => {
+        {pageAdapter && error && dirty && <button type="button" disabled={saving} onClick={discard}>Discard changes</button>}
+        {!readOnly && <button ref={buttonRef} type="button" disabled={!ready || saving || unreadableFlow} onClick={() => {
           setSpec(flow.spec);
           setSpecFile('');
           setSpecError('');
           specDialog.current?.showModal();
-        }}><Sparkles size={15} aria-hidden="true" />{nodes.length ? 'Regenerate' : 'Generate user flow'}</button>
-        {nodes.length > 0 && <button type="button" className={styles.primary} disabled={!dirty || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save flow'}</button>}
+        }}><Sparkles size={15} aria-hidden="true" />{nodes.length ? 'Regenerate' : 'Generate user flow'}</button>}
+        {!readOnly && (nodes.length > 0 || dirty) && <button type="button" className={styles.primary} disabled={!dirty || saving || unreadableFlow} onClick={() => void save()}>{saving ? 'Saving…' : 'Save flow'}</button>}
       </div>
     </header>
     {(error || notice) && <p className={styles.status} role={error ? 'alert' : 'status'}>{error || notice}</p>}
@@ -273,6 +375,7 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
       <div className={styles.canvas}>
         {active && nodes.length > 0 ? <ScreenContext.Provider value={context}>
           <ReactFlow<StepNode>
+            key={canvasVersion}
             nodes={nodes} edges={edges} nodeTypes={nodeTypes} colorMode="dark"
             onNodesChange={moveNodes}
             onEdgesChange={changes => {
@@ -283,7 +386,8 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
             onPaneClick={() => setSelection(undefined)}
             onConnect={({ source, target }) => addBranch(source, target)} isValidConnection={validConnection}
             onDelete={({ edges: removed }) => { const branch = flow.branches.find(edge => edge.id === removed[0]?.id); if (branch) removeBranch(branch); }}
-            onBeforeDelete={async ({ nodes: removed }) => removed.length === 0}
+            onBeforeDelete={async ({ nodes: removed }) => !readOnly && removed.length === 0}
+            nodesDraggable={!readOnly} nodesConnectable={!readOnly}
             onMoveEnd={(_, viewport) => {
               if (flow.viewport?.x === viewport.x && flow.viewport?.y === viewport.y && flow.viewport?.zoom === viewport.zoom) return;
               edit(previous => ({ ...previous, viewport }));
@@ -296,11 +400,12 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
           </ReactFlow>
         </ScreenContext.Provider> : ready && !unreadableFlow && <div className={styles.empty}>
           <GitBranch size={25} aria-hidden="true" />
-          <h3>Build a flow from a spec</h3>
-          <p>Choose a project spec or paste its steps and decisions. Matched screens appear on the canvas.</p>
+          <h3>{pageAdapter ? 'No flow yet' : 'Build a flow from a spec'}</h3>
+          {pageAdapter?.openAgent && <button type="button" onClick={pageAdapter.openAgent}>Open Agent</button>}
+          {!pageAdapter && <p>Choose a project spec or paste its steps and decisions. Matched screens appear on the canvas.</p>}
         </div>}
       </div>
-      {(selectedStep || selectedBranch) && <aside className={styles.inspector} aria-label="Flow properties">
+      {!readOnly && (selectedStep || selectedBranch) && <aside className={styles.inspector} aria-label="Flow properties">
         <div className={styles.inspectorTitle}><h3>{selectedStep ? 'Step' : 'Connection'}</h3><button type="button" onClick={() => setSelection(undefined)}>Close</button></div>
         {selectedStep && <div className={styles.fields}>
           <label>Step label<input key={selectedStep.id} defaultValue={selectedStep.label} maxLength={120} onBlur={event => {
@@ -342,7 +447,9 @@ export function UserFlowWorkspace({ active, projectId, files, browserStorageKey,
     }}>
       <form className={styles.fields} onSubmit={event => { event.preventDefault(); generate(); }}>
         <h3 id="user-flow-spec-title">Generate user flow</h3>
-        <label>Project spec<select value={specFile} onChange={event => void loadSpec(event.target.value)}><option value="">Paste a spec</option>{files.filter(file => file.type !== 'dir' && /\.(?:md|txt)$/i.test(file.name)).map(file => <option key={file.name}>{file.name}</option>)}</select></label>
+        <label>{pageAdapter ? 'Page spec' : 'Project spec'}<select value={specFile} onChange={event => void loadSpec(event.target.value)}><option value="">Paste a spec</option>{(pageAdapter
+          ? Object.keys(pageAdapter.sourceFiles) : files.filter(file => file.type !== 'dir').map(file => file.name))
+          .filter(name => /\.(?:md|txt)$/i.test(name)).map(name => <option key={name}>{name}</option>)}</select></label>
         <label>Spec<textarea autoFocus disabled={loadingSpec} value={spec} onChange={event => setSpec(event.target.value)} rows={10} maxLength={30000} placeholder={'## Checkout\nCheckout -> Order confirmed : Payment accepted\nCheckout -> Payment failed : Card declined'} aria-describedby="user-flow-spec-help" /></label>
         <p id="user-flow-spec-help">Use headings or a numbered list for steps. Write branches as <code>Step → Next step : Condition</code>. Use <code>Screen: path.html</code> for a specific state or <code>Type: business</code> for a step without UI.</p>
         {specError && <p role="alert" className={styles.danger}>{specError}</p>}

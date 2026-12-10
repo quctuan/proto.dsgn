@@ -21,6 +21,7 @@ import { TextTIcon as Type } from '@phosphor-icons/react/dist/ssr/TextT';
 import { ArrowBendUpLeftIcon as Undo2 } from '@phosphor-icons/react/dist/ssr/ArrowBendUpLeft';
 import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
+import { isWorkbenchPageDocument, type WorkbenchPageDocument } from '@open-design/contracts';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { AnnotationComposer } from '../../src/annotations/AnnotationComposer';
 import { AnnotationCopyButton } from '../../src/annotations/AnnotationCopyButton';
@@ -46,6 +47,8 @@ import { prepareFigmaFrame } from './figma-export';
 import { ViewportPicker, viewportPreset, type ViewportId } from './viewport-picker';
 import styles from './screens-board.module.css';
 import { loadLocalState, saveLocalState } from './local-state';
+import { useWorkbenchPageDraft } from './use-workbench-pages';
+import type { PageContentFence, WorkbenchPageDocumentBinding } from './workbench-pages-client';
 
 type Tool = 'select' | 'pan' | 'text' | 'section' | 'comment';
 type Point = { x: number; y: number };
@@ -80,6 +83,7 @@ type Board = {
   notes: CanvasNote[];
   sections: Section[];
   pinAnchors?: Partial<Record<number, LegacyPinAnchor>>;
+  viewport?: { pan: Point; zoom: number | null };
 };
 const origin: Point = { x: 0, y: 0 };
 const plus = (a: Point, b: Point): Point => ({ x: a.x + b.x, y: a.y + b.y });
@@ -101,6 +105,75 @@ export function loadWorkbenchBoard(projectKey: string) {
     saved.frameOffsets && saved.names && Array.isArray(saved.sections) && Array.isArray(saved.notes)
   ), projectKey === 'atlas' ? undefined : projectKey);
 }
+
+function pageBoard(document: WorkbenchPageDocument | null, fallback: Board): Board {
+  if (document === null) return fallback;
+  const viewport = document.viewport;
+  if (!isWorkbenchPageDocument(document.frameOffsets) || !isWorkbenchPageDocument(document.names)
+    || !Array.isArray(document.sections) || !Array.isArray(document.notes)
+    || (viewport !== undefined && (!isWorkbenchPageDocument(viewport) || !isWorkbenchPageDocument(viewport.pan)
+      || typeof viewport.pan.x !== 'number' || typeof viewport.pan.y !== 'number'
+      || (viewport.zoom !== null && typeof viewport.zoom !== 'number')))) {
+    throw new Error('Could not read the saved Screens layout. Reload the Page to retry.');
+  }
+  return { ...fallback, ...document } as unknown as Board;
+}
+
+type FrameIdentity = { frameId: string; screenId: string; file?: string; route?: string; label?: string };
+
+export interface ScreensBoardPageAdapter extends WorkbenchPageDocumentBinding {
+  identifyFrame?: (screen: Screen) => FrameIdentity;
+  /** Supply a rendered document for a manifest route with its own preview runtime. */
+  renderFrame?: (screen: Screen) => string | undefined;
+  canAnnotate?: boolean;
+  /** Use a new request ID each time the shell targets the same frame. */
+  frameTarget?: { frameId: string; requestId: string };
+}
+
+type PendingLayout = {
+  body: string;
+  save: NonNullable<WorkbenchPageDocumentBinding['save']>;
+  report: (error?: unknown) => void;
+};
+
+function createLayoutWriter(base: PageContentFence | undefined) {
+  return {
+    base,
+    lastWriteFrom: undefined as string | undefined,
+    desired: undefined as PendingLayout | undefined,
+    saving: undefined as Promise<boolean> | undefined,
+    error: undefined as unknown,
+    flush(settle: () => void): Promise<boolean> {
+      if (this.saving) return this.saving;
+      if (!this.desired) return Promise.resolve(true);
+      if (!this.base) return Promise.resolve(false);
+      this.saving = Promise.resolve().then(async () => {
+        while (this.desired && this.base) {
+          const next = this.desired;
+          this.desired = undefined;
+          try {
+            const previous = this.base;
+            const receipt = await next.save(JSON.parse(next.body), previous);
+            this.lastWriteFrom = previous.pageVersion;
+            this.base = { pageId: receipt.pageId, pageVersion: receipt.pageVersion, baseRevisionId: receipt.headRevisionId };
+            this.error = undefined;
+            next.report();
+          } catch (cause) {
+            const error = cause ?? new Error('Could not save the Screens layout.');
+            this.error = error;
+            this.desired ??= next;
+            next.report(error);
+            return false;
+          }
+        }
+        return true;
+      }).finally(() => { this.saving = undefined; settle(); });
+      settle();
+      return this.saving;
+    },
+  };
+}
+
 const size = (board: Board, key: Screen) => viewportPreset(board.presets[key]);
 const clamp = (value: number) => Math.min(2, Math.max(.04, value));
 
@@ -120,7 +193,7 @@ type Props = {
   onOpenAnnotations: () => void;
   annotationOutputDetail: AnnotationOutputDetail;
   visualEdit: boolean;
-  onStorageError: (collection: string, error?: unknown) => void;
+  onStorageError: (collection: string, error?: unknown, pageScope?: string) => void;
   onVisualTool: (enabled: boolean) => void;
   onVisualToolExit: (action: () => void) => void;
   onVisualPick: (
@@ -129,7 +202,7 @@ type Props = {
     x: number,
     y: number,
     parent: boolean,
-    opts?: { deep?: boolean; detail?: number },
+    opts?: { deep?: boolean; detail?: number; frame?: FrameIdentity },
   ) => void;
   onVisualHover: (frame: HTMLIFrameElement, x: number, y: number) => void;
   annotations?: readonly UIAnnotation[];
@@ -137,28 +210,53 @@ type Props = {
   onSelectAnnotation?: (id: string | null) => void;
   onCreateAnnotation: (draft: {
     screen: Screen;
+    frame?: FrameIdentity;
     mode: AnnotationCaptureMode;
     note: string;
     target: UIAnnotationTarget;
     pin: { x: number; y: number };
     areaRect?: { x: number; y: number; width: number; height: number };
   }) => void;
+  pageAdapter?: ScreensBoardPageAdapter;
 };
 
 function ToolButton({ label, children, pressed, disabled, onClick }: { label: string; children: ReactNode; pressed?: boolean; disabled?: boolean; onClick: () => void }) {
   return <Button type="button" size="sm" variant="ghost" className={styles.tool} aria-label={label} title={shortcuts[label] ? `${label} (${shortcuts[label]})` : label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>{children}</Button>;
 }
 
-export function ScreensBoard({ isolated = false, files, screens, active: boardVisible, projectKey, groupName, baseHref, revision, screen, onSelect, onPreview, annotationRequest, onStorageError, onOpenAnnotations, annotationOutputDetail, visualEdit, onVisualTool, onVisualToolExit, onVisualPick, onVisualHover, annotations = [], activeAnnotationId = null, onSelectAnnotation, onCreateAnnotation }: Props) {
+export function ScreensBoard(props: Props) {
+  return <ScreensBoardContent key={props.pageAdapter?.scopeKey} {...props} />;
+}
+
+function ScreensBoardContent({ isolated = false, files, screens, active: boardVisible, projectKey, groupName, baseHref, revision, screen, onSelect, onPreview, annotationRequest, onStorageError, onOpenAnnotations, annotationOutputDetail, visualEdit: editMode, onVisualTool, onVisualToolExit, onVisualPick, onVisualHover, annotations = [], activeAnnotationId = null, onSelectAnnotation, onCreateAnnotation, pageAdapter }: Props) {
   const [history, setHistory] = useState(() => ({ past: [] as Board[], board: createBoard(screens, groupName), future: [] as Board[] }));
   const { board } = history;
+  const [writer] = useState(() => createLayoutWriter(pageAdapter?.base));
+  const pageVersionSeen = useRef<string>();
+  const pageDocumentSeen = useRef<WorkbenchPageDocument | null>();
+  const lastLayout = useRef<{ board: Board; body: string }>();
+  const viewportSave = useRef<ReturnType<typeof setTimeout>>();
+  const [layoutState, setLayoutState] = useState(0);
+  const [layoutError, setLayoutError] = useState('');
+  const handledFrameTarget = useRef<string>();
+  const readOnly = pageAdapter !== undefined && (!pageAdapter.save || !pageAdapter.base);
+  const visualEdit = editMode && !readOnly;
+  const canAnnotate = pageAdapter?.canAnnotate !== false;
+  const frameIdentity = (key: Screen): FrameIdentity => pageAdapter?.identifyFrame?.(key)
+    ?? { frameId: screenFile(key), screenId: screenFile(key) };
+  const frameFile = (key: Screen) => frameIdentity(key).file ?? screenFile(key);
+  const frameRoute = (key: Screen) => frameIdentity(key).route ?? `/${key}`;
+  const defaultFrameName = (key: Screen) => {
+    const identity = frameIdentity(key);
+    return identity.label ?? screenName(identity.file ?? key);
+  };
   const [reactBoardDocs, setReactBoardDocs] = useState<Record<string, string>>({});
   const [annHover, setAnnHover] = useState<{ screen: Screen; x: number; y: number; width: number; height: number; label: string } | null>(null);
   const annDragRef = useRef<{ screen: Screen; pointer: number; start: Point } | null>(null);
   const [annMarquee, setAnnMarquee] = useState<{ screen: Screen; x: number; y: number; width: number; height: number } | null>(null);
   useEffect(() => {
     if (!boardVisible) return;
-    const reactKeys = screens.filter((key) => isReactScreenFile(key));
+    const reactKeys = screens.filter(key => isReactScreenFile(frameFile(key)) && pageAdapter?.renderFrame?.(key) === undefined);
     if (reactKeys.length === 0) return;
     let cancelled = false;
     void (async () => {
@@ -166,7 +264,8 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
         const esbuild = await getBrowserEsbuild();
         const bundled: Record<string, string> = {};
         for (const key of reactKeys) {
-          const entryFile = files['src/main.tsx'] && key === 'src/App.tsx' ? 'src/main.tsx' : key;
+          const file = frameFile(key);
+          const entryFile = files['src/main.tsx'] && file === 'src/App.tsx' ? 'src/main.tsx' : file;
           const result = await bundlePreviewProject({
             entryFile,
             files,
@@ -181,9 +280,15 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
       }
     })();
     return () => { cancelled = true; };
-  }, [boardVisible, files, screens]);
-  const frameDocuments = useMemo(() => boardVisible ? Object.fromEntries(screens.map(key => [key, isReactScreenFile(key) ? (reactBoardDocs[key] ?? '<!doctype html><html><body style="margin:0;background:#0f1115;color:#9aa4b2;font:13px system-ui;display:grid;place-items:center;height:100vh">Bundling React + Tailwind…</body></html>') : renderScreen(files, key, baseHref)])) : {}, [boardVisible, files, screens, baseHref, reactBoardDocs]);
-  const nameOf = (key: Screen) => board.names[key] ?? screenName(key);
+  }, [boardVisible, files, screens, pageAdapter?.identifyFrame, pageAdapter?.renderFrame]);
+  const frameDocuments = useMemo(() => boardVisible ? Object.fromEntries(screens.map(key => {
+    const document = pageAdapter?.renderFrame?.(key);
+    const file = frameFile(key);
+    return [key, document ?? (isReactScreenFile(file)
+      ? reactBoardDocs[key] ?? '<!doctype html><html><body style="margin:0;background:#0f1115;color:#9aa4b2;font:13px system-ui;display:grid;place-items:center;height:100vh">Bundling React + Tailwind…</body></html>'
+      : renderScreen(files, pageAdapter?.identifyFrame?.(key)?.file ?? key, baseHref))];
+  })) : {}, [boardVisible, files, screens, baseHref, reactBoardDocs, pageAdapter?.identifyFrame, pageAdapter?.renderFrame]);
+  const nameOf = (key: Screen) => board.names[key] ?? defaultFrameName(key);
   const [boardLoaded, setBoardLoaded] = useState(false);
   const [fitPending, setFitPending] = useState(false);
   const [tool, setTool] = useState<Tool>('select');
@@ -228,8 +333,9 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
   const frameRefs = useRef<Partial<Record<Screen, HTMLIFrameElement | null>>>({});
   const drag = useRef<{ start: Point; pan: Point } | { start: Point; section: true } | null>(null);
   const suppressClick = useRef(false);
-  const effectiveTool = heldSpace || draggingPan ? 'pan' : visualEdit ? 'edit' : tool;
-  const annotationActive = tool === 'comment' && !visualEdit;
+  const availableTool = (readOnly && (tool === 'section' || tool === 'text')) || (!canAnnotate && tool === 'comment') ? 'select' : tool;
+  const effectiveTool = heldSpace || draggingPan ? 'pan' : visualEdit ? 'edit' : availableTool;
+  const annotationActive = availableTool === 'comment' && !visualEdit;
   const focusCanvas = () => canvas.current?.focus({ preventScroll: true });
   const visibleScreens = screens.filter(key => !board.deletedFrames?.includes(key));
   const rowWidth = Math.max(1, visibleScreens.reduce((total, key) => total + size(board, key).w, 0));
@@ -237,7 +343,12 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
   const fit = clamp(Math.min((bounds.w - 110) / rowWidth, (bounds.h - 181) / maxHeight, .62));
   const zoom = manualZoom ?? fit;
 
+  useLayoutEffect(() => {
+    root.current?.toggleAttribute('inert', !boardLoaded);
+  }, [boardLoaded]);
+
   useEffect(() => {
+    if (pageAdapter) return;
     let active = true;
     void loadWorkbenchBoard(projectKey).then(saved => {
       if (!active) return;
@@ -249,15 +360,115 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
       setBoardLoaded(true);
     }).catch(error => { if (active) onStorageError('Screens', error); });
     return () => { active = false; };
-  }, [onStorageError, projectKey]);
+  }, [onStorageError, projectKey, pageAdapter]);
 
   useEffect(() => {
-    if (!boardLoaded) return;
+    if (pageAdapter || !boardLoaded) return;
     void saveLocalState('board', board, projectKey === 'atlas' ? undefined : projectKey).then(
       () => onStorageError('Screens'),
       error => onStorageError('Screens', error),
     );
-  }, [board, boardLoaded, onStorageError, projectKey]);
+  }, [board, boardLoaded, onStorageError, projectKey, pageAdapter]);
+
+  function hydratePageLayout(adapter: ScreensBoardPageAdapter) {
+    pageDocumentSeen.current = adapter.document;
+    pageVersionSeen.current = adapter.base?.pageVersion;
+    writer.base = adapter.base;
+    try {
+      const fallback = createBoard(screens, groupName);
+      fallback.names = Object.fromEntries(screens.map(key => [key, defaultFrameName(key)]));
+      const saved = pageBoard(adapter.document, fallback);
+      const viewport = saved.viewport ?? { pan: origin, zoom: null };
+      lastLayout.current = { board: saved, body: JSON.stringify({ ...saved, viewport }) };
+      nextSectionId.current = Math.max(0, ...saved.sections.map(section => section.id)) + 1;
+      nextNoteId.current = Math.max(0, ...saved.notes.map(note => note.id)) + 1;
+      setHistory({ past: [], board: saved, future: [] });
+      setPan(viewport.pan);
+      setManualZoom(viewport.zoom);
+      setBoardLoaded(true);
+      setLayoutError('');
+      onStorageError('Screens', undefined, adapter.scopeKey);
+    } catch (error) {
+      setBoardLoaded(false);
+      setLayoutError(error instanceof Error ? error.message : 'Could not read the Screens layout.');
+      onStorageError('Screens', error, adapter.scopeKey);
+    }
+  }
+
+  const refreshLayoutState = () => setLayoutState(value => value + 1);
+  function saveLayout() {
+    if (readOnly && (writer.desired || writer.saving)) return Promise.resolve(false);
+    clearTimeout(viewportSave.current);
+    viewportSave.current = undefined;
+    return writer.flush(refreshLayoutState);
+  }
+
+  function discardLayout() {
+    if (!pageAdapter || writer.saving) return false;
+    clearTimeout(viewportSave.current);
+    viewportSave.current = undefined;
+    writer.desired = undefined;
+    writer.error = undefined;
+    hydratePageLayout(pageAdapter);
+    return true;
+  }
+
+  useWorkbenchPageDraft(pageAdapter, {
+    dirty: Boolean(writer.desired || writer.saving),
+    saving: Boolean(writer.saving),
+    save: saveLayout,
+    discard: discardLayout,
+  });
+
+  useEffect(() => {
+    if (!pageAdapter) return;
+    const incoming = pageAdapter.base?.pageVersion;
+    const body = JSON.stringify({ ...board, viewport: { pan, zoom: manualZoom } });
+    const edited = boardLoaded && !readOnly && body !== lastLayout.current?.body;
+    const changed = pageDocumentSeen.current !== pageAdapter.document || pageVersionSeen.current !== incoming;
+    if (changed && !edited && !writer.saving && !writer.desired
+      && (!incoming || incoming !== writer.lastWriteFrom)) {
+      const ownSave = boardLoaded && incoming && incoming === writer.base?.pageVersion;
+      if (!ownSave) {
+        hydratePageLayout(pageAdapter);
+        return;
+      }
+      pageDocumentSeen.current = pageAdapter.document;
+      pageVersionSeen.current = incoming;
+    }
+    if (!edited || readOnly || !pageAdapter.save) return;
+    const movedViewportOnly = board === lastLayout.current?.board;
+    lastLayout.current = { board, body };
+    clearTimeout(viewportSave.current);
+    viewportSave.current = undefined;
+    writer.desired = { body, save: pageAdapter.save, report(error) {
+      setLayoutError(error === undefined ? '' : error instanceof Error ? error.message : 'Could not save the Screens layout.');
+      onStorageError('Screens', error, pageAdapter.scopeKey);
+    } };
+    if (writer.error !== undefined) return;
+    const persist = () => {
+      viewportSave.current = undefined;
+      void writer.flush(refreshLayoutState);
+    };
+    // Keep the trailing viewport save bound to the originating Page, including on unmount.
+    if (movedViewportOnly) {
+      viewportSave.current = setTimeout(persist, 350);
+      refreshLayoutState();
+    }
+    else persist();
+  }, [board, boardLoaded, groupName, layoutState, manualZoom, onStorageError, pageAdapter, pan, readOnly, screens, writer]);
+
+  useEffect(() => {
+    const target = pageAdapter?.frameTarget;
+    if (!boardVisible || !boardLoaded || !target || handledFrameTarget.current === target.requestId) return;
+    const key = visibleScreens.find(candidate => frameIdentity(candidate).frameId === target.frameId);
+    const node = key === undefined ? undefined : frameNodes.current.get(key);
+    if (key === undefined || !node) return;
+    handledFrameTarget.current = target.requestId;
+    selectFrame(key);
+    node.querySelector<HTMLButtonElement>('button[data-movable-frame]')?.focus({ preventScroll: true });
+    node.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [boardVisible, boardLoaded, pageAdapter, visibleScreens]);
 
   useLayoutEffect(() => {
     if (!fitPending) return;
@@ -384,24 +595,24 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
     const localY = viewport.y * h;
     const frame = frameRefs.current[key];
     const doc = frame?.contentDocument;
-    const filePath = screenFile(key);
+    const filePath = frameFile(key);
     let annotationTarget: UIAnnotationTarget;
-    const el = doc?.elementFromPoint(localX, localY);
+    const el = doc?.elementFromPoint?.(localX, localY);
     if (doc && el && el !== doc.documentElement && el !== doc.body) {
       annotationTarget = extractElementAnnotationTarget(doc, el, {
         filePath,
         source: files[filePath],
-        viewport: { width: w, height: h, route: `/${key}` },
+        viewport: { width: w, height: h, route: frameRoute(key) },
       });
     } else {
       annotationTarget = {
         filePath,
-        elementLabel: screenName(key),
+        elementLabel: nameOf(key),
         cssSelector: 'body',
         tailwindClasses: [],
         computedStyles: { fontSize: '', color: '', backgroundColor: '', padding: '', margin: '', display: '' },
         boundingBox: { x: Math.round(localX), y: Math.round(localY), width: 0, height: 0 },
-        viewport: { width: w, height: h, route: `/${key}` },
+        viewport: { width: w, height: h, route: frameRoute(key) },
       };
     }
     setAnnHover(null);
@@ -443,10 +654,12 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
   }
 
   function update(edit: (current: Board) => Board) {
+    if (readOnly) return;
     setHistory(current => ({ past: [...current.past, current.board], board: edit(current.board), future: [] }));
   }
 
   function undo() {
+    if (readOnly) return;
     setHistory(current => {
       const previous = current.past.at(-1);
       return previous ? { board: previous, past: current.past.slice(0, -1), future: [current.board, ...current.future] } : current;
@@ -454,6 +667,7 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
   }
 
   function redo() {
+    if (readOnly) return;
     setHistory(current => {
       const [next, ...future] = current.future;
       return next ? { board: next, past: [...current.past, current.board], future } : current;
@@ -461,6 +675,7 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
   }
 
   function chooseTool(next: Tool) {
+    if ((readOnly && (next === 'section' || next === 'text')) || (next === 'comment' && !canAnnotate)) return;
     if (visualEdit) {
       onVisualToolExit(() => applyTool(next));
       return;
@@ -739,7 +954,7 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
   }
 
   function beginMove(event: ReactPointerEvent<HTMLElement>, target: MoveTarget) {
-    if (effectiveTool !== 'select' || !event.isPrimary || event.button !== 0 ||
+    if (readOnly || effectiveTool !== 'select' || !event.isPrimary || event.button !== 0 ||
         (event.target as Element).closest('input, textarea, [data-canvas-control]')) return;
     moveRef.current = { target, frames: moveContents(target), start: { x: event.clientX, y: event.clientY },
       delta: origin, pointer: event.pointerId, zoom, moved: false };
@@ -790,7 +1005,7 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
   }
 
   function nudgeCanvasObject(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (effectiveTool !== 'select' || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (readOnly || effectiveTool !== 'select' || event.metaKey || event.ctrlKey || event.altKey) return;
     const directions: Record<string, Point> = {
       ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 },
       ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
@@ -834,7 +1049,9 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
     }
   }
 
-  return <div ref={root} className={styles.root} inert={!boardLoaded} aria-busy={!boardLoaded} onKeyDown={event => {
+  if (layoutError && !boardLoaded) return <div className={styles.root}><p role="alert">{layoutError}</p></div>;
+
+  return <div ref={root} className={styles.root} aria-busy={!boardLoaded} onKeyDown={event => {
     if (event.key === 'Escape' && draft) {
       event.preventDefault();
       if (draft.kind === 'comment') closeAnnotationDraft();
@@ -846,7 +1063,7 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
       chooseTool('select');
       if (tool === 'comment') annotateButton.current?.focus();
     }
-    if (!event.defaultPrevented && !event.repeat && !event.nativeEvent.isComposing &&
+    if (!readOnly && !event.defaultPrevented && !event.repeat && !event.nativeEvent.isComposing &&
       !event.metaKey && !event.ctrlKey && !event.altKey &&
       effectiveTool === 'select' &&
       (event.key === 'Delete' || event.key === 'Backspace')) {
@@ -856,7 +1073,7 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
     }
     const key = event.key.toLowerCase();
     if (!event.metaKey && !event.ctrlKey && !event.altKey) {
-      if (key === 'e') { event.preventDefault(); onVisualTool(!visualEdit); return; }
+      if (!readOnly && key === 'e') { event.preventDefault(); onVisualTool(!visualEdit); return; }
       const tools: Partial<Record<string, Tool>> = { v: 'select', h: 'pan', t: 'text', s: 'section', c: 'comment' };
       const next = tools[key];
       if (next) {
@@ -866,7 +1083,7 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
       }
     }
     if (event.code === 'Digit1' && event.shiftKey) { event.preventDefault(); fitBoard(); }
-    if ((event.metaKey || event.ctrlKey) && key === 'z') {
+    if (!readOnly && (event.metaKey || event.ctrlKey) && key === 'z') {
       if (visualEdit) return;
       event.preventDefault();
       if (event.shiftKey) redo(); else undo();
@@ -880,8 +1097,8 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
         const clientX = rect.left + rect.width / 2;
         const clientY = rect.top + rect.height / 2;
         const point = worldPoint({ clientX, clientY });
-        if (tool === 'text') createTextAt(point);
-        if (tool === 'section') createSectionBox({ ...point, width: 360 / zoom, height: 220 / zoom });
+        if (effectiveTool === 'text') createTextAt(point);
+        if (effectiveTool === 'section') createSectionBox({ ...point, width: 360 / zoom, height: 220 / zoom });
       }}
       onClick={handleCanvasClick}
       onPointerDown={event => {
@@ -940,7 +1157,7 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
             onPointerDown={event => beginMove(event, { kind: 'group' })}
             onClick={event => { if (effectiveTool === 'select') { event.stopPropagation(); selectSection('group'); } }}>
             <div className={styles.groupTitle}><Folder size={14} />
-              <CanvasName name={board.groupName} kind="section" selected={selectedSection === 'group'} editable={effectiveTool === 'select'}
+              <CanvasName name={board.groupName} kind="section" selected={selectedSection === 'group'} editable={!readOnly && effectiveTool === 'select'}
                 onSelect={() => selectSection('group')} onRename={name => update(current => ({ ...current, groupName: name }))} />
             </div>
           </div>}
@@ -954,12 +1171,12 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
               onClick={event => { if (effectiveTool === 'select') { event.stopPropagation(); selectSection(section.id); } }}
               style={{ left: box.x * zoom, top: box.y * zoom, width: box.width * zoom, height: box.height * zoom, translate: translation(offset) }}>
               <div className={styles.sectionLabel}>
-                <CanvasName name={section.name} kind="section" editable={effectiveTool === 'select'} selected={selectedSection === section.id}
+                <CanvasName name={section.name} kind="section" editable={!readOnly && effectiveTool === 'select'} selected={selectedSection === section.id}
                   onSelect={() => selectSection(section.id)} onRename={name => update(current => ({ ...current, sections: current.sections.map(item => item.id === section.id ? { ...item, name } : item) }))} />
               </div>
             </div>;
           })}
-          {resizeOverlay && selectedSection !== null && <div className={styles.resizeOverlay} style={{
+          {!readOnly && resizeOverlay && selectedSection !== null && <div className={styles.resizeOverlay} style={{
             left: resizeOverlay.x, top: resizeOverlay.y, width: resizeOverlay.width, height: resizeOverlay.height,
           }}>{resizeHandles(selectedSection)}</div>}
           {sectionSketch && (
@@ -973,11 +1190,14 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
               const active = (visualEdit ? screen : selected) === key;
               const offset = plus(board.frameOffsets[key] ?? origin, moving?.frames.includes(key) ? moving.delta : origin);
               const name = nameOf(key);
+              const identity = frameIdentity(key);
+              const file = identity.file ?? screenFile(key);
+              const react = isReactScreenFile(file);
               return <article key={key} className={styles.frame} style={{ width: w * zoom, translate: translation(offset) }} data-selected={active}
-                data-screen={key} ref={node => { if (node) frameNodes.current.set(key, node); else frameNodes.current.delete(key); }}
+                data-screen={key} data-frame-id={pageAdapter ? identity.frameId : undefined} ref={node => { if (node) frameNodes.current.set(key, node); else frameNodes.current.delete(key); }}
                 onPointerDown={event => beginMove(event, { kind: 'frame', key })}>
                 <header className={styles.frameHeader}>
-                  <CanvasName name={name} kind="frame" selected={active} editable={effectiveTool === 'select'}
+                  <CanvasName name={name} kind="frame" selected={active} editable={!readOnly && effectiveTool === 'select'}
                     onSelect={() => { if (!suppressClick.current && effectiveTool === 'select') selectFrame(key); }}
                     onRename={value => update(current => ({ ...current, names: { ...current.names, [key]: value } }))} />
                   <div className={styles.frameActions} data-canvas-control>
@@ -985,10 +1205,10 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
                   </div>
                 </header>
                 <div className={styles.frameBody} style={{ height: h * zoom }}>
-                  {boardVisible && <iframe key={refresh[key]} title={name} ref={node => { frameRefs.current[key] = node; }} tabIndex={-1} sandbox={isReactScreenFile(key) ? (isolated ? "allow-scripts" : "allow-same-origin allow-scripts") : "allow-same-origin"}
+                  {boardVisible && <iframe key={refresh[key]} title={name} ref={node => { frameRefs.current[key] = node; }} tabIndex={-1} sandbox={react ? (isolated ? "allow-scripts" : "allow-same-origin allow-scripts") : "allow-same-origin"}
                     referrerPolicy={isolated ? 'no-referrer' : undefined}
-                    srcDoc={isolated ? cloudPreviewDocument(frameDocuments[key] ?? '', isReactScreenFile(key)) : frameDocuments[key]} style={{ width: w, height: h, transform: `scale(${zoom})` }} />}
-                  <button type="button" data-movable-frame className={styles.frameOverlay} aria-label={effectiveTool === 'edit' ? `Pick an element on ${name}` : tool === 'comment' ? `Annotate ${name}` : `Select ${name} frame`} aria-pressed={effectiveTool === 'select' ? active : undefined}
+                    srcDoc={isolated ? cloudPreviewDocument(frameDocuments[key] ?? '', react) : frameDocuments[key]} style={{ width: w, height: h, transform: `scale(${zoom})` }} />}
+                  <button type="button" data-movable-frame className={styles.frameOverlay} aria-label={effectiveTool === 'edit' ? `Pick an element on ${name}` : annotationActive ? `Annotate ${name}` : `Select ${name} frame`} aria-pressed={effectiveTool === 'select' ? active : undefined}
                     onPointerDown={event => {
                       if (effectiveTool !== 'comment' || draft || event.button !== 0) return;
                       event.stopPropagation();
@@ -1063,14 +1283,14 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
                           annotationMode: 'area',
                           areaRect: { x: left / w, y: top / h, width: width / w, height: height / h },
                           annotationTarget: {
-                            filePath: screenFile(key),
+                            filePath: file,
                             elementLabel: containedElements.length > 0 ? `Area (${containedElements.length} el)` : `Area ${Math.round(width)}×${Math.round(height)}`,
                             cssSelector: `area(${Math.round(left)},${Math.round(top)},${Math.round(width)}×${Math.round(height)})`,
                             tailwindClasses: [],
                             ...(containedElements.length > 0 ? { containedElements } : {}),
                             computedStyles: { fontSize: '', color: '', backgroundColor: '', padding: '', margin: '', display: '' },
                             boundingBox: { x: Math.round(left), y: Math.round(top), width: Math.round(width), height: Math.round(height) },
-                            viewport: { width: w, height: h, route: `/${key}` },
+                            viewport: { width: w, height: h, route: frameRoute(key) },
                           },
                         },
                         rect.left + pinX * zoom,
@@ -1101,6 +1321,7 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
                         onVisualPick(frame, key, x / zoom, y / zoom, event.shiftKey, {
                           deep: event.metaKey || event.ctrlKey,
                           detail: event.detail,
+                          ...(pageAdapter && { frame: identity }),
                         });
                         return;
                       }
@@ -1122,7 +1343,9 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
                   )}
                   {annotations.map((item, idx) => {
                     const isActive = item.id === activeAnnotationId;
-                    if ((!annotationActive && !isActive) || item.target.filePath !== screenFile(key)) return null;
+                    const matches = pageAdapter && item.frameId ? item.frameId === identity.frameId
+                      : item.target.filePath === file && (!pageAdapter || !item.screen || item.screen === key || item.screen === identity.screenId);
+                    if ((!annotationActive && !isActive) || !matches) return null;
                     return (
                       <div key={item.id}>
                         {item.mode === 'area' && item.areaRect && (
@@ -1165,8 +1388,8 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
             note={note}
             zoom={zoom}
             selected={note.id === activeNote}
-            enabled={effectiveTool === 'select'}
-            editing={note.id === editingNote}
+            enabled={!readOnly && effectiveTool === 'select'}
+            editing={!readOnly && note.id === editingNote}
             onSelect={() => { setActiveNote(note.id); setSelected(null); setSelectedSection(null); }}
             onEdit={() => setEditingNote(note.id)}
             onEditEnd={() => setEditingNote(null)}
@@ -1196,35 +1419,43 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
       })()}
     </div>
     <div className={styles.bottom}>
-      {selectedSection !== null && effectiveTool === 'select' && <div className={styles.selectedTools} aria-label="Selected section actions">
+      {!readOnly && selectedSection !== null && effectiveTool === 'select' && <div className={styles.selectedTools} aria-label="Selected section actions">
         <ToolButton label="Delete section" onClick={deleteSection}><Trash2 /></ToolButton>
       </div>}
-      {selectedNote && effectiveTool === 'select' && <TextControls
+      {!readOnly && selectedNote && effectiveTool === 'select' && <TextControls
         note={selectedNote}
         onChange={patch => changeNote(selectedNote.id, patch)}
         onEdit={() => setEditingNote(selectedNote.id)}
       />}
       {selected && selectionSize && effectiveTool === 'select' && <div className={styles.selectedTools} aria-label="Selected frame actions">
-        <ViewportPicker
+        {!readOnly && <ViewportPicker
           key={selected}
           current={selectionSize}
           label="Frame device"
           placement="above"
           onChange={preset => update(current => ({ ...current, presets: { ...current.presets, [selected]: preset } }))}
-        />
+        />}
         <ToolButton label="Copy to Figma" onClick={openExport}><FigmaMark /></ToolButton>
       </div>}
       <div className={styles.toolbar} role="group" aria-label="Canvas tools">
-        {([{ id: 'select', name: 'Select', Icon: MousePointer2 }, { id: 'pan', name: 'Pan', Icon: Hand }, { id: 'text', name: 'Text', Icon: Type }, { id: 'section', name: 'Section', Icon: Square }] as const).map(({ id, name, Icon }) => <ToolButton key={id} label={name} pressed={effectiveTool === id} onClick={() => { chooseTool(id); focusCanvas(); }}><Icon /></ToolButton>)}
-        <ToolButton label="Edit" pressed={effectiveTool === 'edit'} onClick={() => { onVisualTool(!visualEdit); focusCanvas(); }}><Pencil /></ToolButton>
-        <span className={styles.divider} />
-        <ToolButton label="Undo" disabled={!history.past.length} onClick={undo}><Undo2 /></ToolButton>
-        <ToolButton label="Redo" disabled={!history.future.length} onClick={redo}><Redo2 /></ToolButton>
+        {([{ id: 'select', name: 'Select', Icon: MousePointer2 }, { id: 'pan', name: 'Pan', Icon: Hand }, { id: 'text', name: 'Text', Icon: Type }, { id: 'section', name: 'Section', Icon: Square }] as const)
+          .filter(({ id }) => !readOnly || id === 'select' || id === 'pan')
+          .map(({ id, name, Icon }) => <ToolButton key={id} label={name} pressed={effectiveTool === id} onClick={() => { chooseTool(id); focusCanvas(); }}><Icon /></ToolButton>)}
+        {!readOnly && <>
+          <ToolButton label="Edit" pressed={effectiveTool === 'edit'} onClick={() => { onVisualTool(!visualEdit); focusCanvas(); }}><Pencil /></ToolButton>
+          <span className={styles.divider} />
+          <ToolButton label="Undo" disabled={!history.past.length} onClick={undo}><Undo2 /></ToolButton>
+          <ToolButton label="Redo" disabled={!history.future.length} onClick={redo}><Redo2 /></ToolButton>
+        </>}
       </div>
-      {!draft && tool === 'text' && <span className={styles.hint} role="status">Click anywhere to type text</span>}
-      {!draft && tool === 'section' && <span className={styles.hint} role="status">Click or drag to create a section</span>}
+      {layoutError && <div className={styles.hint} style={{ pointerEvents: 'auto', whiteSpace: 'normal', maxWidth: 'min(30rem, calc(100vw - 2rem))' }}><span role="alert">{layoutError}</span>{writer.desired && !writer.saving && <>
+        {!readOnly && <Button type="button" variant="ghost" size="sm" onClick={() => void saveLayout()}>Try again</Button>}
+        <Button type="button" variant="ghost" size="sm" onClick={discardLayout}>Discard changes</Button>
+      </>}</div>}
+      {!draft && effectiveTool === 'text' && <span className={styles.hint} role="status">Click anywhere to type text</span>}
+      {!draft && effectiveTool === 'section' && <span className={styles.hint} role="status">Click or drag to create a section</span>}
     </div>
-    <div className={styles.annotationTools} role="group" aria-label="Annotation tools">
+    {canAnnotate && <div className={styles.annotationTools} role="group" aria-label="Annotation tools">
       {annotationActive && <AnnotationCopyButton annotations={annotations} detail={annotationOutputDetail} />}
       <Button
         ref={annotateButton}
@@ -1243,7 +1474,7 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
       >
         {annotationActive ? <X size={15} aria-hidden="true" /> : <><MessageSquareCode size={15} aria-hidden="true" /> Annotation</>}
       </Button>
-    </div>
+    </div>}
     {annotationActive && draft?.kind === 'comment' && composerPosition && (
       <AnnotationComposer
         anchor={composerPosition}
@@ -1251,6 +1482,7 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
         onAdd={(note) => {
           onCreateAnnotation({
             screen: draft.screen,
+            ...(pageAdapter && { frame: frameIdentity(draft.screen) }),
             mode: draft.annotationMode,
             note,
             target: draft.annotationTarget,
@@ -1261,7 +1493,7 @@ export function ScreensBoard({ isolated = false, files, screens, active: boardVi
         }}
       />
     )}
-    {draft && draft.kind !== 'comment' && composerPosition && <form className={styles.addForm} data-kind={draft.kind} style={{ left: composerPosition.x, top: composerPosition.y }} onSubmit={event => {
+    {!readOnly && draft && draft.kind !== 'comment' && composerPosition && <form className={styles.addForm} data-kind={draft.kind} style={{ left: composerPosition.x, top: composerPosition.y }} onSubmit={event => {
       event.preventDefault();
       const value = text.trim();
       if (!value) return;

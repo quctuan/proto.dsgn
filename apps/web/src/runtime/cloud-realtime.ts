@@ -1,7 +1,8 @@
 'use client';
 
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { cloudConnection, cloudWorkbenchEnabled } from './workbench-cloud';
+import { isWorkbenchPageId } from '@open-design/contracts';
+import { cloudConnection, cloudWorkbenchEnabled, isDesktopWorkbench } from './workbench-cloud';
 
 export interface OnlineCollaborator {
   userId: string;
@@ -16,6 +17,20 @@ export interface RemoteStateChange {
   collection: 'revisions' | 'annotations' | 'board' | 'flow' | 'agent';
   version: string;
   data: unknown;
+}
+
+export interface RemotePageChange {
+  projectId: string;
+  /** Null identifies a change to the Page index. */
+  pageId: string | null;
+  version: string;
+}
+
+export function readRemotePageChange(projectId: string, collection: string, version: string): RemotePageChange | null {
+  if (!isWorkbenchPageId(version)) return null;
+  if (collection === 'page-index') return { projectId, pageId: null, version };
+  const pageId = collection.startsWith('page:') ? collection.slice(5) : null;
+  return isWorkbenchPageId(pageId) ? { projectId, pageId, version } : null;
 }
 
 export interface ProjectRealtimeHandle {
@@ -57,6 +72,7 @@ export function subscribeProjectRealtime(options: {
   initialTab: string;
   onCollaborators: (collaborators: OnlineCollaborator[]) => void;
   onRemoteState: (change: RemoteStateChange) => void;
+  onRemotePage?: (change: RemotePageChange) => void;
 }): ProjectRealtimeHandle {
   let disposed = false;
   let channel: RealtimeChannel | null = null;
@@ -74,7 +90,7 @@ export function subscribeProjectRealtime(options: {
     });
   };
 
-  if (cloudWorkbenchEnabled && options.projectId) {
+  if ((cloudWorkbenchEnabled || isDesktopWorkbench()) && options.projectId) {
     void cloudConnection()
       .then(async ({ auth }) => {
         if (disposed) return;
@@ -128,7 +144,13 @@ export function subscribeProjectRealtime(options: {
           (payload) => {
             if (disposed) return;
             const row = payload.new as { collection?: string; version?: string; data?: unknown } | null;
-            if (!row?.collection || !row.version || !VALID_COLLECTIONS.has(row.collection)) return;
+            if (typeof row?.collection !== 'string' || typeof row.version !== 'string') return;
+            const pageChange = readRemotePageChange(options.projectId, row.collection, row.version);
+            if (pageChange) {
+              options.onRemotePage?.(pageChange);
+              return;
+            }
+            if (!VALID_COLLECTIONS.has(row.collection)) return;
             options.onRemoteState({
               collection: row.collection as RemoteStateChange['collection'],
               version: row.version,
