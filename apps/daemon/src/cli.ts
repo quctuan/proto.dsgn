@@ -7,6 +7,7 @@ import { runLiveArtifactsMcpServer } from './mcp-live-artifacts-server.js';
 import { runArtifactsCli } from './artifacts-cli.js';
 import { runResource } from './resource-cli.js';
 import { runProjectHandoff } from './handoff-cli.js';
+import { runPage } from './workbench/pages-cli.js';
 import { runConnectorsToolCli } from './tools-connectors-cli.js';
 import { runDesignSystemsToolCli } from './tools-design-systems-cli.js';
 import { DESIGN_SYSTEMS_USAGE, isDesignSystemsHelpArg } from './cli-help/index.js';
@@ -424,6 +425,7 @@ const SUBCOMMAND_MAP = {
   brand: runBrand,
   brands: runBrand,
   project: runProject,
+  page: runPage,
   strategy: runStrategy,
   workspace: runWorkspace,
   automation: runAutomation,
@@ -1188,6 +1190,9 @@ function printRootHelp() {
 
   od artifacts create --name <path> --input <file> [--project <id-or-name>]
       Create a normal project artifact through the local daemon.
+
+  od page <list|create|rename|reorder|archive|restore|build> [args]
+      Manage Workbench Pages and run Build on a Page. See od page --help.
 
   od tools connectors <list|execute|github-design-context> [options]
       Discover and execute configured connectors.
