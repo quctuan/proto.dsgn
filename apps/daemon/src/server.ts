@@ -876,7 +876,7 @@ import {
   setLiveArtifactPreviewHeaders,
 } from './live-artifacts/http-helpers.js';
 import { registerConnectorRoutes } from './connectors/routes.js';
-import { registerWorkbenchLocalRoutes } from './routes/workbench-local.js';
+import { isWorkbenchPageArchiveKey, registerWorkbenchLocalRoutes } from './routes/workbench-local.js';
 import { createLocalWorkbenchLegacySource } from './storage/workbench-pages.js';
 import { registerActiveContextRoutes } from './routes/active-context.js';
 import { registerAutomationRoutes } from './routes/automation.js';
@@ -3305,6 +3305,14 @@ export async function startServer({
   // exactly the incidents it was built for, and silently: the uploader reports
   // `res.ok` and the export continues without the evidence.
   app.use(CHAT_SCROLL_FORENSICS_PATH, chatScrollForensicsBodyParser);
+  // The Desktop copy carries an entire Page history in each write.
+  const workbenchPageArchiveBodyParser = express.json({ limit: '9mb', verify: captureJsonBodySize });
+  app.use('/api/workbench/local-state/:key', (req, res, next) => {
+    if (req.method === 'PUT' && req.query.archive === '1' && isWorkbenchPageArchiveKey(req.params.key)) {
+      return workbenchPageArchiveBodyParser(req, res, next);
+    }
+    next();
+  });
   app.use(express.json({ limit: '4mb', verify: captureJsonBodySize }));
   const projectPreviewScopes = createProjectPreviewScopeRegistry();
 

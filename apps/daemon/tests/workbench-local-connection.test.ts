@@ -129,4 +129,40 @@ describe('workbench-local companion connection route', () => {
     expect((await fetch(endpoint, { headers: { Origin: 'https://proto-dsgn-cloud.vercel.app' } })).status).toBe(403);
     expect((await fetch(endpoint.replace(`${account}_${project}`, '../bad'), { headers })).status).toBe(400);
   });
+
+  it('mirrors a Page index and individual histories in the Desktop project copy', async () => {
+    const account = '00000000-0000-4000-8000-000000000011';
+    const project = '00000000-0000-4000-8000-000000000012';
+    const pageId = '00000000-0000-4000-8000-000000000013';
+    const endpoint = (key: string) => `${baseUrl}/api/workbench/local-state/${encodeURIComponent(key)}?archive=1&project=${account}_${project}`;
+    const headers = { 'Content-Type': 'application/json', Origin: 'od://app' };
+    const save = (url: string, data: unknown, version: string | null = null) => fetch(url, {
+      method: 'PUT', headers, body: JSON.stringify({ version, data }),
+    });
+    const index = {
+      version: account, defaultPageId: project, legacyPageId: project,
+      pages: [
+        { pageId: project, name: 'Default', position: 0, archivedAt: null },
+        { pageId, name: 'Payments', position: 1, archivedAt: '2026-12-10T12:00:00Z' },
+      ],
+    };
+    const content = { pageId, version: project, headRevisionId: 1, revisions: [{
+      id: 1, label: 'Payment', snapshot: {
+        entryFile: 'index.html', files: { 'index.html': '<h1>Review payment</h1>' },
+        screens: [{ id: 'review', file: 'index.html' }], board: { frames: ['review'] }, flow: { steps: ['review'] },
+      },
+    }] };
+    const pageUrl = endpoint(`page:${pageId}`);
+    expect((await save(endpoint('page-index'), index)).status).toBe(200);
+    expect((await save(pageUrl, { ...content, pageId: project })).status).toBe(400);
+    const written = await save(pageUrl, content);
+    expect(written.status).toBe(200);
+    const { version } = await written.json() as { version: string };
+    await expect((await fetch(pageUrl, { headers })).json()).resolves.toEqual({ version, data: content });
+    await expect((await fetch(endpoint('page-index'), { headers })).json()).resolves.toMatchObject({ data: index });
+    expect((await save(pageUrl, content)).status).toBe(409);
+    await expect((await fetch(pageUrl.replace(account, pageId), { headers })).json()).resolves.toEqual({ version: null, data: null });
+    expect((await fetch(pageUrl.replace('archive=1&', ''), { headers })).status).toBe(404);
+    await expect(readFile(path.join(dataDir, 'Project', account, project, `page-${pageId}.json`), 'utf8')).resolves.toContain('Review payment');
+  });
 });

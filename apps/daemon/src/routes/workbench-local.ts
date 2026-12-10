@@ -4,6 +4,7 @@ import {
   WORKBENCH_PAGE_REQUEST_BYTES,
   WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS,
   WorkbenchPageError,
+  isWorkbenchPageDocument,
   isWorkbenchPageId,
   parseWorkbenchPageCommand,
   type WorkbenchPageIndexResponse,
@@ -151,6 +152,22 @@ const collections = new Map([
 ]);
 const projectArchiveCollections = new Set<string>(['project', ...WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS]);
 const scopedProjectId = /^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})_([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
+
+export function isWorkbenchPageArchiveKey(key: string) {
+  return key === 'page-index' || (key.startsWith('page:') && isWorkbenchPageId(key.slice(5)));
+}
+
+function isWorkbenchPageArchiveData(key: string, data: unknown) {
+  if (!isWorkbenchPageDocument(data) || !isWorkbenchPageId(data.version)) return false;
+  if (key === 'page-index') {
+    return isWorkbenchPageId(data.defaultPageId) && isWorkbenchPageId(data.legacyPageId) && Array.isArray(data.pages)
+      && data.pages.some(page => isWorkbenchPageDocument(page) && page.pageId === data.defaultPageId && page.archivedAt === null);
+  }
+  if (data.pageId !== key.slice(5) || !Array.isArray(data.revisions)) return false;
+  if (data.revisions.length === 0) return data.headRevisionId === null;
+  const head = data.revisions.at(-1);
+  return isWorkbenchPageDocument(head) && head.id === data.headRevisionId;
+}
 
 function sameOrigin(req: Request) {
   const origin = req.get('origin');
@@ -1148,11 +1165,12 @@ export function registerWorkbenchLocalRoutes(
     res.setHeader('Cache-Control', 'no-store');
     if (req.query.archive === '1') {
       const ids = typeof project === 'string' ? scopedProjectId.exec(project) : null;
-      if (!ids || !projectArchiveCollections.has(key)) {
+      if (!ids || (!projectArchiveCollections.has(key) && !isWorkbenchPageArchiveKey(key))) {
         res.status(400).json({ error: 'Invalid Workbench project archive.' });
         return;
       }
-      return path.join(dataDir, 'Project', ids[1]!.toLowerCase(), ids[2]!.toLowerCase(), key + '.json');
+      const fileName = key.replace(':', '-') + '.json';
+      return path.join(dataDir, 'Project', ids[1]!.toLowerCase(), ids[2]!.toLowerCase(), fileName);
     }
     if (!collections.has(key)) {
       res.status(404).json({ error: 'Unknown Workbench data.' });
@@ -1223,8 +1241,10 @@ export function registerWorkbenchLocalRoutes(
     const { version, data } = req.body ?? {};
     const key = String(req.params.key);
     const arrayExpected = collections.get(key) === 'array';
-    const validShape = data && typeof data === 'object'
-      && (Array.isArray(data) === arrayExpected || (key === 'annotations' && Array.isArray(data.items)));
+    const validShape = isWorkbenchPageArchiveKey(key)
+      ? isWorkbenchPageArchiveData(key, data)
+      : data && typeof data === 'object'
+        && (Array.isArray(data) === arrayExpected || (key === 'annotations' && Array.isArray(data.items)));
     if ((version !== null && (typeof version !== 'string' || !/^[a-f0-9]{64}$/.test(version))) || !validShape) {
       return res.status(400).json({ error: 'Invalid Workbench data.' });
     }
