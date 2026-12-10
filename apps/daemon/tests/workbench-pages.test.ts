@@ -201,6 +201,18 @@ describe('local Workbench Pages', () => {
     await expect((await fetch(legacyUrl)).json()).resolves.toEqual({ ...previous, data });
   });
 
+  it('migrates a new project without resolving files absent from its catalog', async () => {
+    const source = createLocalWorkbenchLegacySource('New project', async () => [], async () => {
+      throw new Error('The project directory does not exist yet');
+    });
+    const { url, id } = projectUrl(source);
+    const response = await send(url, { operation: 'migrate', requestId: randomUUID() });
+    expect(response.status).toBe(200);
+    await expect((await fetch(url + '&page=' + id)).json()).resolves.toMatchObject({
+      pageId: id, headRevisionId: null, revisions: [],
+    });
+  });
+
   it('rejects corrupt durable input atomically and leaves legacy writes available until migration succeeds', async () => {
     const { id, url } = projectUrl();
     const legacyUrl = `${baseUrl}/api/workbench/local-state/revisions?project=${id}`;
@@ -354,7 +366,7 @@ describe('local Workbench Pages', () => {
 
   it('reads existing local User Flow files and distinguishes malformed files from missing files', async () => {
     const flowPath = path.join(dataDir, 'user-flow.json');
-    const source = createLocalWorkbenchLegacySource('Legacy', async () => [], async () => ({ filePath: flowPath, size: 100 }));
+    const source = createLocalWorkbenchLegacySource('Legacy', async () => [{ name: 'user-flow.json', type: 'file' }], async () => ({ filePath: flowPath, size: 100 }));
     await expect(source.readFlow()).resolves.toBeNull();
     await writeFile(flowPath, '[]');
     await expect(source.readFlow()).rejects.toMatchObject({ code: 'INVALID_PAGE_DATA' });

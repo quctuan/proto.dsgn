@@ -130,6 +130,9 @@ export function createLocalWorkbenchLegacySource(
       };
     },
     async readFlow() {
+      // A new Project may have no directory yet. Let the project catalog establish
+      // whether there's a flow before resolving a path inside that directory.
+      if (!(await list()).some(file => file.name === 'user-flow.json' && file.type !== 'dir')) return null;
       try {
         const { text } = await readText('user-flow.json', WORKBENCH_PAGE_STORAGE_BYTES);
         return readLegacyFlowDocument(text);
