@@ -1,0 +1,275 @@
+.root {
+  composes: theme from './proto-ui.module.css';
+  display: inline-flex;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.root .trigger {
+  block-size: auto;
+  max-inline-size: min(14rem, 100%);
+  padding: 6px 10px 6px 12px;
+  font-weight: 600;
+  transform: none;
+}
+
+.triggerName {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.trigger svg,
+.panel svg {
+  flex: none;
+}
+
+.trigger[data-state='open'] svg {
+  rotate: 180deg;
+}
+
+.panel {
+  composes: floating from './proto-ui.module.css';
+  --pages-width: min(20rem, calc(100vw - 16px));
+  position: fixed;
+  z-index: var(--z-menu, 60);
+  inset-inline-start: clamp(8px, var(--pages-anchor-start, 8px), calc(100vw - var(--pages-width) - 8px));
+  inset-block-end: calc(100vh - var(--pages-space-above, 100vh) + 8px);
+  inline-size: var(--pages-width);
+  max-block-size: min(26rem, calc(var(--pages-space-above, 100vh) - 16px));
+  padding: 8px;
+  border-radius: calc(var(--ui-radius) + 8px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  font: 400 .875rem/1.4 var(--proto-font-sans, var(--sans, sans-serif));
+}
+
+.panel:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 2px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 4px 8px 12px;
+  border-block-end: 1px solid var(--ui-border);
+  margin-block-end: 4px;
+}
+
+.header h2,
+.confirm h2 {
+  margin: 0;
+  font-size: .9375rem;
+  font-weight: 650;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.panel .newButton {
+  min-block-size: 32px;
+  block-size: auto;
+  margin-inline-start: auto;
+  padding: 4px 8px;
+  color: var(--ui-muted-foreground);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.listItem + .listItem {
+  margin-block-start: 2px;
+}
+
+.row,
+.archivedRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: var(--ui-radius);
+}
+
+.row[data-current] {
+  background: var(--ui-accent);
+}
+
+.row[data-drop]::after {
+  position: absolute;
+  inset-inline: 4px;
+  block-size: 2px;
+  border-radius: 1px;
+  background: var(--ui-ring);
+  content: '';
+  pointer-events: none;
+}
+
+.row[data-drop='before']::after { inset-block-start: 0; }
+.row[data-drop='after']::after { inset-block-end: 0; }
+
+.grip {
+  display: grid;
+  flex: 0 0 32px;
+  min-block-size: 36px;
+  place-items: center;
+  color: var(--ui-muted-foreground);
+  cursor: grab;
+  user-select: none;
+}
+
+.grip:active { cursor: grabbing; }
+.grip[draggable='false'] { cursor: default; }
+.grip svg { pointer-events: none; }
+
+.panel .pageButton {
+  display: flex;
+  flex: 1 1 0;
+  justify-content: space-between;
+  min-inline-size: 0;
+  min-block-size: 36px;
+  block-size: auto;
+  padding: 7px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-popover-foreground);
+  font-weight: 400;
+  line-height: inherit;
+  text-align: start;
+  white-space: normal;
+}
+
+.pageButton[aria-current='page'] { font-weight: 650; }
+.pageButton[aria-disabled='true'] { cursor: default; }
+
+.pageName {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.panel .iconButton {
+  flex: none;
+  block-size: auto;
+  min-block-size: 32px;
+  inline-size: 32px;
+  padding: 0;
+  margin-inline-end: 2px;
+  color: var(--ui-muted-foreground);
+}
+
+.panel .pageButton:focus-visible,
+.panel .iconButton:focus-visible,
+.panel .archivedToggle:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .panel .pageButton:hover:not([aria-disabled='true']) { background: var(--ui-accent); }
+}
+
+.panel .pageButton:active:not([aria-disabled='true']) {
+  background: var(--ui-pressed);
+  transform: none;
+}
+
+.actionsMenu { min-inline-size: 9rem; }
+
+.archived {
+  margin-block-start: 6px;
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--ui-border);
+}
+
+.archivedToggle {
+  align-content: center;
+  min-block-size: 32px;
+  padding-inline: 10px;
+  color: var(--ui-muted-foreground);
+  cursor: pointer;
+}
+
+.archivedRow {
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 12px 2px;
+}
+
+.state,
+.nameForm {
+  display: grid;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.state,
+.state p,
+.error,
+.rowError,
+.confirm p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.state { color: var(--ui-muted-foreground); }
+.state button { justify-self: start; }
+.nameForm label { font-weight: 500; }
+
+.panel .nameInput {
+  background: var(--ui-background);
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-muted-foreground);
+  border-radius: var(--ui-radius);
+  font-size: 1rem;
+}
+
+.panel .nameInput[aria-invalid='true'] { border-color: var(--ui-destructive-foreground); }
+.panel .nameInput:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: 2px; }
+
+.error,
+.rowError {
+  color: var(--ui-destructive-foreground);
+}
+
+.error:empty { margin: 0; display: none; }
+.rowError { padding: 2px 10px 6px; }
+
+.formActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.confirm {
+  composes: theme dialog from './proto-ui.module.css';
+  box-sizing: border-box;
+  display: grid;
+  gap: 12px;
+  inline-size: min(24rem, calc(100vw - 32px));
+  max-block-size: calc(100dvh - 32px);
+  padding: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+@media (pointer: coarse) {
+  .root .trigger,
+  .panel .pageButton,
+  .panel .newButton,
+  .panel .iconButton,
+  .panel .archivedToggle,
+  .panel button,
+  .confirm button {
+    min-block-size: 44px;
+  }
+  .panel .iconButton { inline-size: 44px; }
+  .grip { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root button, .confirm button { transition: none; transform: none; }
+}
