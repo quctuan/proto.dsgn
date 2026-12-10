@@ -1191,7 +1191,7 @@ function printRootHelp() {
   od artifacts create --name <path> --input <file> [--project <id-or-name>]
       Create a normal project artifact through the local daemon.
 
-  od page <list|create|rename|reorder|archive|restore|build> [args]
+  od page <list|migrate|create|rename|reorder|archive|restore|build> [args]
       Manage Workbench Pages and run Build on a Page. See od page --help.
 
   od tools connectors <list|execute|github-design-context> [options]

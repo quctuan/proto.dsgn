@@ -18,6 +18,7 @@ import { resolveDaemonUrl } from '../daemon-url.js';
 
 const usage = `Usage:
   od page list <projectId>
+  od page migrate <projectId>
   od page create <projectId> --name <name>
   od page rename <projectId> <pageId> --name <name>
   od page reorder <projectId> <pageId> [<pageId> ...]
@@ -33,6 +34,7 @@ const usage = `Usage:
                           Scope requests to a workspace member.
 
 Reorder takes every active Page ID in the desired order.
+Use migrate to initialize Pages for an existing project.
 Build uses Codex by default. Use --prompt-file - to read stdin.
 `;
 
@@ -70,13 +72,8 @@ async function sendCommand(request: PageRequest, path: string, input: unknown, s
 }
 
 async function loadIndex(request: PageRequest, path: string, signal?: AbortSignal) {
-  const read = async () => await (await request(path, undefined, signal)).json() as WorkbenchPageIndexResponse;
-  let result = await read();
-  if (result?.pageIndex === null) {
-    await sendCommand(request, path, { operation: 'migrate', requestId: randomUUID() }, signal);
-    result = await read();
-    if (result?.pageIndex === null) throw new WorkbenchPageError('PWB02');
-  }
+  const result = await (await request(path, undefined, signal)).json() as WorkbenchPageIndexResponse;
+  if (result?.pageIndex === null) return null;
   if (!isWorkbenchPageId(result?.pageIndex?.version) || !Array.isArray(result.pageIndex.pages)) {
     throw new PageCliError('INVALID_PAGE_RESPONSE', 'The daemon returned an invalid Page index.');
   }
@@ -156,6 +153,7 @@ async function buildPage(request: PageRequest, path: string, projectId: string, 
   const { signal } = controller;
   try {
     const index = await loadIndex(request, path, signal);
+    if (!index) throw new WorkbenchPageError('PWB02');
     const page = index.pages.find(item => item.pageId === pageId);
     if (!page) throw new WorkbenchPageError('PWB01');
     if (page.archivedAt !== null) throw new WorkbenchPageError('PWB04');
@@ -212,7 +210,7 @@ export async function runPage(argv: string[]) {
   const json = argv.includes('--json');
   const invalidArgs = (message: string) => new PageCliError('INVALID_PAGE_ARGS', message);
   try {
-    if (action !== 'list' && action !== 'create' && action !== 'rename' && action !== 'reorder'
+    if (action !== 'list' && action !== 'migrate' && action !== 'create' && action !== 'rename' && action !== 'reorder'
       && action !== 'archive' && action !== 'restore' && action !== 'build') {
       throw invalidArgs(`Unknown Page subcommand: ${action}.`);
     }
@@ -237,7 +235,7 @@ export async function runPage(argv: string[]) {
     const [projectId, ...pageIds] = positionals;
     const [pageId] = pageIds;
     if (projectId !== 'atlas' && !isWorkbenchPageId(projectId)) throw invalidArgs('Pass a valid projectId.');
-    const expectedIds = action === 'list' || action === 'create' ? 0 : 1;
+    const expectedIds = action === 'list' || action === 'migrate' || action === 'create' ? 0 : 1;
     if (!pageIds.every(isWorkbenchPageId) || (action === 'reorder' ? pageIds.length === 0 : pageIds.length !== expectedIds)) {
       throw invalidArgs('Pass the required Page IDs.');
     }
@@ -291,13 +289,19 @@ export async function runPage(argv: string[]) {
       text = build.revision
         ? `${pageId}\trevision ${build.revision.headRevisionId}`
         : `${pageId}\tNo changes`;
+    } else if (action === 'migrate') {
+      const receipt = await sendCommand(request, path, { operation: 'migrate', requestId: randomUUID() });
+      result = receipt;
+      text = `Pages initialized\t${receipt.pageId}`;
     } else {
       const pageIndex = await loadIndex(request, path);
       if (action === 'list') {
         result = { pageIndex };
-        text = pageIndex.pages.map(page => [page.pageId, page.name,
-          page.archivedAt ? 'archived' : page.pageId === pageIndex.defaultPageId ? 'default' : 'active'].join('\t')).join('\n');
+        text = pageIndex ? pageIndex.pages.map(page => [page.pageId, page.name,
+          page.archivedAt ? 'archived' : page.pageId === pageIndex.defaultPageId ? 'default' : 'active'].join('\t')).join('\n')
+          : `Pages are not initialized. Run od page migrate ${projectId} to initialize them.`;
       } else {
+        if (!pageIndex) throw new WorkbenchPageError('PWB02');
         const fence = { requestId: randomUUID(), indexVersion: pageIndex.version };
         const command: WorkbenchPageCommand = action === 'create' ? { ...fence, operation: action, name: name! }
           : action === 'reorder' ? { ...fence, operation: action, pageIds }

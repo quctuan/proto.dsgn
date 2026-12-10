@@ -123,26 +123,35 @@ describe('od page over daemon HTTP', () => {
   const runCli = (args: string[], input?: string) => startCli(args, input).result;
   const buildArgs = ['build', projectId, pageId];
 
-  it('lists through the discovered daemon and explicitly migrates an uninitialized index', async () => {
-    let initialized = false;
+  it.each(['writer', 'viewer'])('lists an uninitialized project without writing as a %s', async (member) => {
     responder = (request, response) => {
-      if (request.method === 'POST') initialized = true;
-      return json(response, request.method === 'POST'
-        ? { pageId, indexVersion } : { pageIndex: initialized ? pageIndex : null });
+      if (request.method === 'GET') return json(response, { pageIndex: null });
+      return json(response, { error: 'Unexpected migration' }, member === 'viewer' ? 403 : 500);
     };
-    const result = await startCli(['list', projectId, '--workspace', 'workspace-1', '--workspace-member', 'member-1'],
+    const result = await startCli(['list', projectId, '--workspace', 'workspace-1', '--workspace-member', member],
       undefined, true).result;
     expect(result.code).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual({ pageIndex });
-    expect(requests.map(request => [request.method, request.path])).toEqual([
-      ['GET', pagesPath], ['POST', pagesPath], ['GET', pagesPath],
-    ]);
-    expect(requests[1]?.body).toEqual({ operation: 'migrate', requestId: expect.stringMatching(uuid) });
-    for (const request of requests) {
-      expect(request.headers.origin).toBeUndefined();
-      expect(request.headers['x-od-workspace-id']).toBe('workspace-1');
-      expect(request.headers['x-od-workspace-member-id']).toBe('member-1');
-    }
+    expect(JSON.parse(result.stdout)).toEqual({ pageIndex: null });
+    expect(requests.map(request => [request.method, request.path])).toEqual([['GET', pagesPath]]);
+    expect(requests[0]?.headers.origin).toBeUndefined();
+    expect(requests[0]?.headers['x-od-workspace-id']).toBe('workspace-1');
+    expect(requests[0]?.headers['x-od-workspace-member-id']).toBe(member);
+  });
+
+  it('migrates a project through an explicit command', async () => {
+    const result = await runCli(['migrate', projectId]);
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ indexVersion, pageId });
+    expect(requests.map(request => [request.method, request.path])).toEqual([['POST', pagesPath]]);
+    expect(requests[0]?.body).toEqual({ operation: 'migrate', requestId: expect.stringMatching(uuid) });
+  });
+
+  it('requires explicit migration before creating a Page', async () => {
+    responder = (_request, response) => json(response, { pageIndex: null });
+    const result = await runCli(['create', projectId, '--name', 'New Page']);
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.stderr)).toMatchObject({ error: { code: 'PAGE_MIGRATION_REQUIRED' } });
+    expect(requests.map(request => [request.method, request.path])).toEqual([['GET', pagesPath]]);
   });
 
   it.each([
