@@ -1,6 +1,7 @@
 import {
   WORKBENCH_LOCAL_CONNECT_PATH,
   WORKBENCH_PAGE_LEGACY_COLLECTIONS,
+  WORKBENCH_PAGE_REQUEST_BYTES,
   WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS,
   WorkbenchPageError,
   isWorkbenchPageId,
@@ -1185,6 +1186,7 @@ export function registerWorkbenchLocalRoutes(
       const parent = project === 'atlas' ? directory : path.join(directory, 'projects', project);
       if (write) {
         const command = parseWorkbenchPageCommand(req.body);
+        if (Buffer.byteLength(JSON.stringify(command)) > WORKBENCH_PAGE_REQUEST_BYTES) throw new WorkbenchPageError('PWB09');
         return res.json(await enqueueStateWrite(parent, () => changeLocalWorkbenchPages(parent, project, command, source)));
       }
       const store = await readLocalWorkbenchPages(parent);

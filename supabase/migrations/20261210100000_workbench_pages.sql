@@ -141,8 +141,8 @@ declare position integer := 0;
 declare total integer;
 begin
   if jsonb_typeof(revisions) is distinct from 'array' or
-    coalesce(jsonb_typeof(board), 'null') not in ('object', 'null') or
-    coalesce(jsonb_typeof(flow), 'null') not in ('object', 'null') then
+    (board is not null and jsonb_typeof(board) <> 'object') or
+    (flow is not null and jsonb_typeof(flow) <> 'object') then
     raise exception 'Invalid legacy Page data' using errcode = 'PWB08';
   end if;
   if jsonb_array_length(revisions) = 0 and (board is not null or flow is not null) then
@@ -275,7 +275,10 @@ begin
         end if;
       end if;
       flow := coalesce(flow, legacy->'flow');
-      revisions := public.proto_page_legacy_history(revisions, project.entry_file, board, flow);
+      revisions := public.proto_page_legacy_history(revisions, coalesce(
+        case when public.proto_page_entry(project.entry_file) then project.entry_file end,
+        legacy->>'entryFile'
+      ), board, flow);
       page_index := jsonb_build_object(
         'defaultPageId', p_project, 'legacyPageId', p_project,
         'pages', jsonb_build_array(jsonb_build_object('pageId', p_project,

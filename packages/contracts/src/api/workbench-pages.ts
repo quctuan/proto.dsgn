@@ -116,6 +116,7 @@ export class WorkbenchPageError extends Error {
 }
 
 export const WORKBENCH_PAGE_LEGACY_COLLECTIONS = ['revisions', 'board', 'flow'] as const;
+export const WORKBENCH_PAGE_REQUEST_BYTES = 3_200_000;
 export const WORKBENCH_PAGE_STORAGE_BYTES = 8_000_000;
 
 export const isWorkbenchPageId = (value: unknown): value is string =>
@@ -127,8 +128,21 @@ function requirePageData(condition: unknown): asserts condition {
   if (!condition) throw new WorkbenchPageError('PWB08');
 }
 
+function validatePageJson(value: unknown) {
+  try {
+    JSON.stringify(value, (key, item: unknown) => {
+      requirePageData(!/[\0\ud800-\udfff]/u.test(key)
+        && (typeof item !== 'string' || !/[\0\ud800-\udfff]/u.test(item))
+        && (typeof item !== 'number' || Number.isFinite(item)));
+      return item;
+    });
+  } catch {
+    throw new WorkbenchPageError('PWB08');
+  }
+}
+
 export function isWorkbenchPageFile(path: string): boolean {
-  return Array.from(path).length <= 160 && !/[\\:%<>"|?*\x00-\x1f\x7f]/u.test(path)
+  return Array.from(path).length <= 160 && !/[\\:%<>"|?*\p{Cc}\ud800-\udfff]/u.test(path)
     && path.split('/').every(part => part.length > 0 && !part.startsWith('.') && !/[. ]$/.test(part)
       && !/^(?:aux|con|nul|prn|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part));
 }
@@ -185,6 +199,7 @@ function validateSnapshot(value: unknown) {
 
 export function parseWorkbenchPageCommand(input: unknown): WorkbenchPageCommand {
   requirePageData(isWorkbenchPageDocument(input) && isWorkbenchPageId(input.requestId));
+  validatePageJson(input);
   const { operation, pageId, legacy, indexVersion, pageVersion, baseRevisionId, name, label } = input;
   if (operation === 'migrate') {
     if (legacy !== undefined) {
@@ -230,13 +245,14 @@ export function migrateWorkbenchPageRevisions(
   flow: unknown,
 ): WorkbenchPageRevision[] {
   requirePageData((board === null || isWorkbenchPageDocument(board)) && (flow === null || isWorkbenchPageDocument(flow)));
+  validatePageJson({ revisions, board, flow });
   return checkWorkbenchPageLegacyRevisions(revisions).map(({ files, ...revision }, i, history) => {
     const screens = Object.keys(files).filter(isWorkbenchPageEntry).sort().map(file => ({ id: file, file }));
     return {
       ...revision,
       snapshot: {
         files,
-        entryFile: entryFile && Object.hasOwn(files, entryFile) ? entryFile
+        entryFile: entryFile && isWorkbenchPageEntry(entryFile) && Object.hasOwn(files, entryFile) ? entryFile
           : screens.find(screen => screen.file === 'index.html')?.file ?? screens[0]?.file ?? null,
         screens,
         board: i === history.length - 1 ? board : null,

@@ -2,9 +2,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  WORKBENCH_PAGE_REQUEST_BYTES,
   WORKBENCH_PAGE_STORAGE_BYTES,
   WorkbenchPageError,
   checkWorkbenchPageLegacyRevisions,
+  isWorkbenchPageDocument,
   isWorkbenchPageFile,
   isWorkbenchPageId,
   migrateWorkbenchPageRevisions,
@@ -31,12 +33,15 @@ export async function readWorkbenchState(file: string) {
   }
 }
 
-export async function writeWorkbenchState(file: string, source: string) {
+export async function writeWorkbenchState(file: string, source: string, verify = false) {
   const parent = path.dirname(file);
   await mkdir(parent, { recursive: true, mode: 0o700 });
   const temporary = path.join(parent, randomUUID() + '.tmp');
   try {
     await writeFile(temporary, source, { mode: 0o600, flag: 'wx' });
+    if (verify && await readFile(temporary, 'utf8') !== source) {
+      throw new Error('Could not verify migrated Workbench Pages.');
+    }
     await rename(temporary, file);
   } finally {
     await rm(temporary, { force: true });
@@ -111,29 +116,51 @@ export function createLocalWorkbenchLegacySource(
         files.push([file.name, text]);
         remaining -= bytes;
       }
-      return { entryFile, revision: { id: 1, label: title, files: Object.fromEntries(files) } };
+      return {
+        ...(entryFile === undefined ? {} : { entryFile }),
+        revision: { id: 1, label: title, files: Object.fromEntries(files) },
+      };
     },
     async readFlow() {
       try {
         const { text } = await readText('user-flow.json', WORKBENCH_PAGE_STORAGE_BYTES);
-        const flow = JSON.parse(text) as unknown;
-        if (flow === null) throw new WorkbenchPageError('PWB08');
-        return flow;
+        return readLegacyFlowDocument(text);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-        if (error instanceof SyntaxError) throw new WorkbenchPageError('PWB08');
         throw error;
       }
     },
   };
 }
 
+async function readLegacyState(directory: string, key: string) {
+  try {
+    const { version, data } = await readWorkbenchState(path.join(directory, `${key}.json`));
+    if (version === null) return undefined;
+    if (data !== null) return data;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  throw new WorkbenchPageError('PWB08');
+}
+
+function readLegacyFlowDocument(text: string) {
+  let flow: unknown;
+  try {
+    flow = JSON.parse(text);
+  } catch {
+    throw new WorkbenchPageError('PWB08');
+  }
+  if (!isWorkbenchPageDocument(flow)) throw new WorkbenchPageError('PWB08');
+  return flow;
+}
+
 async function migrate(directory: string, projectId: string, input: Extract<WorkbenchPageCommand, { operation: 'migrate' }>,
   source: LocalWorkbenchLegacySource): Promise<PageStore> {
-  const [savedRevisions, savedBoard, savedFlow] = await Promise.all(
-    ['revisions', 'board', 'flow'].map(key => readWorkbenchState(path.join(directory, key + '.json'))),
-  );
-  let history = savedRevisions!.data ?? input.legacy?.revisions;
+  const [savedRevisions, savedBoard, savedFlow] = await Promise.all([
+    readLegacyState(directory, 'revisions'), readLegacyState(directory, 'board'), readLegacyState(directory, 'flow'),
+  ]);
+  let history = savedRevisions ?? input.legacy?.revisions;
   let entryFile = input.legacy?.entryFile;
   if (history === undefined) {
     const starter = await source.readStarter();
@@ -141,17 +168,10 @@ async function migrate(directory: string, projectId: string, input: Extract<Work
     entryFile ??= starter.entryFile;
   }
   const checked = checkWorkbenchPageLegacyRevisions(history);
-  const board = savedBoard!.data ?? input.legacy?.board ?? null;
-  let flow = savedFlow!.data ?? await source.readFlow() ?? input.legacy?.flow ?? null;
+  const board = savedBoard ?? input.legacy?.board ?? null;
   const storedFlow = checked.at(-1)?.files['user-flow.json'];
-  if (flow === null && storedFlow !== undefined) {
-    try {
-      flow = JSON.parse(storedFlow);
-      if (flow === null) throw new Error('Missing flow');
-    } catch {
-      throw new WorkbenchPageError('PWB08');
-    }
-  }
+  const flow = savedFlow ?? await source.readFlow()
+    ?? (storedFlow === undefined ? input.legacy?.flow ?? null : readLegacyFlowDocument(storedFlow));
   // The fixture has a non-UUID project key. Real project UUIDs are also the
   // stable legacy Page UUIDs across runtimes.
   const pageId = isWorkbenchPageId(projectId) ? projectId : 'a71a5000-0000-4000-8000-000000000001';
@@ -177,6 +197,7 @@ export async function changeLocalWorkbenchPages(
   source: LocalWorkbenchLegacySource,
 ): Promise<WorkbenchPageCommandResponse> {
   let store = await readLocalWorkbenchPages(directory);
+  const initialized = store !== null;
   const hash = createHash('sha256').update(JSON.stringify(input, canonicalize)).digest('hex');
   const receipt = store?.receipts[input.requestId];
   if (receipt) {
@@ -267,9 +288,10 @@ export async function changeLocalWorkbenchPages(
   }
   store.receipts[input.requestId] = { hash, response };
   const affectedPage = response.pageId && store.contents[response.pageId];
-  if (affectedPage && Buffer.byteLength(JSON.stringify(affectedPage)) > WORKBENCH_PAGE_STORAGE_BYTES) {
+  if ((affectedPage && Buffer.byteLength(JSON.stringify(affectedPage)) > WORKBENCH_PAGE_STORAGE_BYTES)
+    || Buffer.byteLength(JSON.stringify(index)) > WORKBENCH_PAGE_REQUEST_BYTES) {
     throw new WorkbenchPageError('PWB09');
   }
-  await writeWorkbenchState(path.join(directory, 'pages.json'), JSON.stringify(store));
+  await writeWorkbenchState(path.join(directory, 'pages.json'), JSON.stringify(store), !initialized);
   return response;
 }

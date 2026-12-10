@@ -3,6 +3,7 @@ import { getVercelOidcTokenSync } from '@vercel/oidc';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   WORKBENCH_PAGE_ERRORS,
+  WORKBENCH_PAGE_REQUEST_BYTES,
   WorkbenchPageError,
   isWorkbenchPageId,
   parseWorkbenchPageCommand,
@@ -51,9 +52,9 @@ function validateFiles(value: unknown): FileMap {
   return Object.fromEntries(files) as FileMap;
 }
 
-async function readBody(req: Request) {
+async function readBody(req: Request, maxBytes = maxBodySize) {
   if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
-    requireValue(Buffer.byteLength(JSON.stringify(req.body)) <= maxBodySize, 'Request is too large.', 413);
+    requireValue(Buffer.byteLength(JSON.stringify(req.body)) <= maxBytes, 'Request is too large.', 413);
     return object(req.body);
   }
   let raw = typeof req.body === 'string' || Buffer.isBuffer(req.body) ? String(req.body) : '';
@@ -63,12 +64,12 @@ async function readBody(req: Request) {
     for await (const chunk of req) {
       const part = Buffer.from(chunk);
       size += part.length;
-      requireValue(size <= maxBodySize, 'Request is too large.', 413);
+      requireValue(size <= maxBytes, 'Request is too large.', 413);
       chunks.push(part);
     }
     raw = Buffer.concat(chunks).toString('utf8');
   }
-  requireValue(Buffer.byteLength(raw) <= maxBodySize, 'Request is too large.', 413);
+  requireValue(Buffer.byteLength(raw) <= maxBytes, 'Request is too large.', 413);
   try { return object(JSON.parse(raw)); } catch { throw new HttpError(400, 'Invalid request.'); }
 }
 
@@ -120,6 +121,7 @@ async function database<T>(session: Supabase, path: string, body?: object): Prom
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({})) as { code?: string; message?: string };
+    const pageRpc = /^\/rest\/v1\/rpc\/proto_(read|change)_workbench_pages$/.test(path);
     if (response.status === 401) throw new HttpError(401, 'Your session expired. Sign in again.');
     if (error.code && Object.hasOwn(WORKBENCH_PAGE_ERRORS, error.code)) {
       throw new WorkbenchPageError(error.code as keyof typeof WORKBENCH_PAGE_ERRORS);
@@ -129,9 +131,10 @@ async function database<T>(session: Supabase, path: string, body?: object): Prom
       || (error.code === 'PGRST202' && path === '/rest/v1/rpc/proto_manage_project')) {
       throw new MissingProjectTrashSchema();
     }
-    if (error.code === 'PGRST202' && /^\/rest\/v1\/rpc\/proto_(read|change)_workbench_pages$/.test(path)) {
+    if (error.code === 'PGRST202' && pageRpc) {
       throw new HttpError(503, 'Pages are unavailable until the workspace database is updated.');
     }
+    if (error.code === '23514' && pageRpc) throw new WorkbenchPageError('PWB09');
     if (error.code === '23514') throw new HttpError(413, 'This workspace has reached its storage limit.');
     if (error.code === '22023') throw new HttpError(400, 'Project data is invalid.');
     if (error.code === '55000') throw new HttpError(409, 'This project changed. Reload and try again.');
@@ -424,7 +427,7 @@ export default async function handler(req: Request, res: ServerResponse) {
         return;
       }
       if (method === 'POST') {
-        const command = parseWorkbenchPageCommand(await readBody(req));
+        const command = parseWorkbenchPageCommand(await readBody(req, WORKBENCH_PAGE_REQUEST_BYTES));
         const result = await rpc<WorkbenchPageCommandResponse>(session, 'proto_change_workbench_pages', {
           p_project: projectId, p_command: command,
         });
