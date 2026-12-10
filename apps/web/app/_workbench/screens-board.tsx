@@ -1355,6 +1355,7 @@ function ScreensBoardContent({ isolated = false, files, screens, active: boardVi
                           type="button"
                           data-canvas-control
                           className={styles.annPin}
+                          data-annotation-id={item.id}
                           data-mode={item.mode}
                           data-status={item.status}
                           data-active={isActive ? 'true' : undefined}

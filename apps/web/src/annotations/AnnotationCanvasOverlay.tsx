@@ -71,6 +71,8 @@ export interface AnnotationCanvasOverlayProps {
   /** Resolves the live preview iframe element (works for both HTML and React+Tailwind previews). */
   getIframe: () => HTMLIFrameElement | null;
   filePath: string;
+  route?: string;
+  readOnly?: boolean;
   source?: string;
   canSelectText?: boolean;
   scrollTop?: number;
@@ -111,6 +113,8 @@ export function AnnotationCanvasOverlay({
   onActivate,
   getIframe,
   filePath,
+  route = filePath,
+  readOnly = false,
   source,
   scrollTop = 0,
   annotations: projectAnnotations,
@@ -237,9 +241,9 @@ export function AnnotationCanvasOverlay({
     () => ({
       width: Math.round(size.width || getIframe()?.clientWidth || 1280),
       height: Math.round(size.height || getIframe()?.clientHeight || 720),
-      route: filePath,
+      route,
     }),
-    [size.width, size.height, getIframe, filePath],
+    [size.width, size.height, getIframe, route],
   );
 
   const closeDraft = () => {
@@ -544,7 +548,7 @@ export function AnnotationCanvasOverlay({
   return (
     <div ref={rootRef} className={styles.overlayRoot} style={rootStyle} aria-label="UI Annotation canvas">
       {/* Mode-aware capture surface (only intercepts pointer events while active) */}
-      {active && (
+      {active && !readOnly && (
         <div
           ref={captureRef}
           className={styles.captureLayer}
@@ -631,6 +635,7 @@ export function AnnotationCanvasOverlay({
               <button
                 type="button"
                 className={styles.pin}
+                data-annotation-id={item.id}
                 data-mode={item.mode}
                 data-status={item.status}
                 data-active={isActive ? 'true' : undefined}

@@ -954,19 +954,15 @@ function CloudProjectEntry({
     const controller = new AbortController();
     void Promise.all([
       cloudRequest<Project>('project', { project: id }, { signal: controller.signal }),
-      loadLocalState<Revision[]>('revisions', undefined, value => Array.isArray(value), id),
-    ]).then(([project, revisions]) => {
+      cloudRequest<Workspace[]>('workspaces', {}, { signal: controller.signal }).catch(() => []),
+    ]).then(([project, workspaces]) => {
       if (!active) return;
-      const files = revisions?.[0]?.files;
-      if (!files) throw new Error('This project has no saved version.');
+      const workspaceRole = workspaces.find(item => item.id === project.workspace_id)
+        ?.members?.find(member => member.user_id === userId)?.role;
       recordProjectVisit(userId, id);
       setSource({
-        id,
-        title: project.title,
-        entry: project.entry_file,
-        catalog: [],
-        files,
-        cloud: { aiAvailable, desktop, userId, userEmail, userName },
+        id, title: project.title, entry: project.entry_file,
+        cloud: { aiAvailable, desktop, userId, userEmail, userName, ownerId: project.owner_id, workspaceRole },
       });
       if (desktop) void syncDesktopProject(project, controller.signal).catch(cause => {
         if (!controller.signal.aborted) console.warn('Could not copy the project to this Mac.', cause);
@@ -974,7 +970,7 @@ function CloudProjectEntry({
     }).catch(cause => { if (active) setError(message(cause)); });
     return () => { active = false; controller.abort(); };
   }, [id, aiAvailable, desktop, userId, userEmail, userName]);
-  if (source) return <Workbench source={source} supabase={supabase} onOpenAiAccounts={onOpenAiAccounts} onSignOut={onSignOut} />;
+  if (source) return <Workbench key={source.id} source={source} supabase={supabase} onOpenAiAccounts={onOpenAiAccounts} onSignOut={onSignOut} />;
   return (
     <WorkspaceShell>
       {error ? (

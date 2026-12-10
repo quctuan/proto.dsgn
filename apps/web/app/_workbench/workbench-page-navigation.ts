@@ -10,6 +10,7 @@ export interface WorkbenchPageLocation {
 
 export interface WorkbenchNavigationDraft {
   dirty: boolean;
+  saving?: boolean;
   save: () => boolean | Promise<boolean>;
   discard: () => boolean | Promise<boolean>;
 }
@@ -155,7 +156,9 @@ export function createWorkbenchPageNavigation(browser: Window, options: Navigati
 
   function mayLeave() {
     if (guard) return guard.result;
-    const drafts = approved && options.getDrafts?.(approved.target).filter(draft => draft.dirty);
+    const handles = approved && options.getDrafts?.(approved.target);
+    if (handles?.some(draft => draft.saving)) return false;
+    const drafts = handles?.filter(draft => draft.dirty);
     if (!drafts?.length) return true;
 
     const controller = new AbortController();
@@ -240,7 +243,10 @@ export function createWorkbenchPageNavigation(browser: Window, options: Navigati
      * chat result. Use replace for tab-only changes. Same-address actions
      * still run the draft guard, since they can select a different screen.
      */
-    async navigate(target: WorkbenchPageLocation, mode: 'push' | 'replace' = 'push'): Promise<AbortSignal | null> {
+    async navigate(
+      destination: WorkbenchPageLocation | (() => Promise<WorkbenchPageLocation | null>),
+      mode: 'push' | 'replace' = 'push',
+    ): Promise<AbortSignal | null> {
       if (!approved || !owns(new URL(location.href))) return null;
       const ticket = ++request;
       const previous = approved.entry;
@@ -257,6 +263,8 @@ export function createWorkbenchPageNavigation(browser: Window, options: Navigati
       }
       if (!allowed) return null;
 
+      const target = typeof destination === 'function' ? await destination() : destination;
+      if (!target || ticket !== request || !owns(new URL(location.href))) return null;
       const url = workbenchPageNavigationUrl(here.url, target);
       if (url.href !== here.url.href) {
         const position = here.position ?? newPosition();

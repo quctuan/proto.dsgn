@@ -470,7 +470,7 @@ export default async function handler(req: Request, res: ServerResponse) {
     if (action === 'project' && method === 'GET') {
       const [project] = await readProjects(session, new URLSearchParams({
         id: `eq.${projectId}`,
-        select: 'id,title,entry_file,workspace_id,updated_at',
+        select: 'id,title,entry_file,workspace_id,owner_id,updated_at',
       }));
       requireValue(project, 'Project not found.', 404);
       res.end(JSON.stringify(project));

@@ -130,6 +130,7 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
   const storedFile = files.some(file => file.name === USER_FLOW_FILE);
   const [unreadableFlow, setUnreadableFlow] = useState(false);
   const [canvasVersion, setCanvasVersion] = useState(0);
+  const viewportControlUsed = useRef(false);
   const readOnly = pageAdapter !== undefined && (!pageAdapter.save || !pageAdapter.base);
   const context = useMemo(() => ({ screens, openScreen, renderThumbnail }), [screens, openScreen, renderThumbnail]);
   const selectedStep = selection?.type === 'step' ? flow.steps.find(step => step.id === selection.id) : undefined;
@@ -169,6 +170,7 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
 
   function hydratePageFlow(raw: string | undefined) {
     baseline.current = raw;
+    viewportControlUsed.current = false;
     setNotice('');
     setSelection(undefined);
     setMeasurements({});
@@ -388,7 +390,10 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
             onDelete={({ edges: removed }) => { const branch = flow.branches.find(edge => edge.id === removed[0]?.id); if (branch) removeBranch(branch); }}
             onBeforeDelete={async ({ nodes: removed }) => !readOnly && removed.length === 0}
             nodesDraggable={!readOnly} nodesConnectable={!readOnly}
-            onMoveEnd={(_, viewport) => {
+            onMoveEnd={(event, viewport) => {
+              const fromControl = viewportControlUsed.current;
+              viewportControlUsed.current = false;
+              if (pageAdapter && !event && !fromControl) return;
               if (flow.viewport?.x === viewport.x && flow.viewport?.y === viewport.y && flow.viewport?.zoom === viewport.zoom) return;
               edit(previous => ({ ...previous, viewport }));
             }}
@@ -396,7 +401,11 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
             minZoom={0.1} maxZoom={2} multiSelectionKeyCode={null} onlyRenderVisibleElements
           >
             <Background gap={20} size={1.2} color="var(--flow-grid)" />
-            <Controls showInteractive={false} position="bottom-left" />
+            <Controls showInteractive={false} position="bottom-left"
+              onZoomIn={() => { viewportControlUsed.current = true; }}
+              onZoomOut={() => { viewportControlUsed.current = true; }}
+              onFitView={() => { viewportControlUsed.current = true; }}
+            />
           </ReactFlow>
         </ScreenContext.Provider> : ready && !unreadableFlow && <div className={styles.empty}>
           <GitBranch size={25} aria-hidden="true" />

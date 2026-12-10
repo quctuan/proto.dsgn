@@ -45,8 +45,8 @@ export interface VersionHistoryMenuProps {
   busy?: boolean;
   onSelect: (id: number) => void;
   onReturn: (id: number) => void | Promise<void>;
-  onRename: (id: number, nextLabel: string) => void | Promise<void>;
-  onToggleBookmark: (id: number) => void | Promise<void>;
+  onRename?: (id: number, nextLabel: string) => void | Promise<void>;
+  onToggleBookmark?: (id: number) => void | Promise<void>;
 }
 
 export function VersionHistoryMenu({
@@ -135,7 +135,7 @@ export function VersionHistoryMenu({
     const trimmed = draftLabel.trim();
     setEditingId(null);
     if (!trimmed || trimmed === item.label) return;
-    void onRename(item.id, trimmed);
+    void onRename?.(item.id, trimmed);
   }
 
   return (
@@ -312,6 +312,7 @@ export function VersionHistoryMenu({
                           <button
                             type="button"
                             className={styles.actionBtn}
+                            disabled={!onRename}
                             aria-label={`Rename v${item.id}`}
                             title="Rename version"
                             onClick={() => startRename(item)}
@@ -322,6 +323,7 @@ export function VersionHistoryMenu({
                           <button
                             type="button"
                             className={styles.actionBtn}
+                            disabled={!onToggleBookmark}
                             data-bookmarked={item.bookmarked ? 'true' : undefined}
                             aria-pressed={Boolean(item.bookmarked)}
                             aria-label={
@@ -330,7 +332,7 @@ export function VersionHistoryMenu({
                                 : `Bookmark v${item.id}`
                             }
                             title={item.bookmarked ? 'Remove bookmark' : 'Bookmark version'}
-                            onClick={() => void onToggleBookmark(item.id)}
+                            onClick={() => void onToggleBookmark?.(item.id)}
                           >
                             <BookmarkSimpleIcon
                               size={15}

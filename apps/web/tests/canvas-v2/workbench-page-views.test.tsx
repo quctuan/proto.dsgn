@@ -29,6 +29,7 @@ vi.mock('@xyflow/react', () => ({
       { type: 'position', id: nodes[0]!.id, position: { x: 40, y: 60 } },
     ])}>Move node</button>}
     <button type="button" onClick={(event) => onMoveEnd(event, { x: 30, y: 50, zoom: 0.5 })}>Move viewport</button>
+    <button type="button" onClick={() => onMoveEnd(null, { x: 30, y: 50, zoom: 0.5 })}>Auto-fit viewport</button>
     {children}
   </div>,
 }));
@@ -160,6 +161,8 @@ describe('Page-bound User Flow', () => {
     };
     const view = render(<UserFlowWorkspace {...flowProps} pageAdapter={adapter} />);
     await screen.findByText('Initial flow');
+    fireEvent.click(screen.getByRole('button', { name: 'Auto-fit viewport' }));
+    expect(observer.active()?.dirty).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Move node' }));
     expect(observer.active()?.dirty).toBe(true);
     await act(async () => expect(await observer.active()?.save()).toBe(false));

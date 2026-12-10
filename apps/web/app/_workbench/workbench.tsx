@@ -1,5 +1,7 @@
 'use client';
 
+import { Dialog } from '@open-design/components';
+
 import { ArrowDownIcon } from '@phosphor-icons/react/dist/ssr/ArrowDown';
 import { ArrowRightIcon as ArrowRight } from '@phosphor-icons/react/dist/ssr/ArrowRight';
 import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
@@ -17,7 +19,7 @@ import { PencilSimpleIcon as Pencil } from '@phosphor-icons/react/dist/ssr/Penci
 import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
 import { ArrowClockwiseIcon as RotateCw } from '@phosphor-icons/react/dist/ssr/ArrowClockwise';
 import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   applyAstPatches,
   extractThemeTokensFromCss,
@@ -44,24 +46,19 @@ import {
 } from '../../src/canvas-v2/starter-template';
 import type { ManualEditTarget } from '../../src/edit-mode/types';
 import { isVisualEditAttribute, visualEditCssName, type VisualEditChange } from '../../src/edit-mode/visual-edit';
-import type { ProjectFile } from '../../src/types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AgentInfo, ChatMessage } from '@open-design/contracts';
-import { fetchAgents, writeProjectTextFileDetailed } from '../../src/providers/registry';
+import { fetchAgents } from '../../src/providers/registry';
 import { onLocalCompanionDisconnect } from '../../src/runtime/local-ai-companion';
 import { buildCloudAgentList, probeCloudLocalBridge, readWorkbenchModel, resolvePreferredModelChoice, storeWorkbenchModel } from './agent-connection';
 import {
-  createWorkbenchProject,
-  readWorkbenchFiles,
-  runCloudWorkbenchAgent,
-  runLocalBridgeWorkbenchAgent,
-  runWorkbenchAgent,
-  syncWorkbenchFiles,
+  runWorkbenchPageAgent,
+  type WorkbenchPageAgentRuntime,
   type LocalBridgeTransport,
   type WorkbenchProject,
   type WorkbenchTurnRequest,
 } from './agent-run';
-import { atlasScreens, initialFiles, renderScreen, screenFile, screenName, type FileName, type Files, type Screen } from './fixture';
+import { type FileName, type Files, type Screen } from './fixture';
 import {
   findOidByStructuralPath,
   findParentOidAndIndex,
@@ -87,7 +84,14 @@ import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { SharePreview } from './share-preview';
 import { ExportMenu } from './export-menu';
 import { VersionHistoryMenu, type Revision } from './version-history';
-import { UserFlow } from './user-flow';
+import { WorkbenchPageSwitcher } from './workbench-page-switcher';
+import {
+  atlasLegacyInputs, nearestActivePage, renderPageScreen, useWorkbenchPageShell, workbenchPageScreens,
+} from './workbench-page-shell';
+import { createWorkbenchPageNavigation, type WorkbenchDraftDecision, type WorkbenchNavigationDraft, type WorkbenchPageLocation } from './workbench-page-navigation';
+import { useWorkbenchPageDraft } from './use-workbench-pages';
+import type { PageContentFence, WorkbenchPageLegacyInputs } from './workbench-pages-client';
+import { isWorkbenchPageDocument, type WorkbenchPageRevision, type WorkbenchPageSnapshot } from '@open-design/contracts';
 import {
   AnnotationCanvasOverlay,
   AnnotationsPanel,
@@ -96,30 +100,26 @@ import {
   formatAnnotationMarkdown,
   lineRangeFromOid,
   setDocumentAnimationFreeze,
-  toAgentAnnotationPayload,
   type AnnotationCaptureMode,
   type AnnotationOutputDetail,
   type AnnotationStatus,
   type UIAnnotation,
   type UIAnnotationTarget,
 } from '../../src/annotations';
-import { createLocalCliAgentAdapter } from '../../src/runtime/agent-execution-adapter';
 import { buildWorkbenchLayerTree, highlightWorkbenchTarget, previewWorkbenchDraft, targetInDocument, workbenchTarget } from './visual-selection';
 
 import { UserFlowWorkspace } from '../../src/user-flow/UserFlowWorkspace';
 import type { FlowScreen } from '../../src/user-flow/model';
 
+const emptyPageLabel = { Preview: 'No prototype yet', Screens: 'No screens yet', 'User Flow': 'No flow yet', Code: 'No files yet' };
 const tabs = ['Preview', 'Screens', 'User Flow', 'Code'] as const;
 export type Tab = typeof tabs[number];
 export interface WorkbenchSource {
   id: string;
   title: string;
-  files: Files;
-  catalog: ProjectFile[];
-  entry: string;
-  previewBase?: string;
+  entry?: string;
   conversationId?: string;
-  cloud?: { aiAvailable: boolean; desktop?: boolean; userId?: string; userEmail?: string; userName?: string };
+  cloud?: { aiAvailable: boolean; desktop?: boolean; userId?: string; userEmail?: string; userName?: string; ownerId?: string; workspaceRole?: 'owner' | 'editor' | 'viewer' };
 }
 
 const panelTabs = [
@@ -134,39 +134,41 @@ type Turn = Omit<WorkbenchTurnRequest, 'options'> & {
   options: Omit<ComposerOptions, 'agentId' | 'files'> & { agentId?: WorkbenchAgentId; files: { name: string }[] };
   response: string;
   revision?: number;
+  pageId?: string;
+  pageName?: string;
+  baseRevisionId?: number | null;
+  failed?: boolean;
 };
-type AgentState = { project: WorkbenchProject | null; history: ChatMessage[]; turns: Turn[] };
+type RevisionPreferences = Record<string, Record<number, { label?: string; bookmarked?: boolean }>>;
+type AgentState = {
+  project: WorkbenchProject | null;
+  history: ChatMessage[];
+  turns: Turn[];
+  revisionPreferences?: RevisionPreferences;
+};
 
-function isRevisionHistory(saved: Revision[], starterFiles: Files) {
-  return Array.isArray(saved) && saved.length > 0 && saved.every(item => item && typeof item.id === 'number'
-    && typeof item.label === 'string'
-    && (item.createdAt === undefined || typeof item.createdAt === 'number')
-    && (item.bookmarked === undefined || typeof item.bookmarked === 'boolean')
-    && Object.keys(starterFiles).every(name => typeof item.files?.[name as FileName] === 'string'));
-}
+const emptyFiles: Files = {};
+const emptyRevision: Revision = { id: 0, label: '', files: emptyFiles };
 
-function previewRouteLabel(route: Screen) {
-  return route === 'home' ? '/overview' : route === 'guide' ? '/trail' : screenName(route);
-}
-
-function PreviewRouteMenu({ current, screens, onChange }: {
+function PreviewRouteMenu({ current, screens, onChange, label }: {
   current: Screen;
   screens: readonly Screen[];
   onChange: (screen: Screen) => void;
+  label: (screen: Screen) => string;
 }) {
   return <DropdownMenu.Root modal={false}>
     <DropdownMenu.Trigger asChild>
       <ArcButton type="button" variant="ghost" size="sm" className={styles.routePicker}
-        aria-label="Preview route" aria-description={previewRouteLabel(current)} title={previewRouteLabel(current)}>
-        <span className={styles.routeLabel}>{previewRouteLabel(current)}</span>
+        aria-label="Preview route" aria-description={label(current)} title={label(current)}>
+        <span className={styles.routeLabel}>{label(current)}</span>
         <CaretDown size={12} aria-hidden="true" />
       </ArcButton>
     </DropdownMenu.Trigger>
     <DropdownContent align="end" aria-label="Preview routes">
       <DropdownMenu.RadioGroup value={current}>
-        {screens.map(route => <DropdownMenu.RadioItem key={route} value={route} textValue={previewRouteLabel(route)}
+        {screens.map(route => <DropdownMenu.RadioItem key={route} value={route} textValue={label(route)}
           className={`${menuStyles.menuItem} ${styles.routeOption}`} onSelect={() => { if (route !== current) onChange(route); }}>
-          <span>{previewRouteLabel(route)}</span>
+          <span>{label(route)}</span>
           <DropdownMenu.ItemIndicator><Check size={15} aria-hidden="true" /></DropdownMenu.ItemIndicator>
         </DropdownMenu.RadioItem>)}
       </DropdownMenu.RadioGroup>
@@ -207,23 +209,32 @@ export function Workbench({
   const cloud = source?.cloud;
   const projectKey = source?.id ?? 'atlas';
   const projectTitle = source?.title ?? 'Atlas Field Guide';
-  const starterFiles: Files = source?.files ?? initialFiles;
-  const startScreen = source?.entry ?? 'home';
-  const visualStorageKey = `proto.dsgn:${projectKey}:visual-revisions:v1`;
-  const [tab, setTab] = useState<Tab>(initialTab);
-  const [flowOpened, setFlowOpened] = useState(initialTab === 'User Flow');
+  const legacyInputs = useMemo<WorkbenchPageLegacyInputs>(() => ({
+    ...(source ? { legacyProjectId: source.id, entryFile: source.entry || undefined }
+      : atlasLegacyInputs(projectTitle)),
+    browserKeys: {
+      revisions: `proto.dsgn:${projectKey}:visual-revisions:v1`,
+      board: `proto.dsgn:${projectKey}:board-layout:v1`,
+      flow: `proto.dsgn:${projectKey}:user-flow:v1`,
+    },
+  }), [projectKey, projectTitle, source?.id, source?.entry]);
+  const pageShell = useWorkbenchPageShell({
+    projectId: projectKey, initialTab, access: cloud ?? { local: true }, legacyInputs,
+  });
+  const { pageId, pageIndex, location, scopeKey, revision: pageRevision } = pageShell;
+  const tab = location.tab;
+  const [flowOpened, setFlowOpened] = useState(tab === 'User Flow');
   const [panel, setPanel] = useState<Panel>('Agent');
   const panelId = useId();
+  const draftDialogId = useId();
   const [collapsed, setCollapsed] = useState(false);
-  const [screen, setScreen] = useState<Screen>(startScreen);
+  const [screenChoice, setScreenChoice] = useState<{ scopeKey: string; screen: Screen }>();
   const [device, setDevice] = useState<ViewportId>('responsive');
-  const [revisions, setRevisions] = useState<Revision[]>(() => [{ id: 1, label: projectTitle, files: starterFiles, createdAt: Date.now() }]);
-  const [revisionId, setRevisionId] = useState(1);
-  const revisionsRef = useRef(revisions);
-  revisionsRef.current = revisions;
   const [frameEpoch, setFrameEpoch] = useState(0);
-  const [codeFile, setCodeFile] = useState<FileName>(screenFile(startScreen));
+  const [codeSelection, setCodeSelection] = useState<{ scopeKey: string; file: FileName }>();
   const [codeDrafts, setCodeDrafts] = useState<Partial<Record<FileName, string>>>({});
+  const codeBase = useRef<PageContentFence>();
+  const [savingCode, setSavingCode] = useState(false);
   const [selection, setSelection] = useState<ManualEditTarget | null>(null);
   const [ancestry, setAncestry] = useState<ManualEditTarget[]>([]);
   const [candidates, setCandidates] = useState<ManualEditTarget[]>([]);
@@ -234,6 +245,7 @@ export function Workbench({
   const restoreVisual = useRef<(() => void) | null>(null);
   const visualTransition = useRef(false);
   const registerVisual = useCallback((controls: VisualEditControls | null) => { visualControls.current = controls; }, []);
+  const [composerHandoff, setComposerHandoff] = useState<{ pageId: string; prompt: string }>();
   const [prompt, setPrompt] = useState('');
   const [mentions, setMentions] = useState<ElementMention[]>([]);
   const [modelChoice, setModelChoice] = useState(() => defaultWorkbenchModel());
@@ -248,8 +260,9 @@ export function Workbench({
   const [runState, setRunState] = useState<'idle' | 'preparing' | 'running'>('idle');
   const [agentStage, setAgentStage] = useState('');
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
+  const [runningPageId, setRunningPageId] = useState<string | null>(null);
   const projectRef = useRef<WorkbenchProject | null>(source?.conversationId ? {
-    id: source.id, conversationId: source.conversationId, synced: { ...source.files },
+    id: source.id, conversationId: source.conversationId, synced: {},
   } : null);
   const [agentProject, setAgentProject] = useState<WorkbenchProject | null>(projectRef.current);
   const pendingRun = useRef<{ cancel: AbortController; stream: AbortController } | null>(null);
@@ -258,7 +271,9 @@ export function Workbench({
   const [pickingForChat, setPickingForChat] = useState(false);
   const [context, setContext] = useState<string[]>([]);
   const [turns, setTurns] = useState<Turn[]>([]);
+  const [revisionPreferences, setRevisionPreferences] = useState<RevisionPreferences>({});
   const [annotations, setAnnotations] = useState<UIAnnotation[]>([]);
+  const [annotationArrival, setAnnotationArrival] = useState<{ id: string; pageId: string; frameId?: string; missingAnchor: boolean }>();
   const [activeAnnotationId, setActiveAnnotationId] = useState<string | null>(null);
   const [previewAnnotating, setPreviewAnnotating] = useState(false);
   const [annotationFrozen, setAnnotationFrozen] = useState(false);
@@ -268,13 +283,16 @@ export function Workbench({
     pinPx: { x: number; y: number };
     pinNorm: { x: number; y: number };
   } | null>(null);
-  const [recentlyUpdatedFiles, setRecentlyUpdatedFiles] = useState<string[]>([]);
+  const [recentUpdates, setRecentUpdates] = useState<Record<string, string[]>>({});
+  const recentlyUpdatedFiles = pageId ? recentUpdates[pageId] ?? [] : [];
   const [localLoaded, setLocalLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
   const [loginUrl, setLoginUrl] = useState('');
   const [loginPending, setLoginPending] = useState(false);
   const savingRevision = useRef(false);
+  const visualBase = useRef<PageContentFence>();
+  const [frameTarget, setFrameTarget] = useState<{ frameId: string; requestId: string }>();
   const [annotationRequest, setAnnotationRequest] = useState<{ tool: 'select' | 'comment' } | null>(null);
   const [scrollTop, setScrollTop] = useState(0);
   const [activeRect, setActiveRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
@@ -297,22 +315,38 @@ export function Workbench({
   const [showLatest, setShowLatest] = useState(false);
   const promptRef = useRef<HTMLTextAreaElement>(null);
 
-  const revision = revisions.find(item => item.id === revisionId) ?? revisions[0]!;
-  const latest = revisions[revisions.length - 1]!;
-  const latestRevision = useRef(latest.id);
-  latestRevision.current = latest.id;
-  const readOnly = !localLoaded || revision.id !== latest.id;
-  const files = revision.files;
-  const screens = useMemo<readonly Screen[]>(() => {
-    const baseScreens: Screen[] = source
-      ? Object.keys(files).filter((file) => /\.html?$/i.test(file))
-      : [...atlasScreens];
-    const reactScreens = Object.keys(files).filter((file) => isReactScreenFile(file));
-    return Array.from(new Set([...baseScreens, ...reactScreens]));
-  }, [source, files]);
-  const currentFile = screenFile(screen);
+  const snapshot = pageRevision?.snapshot;
+  const pageHistory = pageShell.content?.revisions ?? (pageShell.legacy ? pageShell.fallback : undefined);
+  const revisions = useMemo(() => pageHistory?.map(({ snapshot, ...item }) => ({
+    ...item, ...(pageId && revisionPreferences[pageId]?.[item.id]), files: snapshot.files,
+  })) ?? [], [pageHistory, pageId, revisionPreferences]);
+  const revision = revisions.find(item => item.id === pageRevision?.id) ?? emptyRevision;
+  const revisionId = revision.id;
+  const base = pageShell.base;
+  const readOnly = !localLoaded || !base || location.revisionId !== null || Boolean(pageShell.error);
+  const files = snapshot?.files ?? emptyFiles;
+  const isAtlasPage = projectKey === 'atlas' && (pageId === pageIndex?.legacyPageId || pageShell.legacy);
+  const screenModel = useMemo(() => workbenchPageScreens(snapshot, isAtlasPage), [snapshot, isAtlasPage]);
+  const { entryKey: startScreen, file: fileForScreen, name: nameForScreen, resolve: resolveScreen } = screenModel;
+  const screens = useMemo(() => screenModel.screens.map(item => item.key), [screenModel]);
+  const screen = screenChoice?.scopeKey === scopeKey && screens.includes(screenChoice.screen) ? screenChoice.screen : startScreen;
+  const setScreen = (key: Screen) => setScreenChoice({ scopeKey, screen: key });
+  const currentFile = fileForScreen(screen);
+  const currentScreen = resolveScreen(screen);
+  const legacyPageId = pageIndex?.legacyPageId ?? (pageShell.legacy ? pageId ?? undefined : undefined);
+  const canvasAnnotations = useMemo(
+    () => annotations.filter(item => (item.pageId ?? legacyPageId) === pageId
+      && (location.revisionId === null || item.revision === undefined || item.revision === location.revisionId)),
+    [annotations, legacyPageId, pageId, location.revisionId],
+  );
+  const previewAnnotations = canvasAnnotations.filter(item =>
+    item.target.filePath === currentFile && (!item.screen || item.screen === screen || item.screen === currentScreen?.id));
+  const codeFile = codeSelection?.scopeKey === scopeKey && Object.hasOwn(files, codeSelection.file)
+    ? codeSelection.file : Object.hasOwn(files, currentFile) ? currentFile : Object.keys(files)[0] ?? '';
+  const setCodeFile = (file: FileName) => setCodeSelection({ scopeKey, file });
   const isReactScreen = isReactScreenFile(currentFile);
-  const atomicHistory = useAtomicFileHistory(currentFile);
+  const historyFileKey = JSON.stringify([scopeKey, currentFile]);
+  const atomicHistory = useAtomicFileHistory(historyFileKey);
   const reactJsxTree = useMemo(
     () => (isReactScreen ? listJsxTree(files[currentFile] ?? '', currentFile) : []),
     [isReactScreen, files, currentFile],
@@ -325,17 +359,26 @@ export function Workbench({
     () => (isReactScreen ? jsxTreeToVisualLayers(reactJsxTree) : previewLayers),
     [isReactScreen, reactJsxTree, previewLayers],
   );
+  const renderPageKey = useCallback((key: Screen, freeze = false) => {
+    return renderPageScreen(snapshot, fileForScreen(key), isAtlasPage ? key : fileForScreen(key), freeze);
+  }, [snapshot, fileForScreen, isAtlasPage]);
   const doc = useMemo(() => {
-    const html = renderScreen(files, screen, source?.previewBase);
+    const html = renderPageKey(screen);
     return cloud ? cloudPreviewDocument(html, false) : html;
-  }, [files, screen, source?.previewBase, cloud]);
-  const flowScreens = useMemo<FlowScreen[]>(() => screens.map(key => ({
-    id: screenFile(key), label: screenName(key), width: 900, height: 600,
-  })), [screens]);
+  }, [renderPageKey, screen, cloud]);
+  const flowScreens = useMemo<FlowScreen[]>(() => screenModel.screens.map(item => ({
+    id: item.id, label: nameForScreen(item.key), width: 900, height: 600,
+  })), [screenModel, nameForScreen]);
   const renderFlowScreen = useCallback((item: FlowScreen) => {
-    const key = screens.find(candidate => screenFile(candidate) === item.id);
-    return key ? renderScreen(files, key, source?.previewBase, true) : '';
-  }, [files, screens, source?.previewBase]);
+    const key = screenModel.screens.find(candidate => candidate.id === item.id)?.key;
+    return key ? renderPageKey(key, true) : '';
+  }, [screenModel, renderPageKey]);
+  const identifyFrame = useCallback((key: Screen) => ({
+    frameId: key, screenId: resolveScreen(key)?.id ?? key, file: fileForScreen(key),
+    route: resolveScreen(key)?.route, label: nameForScreen(key),
+  }), [resolveScreen, fileForScreen, nameForScreen]);
+  const renderBoardFrame = useCallback((key: Screen) => isReactScreenFile(fileForScreen(key))
+    ? undefined : renderPageKey(key, true), [fileForScreen, renderPageKey]);
   const nextDevice = viewportPreset(device);
   const fixedViewport = device !== 'responsive';
   const previewPick = useRef(pickAt);
@@ -435,9 +478,6 @@ export function Workbench({
   }
 
   useEffect(() => {
-    const view = new URLSearchParams(window.location.search).get('view');
-    if (view === 'screens') setTab('Screens');
-    if (view === 'flow' || view === 'user-flow') updateTab('User Flow');
     setModelChoice(readWorkbenchModel(Boolean(cloud && !cloud.desktop)));
     checkConnection();
     window.addEventListener('focus', checkConnection);
@@ -456,7 +496,7 @@ export function Workbench({
     const document = frame.contentDocument;
     if (!document?.body) return;
     for (const target of document.querySelectorAll('[data-proto-chat-target]')) target.removeAttribute('data-proto-chat-target');
-    const matching = mentions.filter(item => item.file === screenFile(key) && item.revision === revisionId);
+    const matching = mentions.filter(item => item.file === fileForScreen(key) && item.revision === revisionId);
     if (!matching.length) return;
     highlightWorkbenchTarget(frame, null, 'hover');
     for (const mention of matching) {
@@ -478,57 +518,25 @@ export function Workbench({
     }
   }, [mentions, screen, doc, tab, revisionId, isReactScreen]);
 
-  const currentAnnotations = useRef(annotations);
-  currentAnnotations.current = annotations;
   useEffect(() => {
     let active = true;
-    function restoreLegacyLink(saved: UIAnnotation[]) {
-      const match = /^#comment-(\d+)(?:-reply-\d+)?$/.exec(window.location.hash);
-      const target = match && saved.find(item => item.id === 'legacy-comment-' + match[1]);
-      if (!target?.screen) return;
-      setScreen(target.screen);
-      if (target.revision !== undefined) setRevisionId(target.revision);
-      setTab('Screens');
-      setPanel('Annotations');
-      setCollapsed(false);
-      setActiveAnnotationId(target.id);
-    }
     void Promise.all([
-      loadLocalState<Revision[]>('revisions', visualStorageKey, saved => isRevisionHistory(saved, starterFiles), source?.id),
       loadWorkbenchAnnotations(projectKey, source?.id, () => loadWorkbenchBoard(projectKey)),
       loadLocalState<AgentState>('agent', undefined, saved => Array.isArray(saved.turns) && Array.isArray(saved.history), source?.id),
-    ]).then(([history, savedAnnotations, agent]) => {
+    ]).then(([savedAnnotations, agent]) => {
       if (!active) return;
-      if (history) {
-        setRevisions(history);
-        setRevisionId(history.at(-1)!.id);
-      }
       if (agent) {
         projectRef.current = agent.project ?? projectRef.current;
         setAgentProject(projectRef.current);
         chatHistory.current = agent.history;
         setTurns(agent.turns);
+        setRevisionPreferences(agent.revisionPreferences ?? {});
       }
       setAnnotations(savedAnnotations);
-      restoreLegacyLink(savedAnnotations);
       setLocalLoaded(true);
     }).catch(error => { if (active) setLoadError(error.message); });
-
-    const onHashChange = () => restoreLegacyLink(currentAnnotations.current);
-    window.addEventListener('hashchange', onHashChange);
-    return () => {
-      active = false;
-      window.removeEventListener('hashchange', onHashChange);
-    };
+    return () => { active = false; };
   }, []);
-
-  useEffect(() => {
-    if (!localLoaded) return;
-    void saveLocalState('annotations', { items: annotations }, source?.id).then(
-      () => reportStorageError('Annotations'),
-      error => reportStorageError('Annotations', error),
-    );
-  }, [annotations, localLoaded, reportStorageError]);
 
   const shouldFreezePreview = previewAnnotating && tab === 'Preview' && annotationFrozen;
   useEffect(() => {
@@ -540,12 +548,12 @@ export function Workbench({
   }, [isReactScreen, shouldFreezePreview, doc, frameEpoch]);
 
   useEffect(() => {
-    if (!localLoaded || runState !== 'idle' || !turns.length) return;
-    void saveLocalState('agent', { project: projectRef.current, history: chatHistory.current, turns }, source?.id).then(
+    if (!localLoaded || !pageShell.canManage || runState !== 'idle' || (!turns.length && !Object.keys(revisionPreferences).length)) return;
+    void saveLocalState('agent', { project: projectRef.current, history: chatHistory.current, turns, revisionPreferences }, source?.id).then(
       () => reportStorageError('Agent'),
       error => reportStorageError('Agent', error),
     );
-  }, [turns, runState, localLoaded, reportStorageError]);
+  }, [turns, runState, localLoaded, reportStorageError, revisionPreferences, pageShell.canManage]);
 
   useEffect(() => {
     if (tab === 'Preview') {
@@ -579,28 +587,10 @@ export function Workbench({
       projectId: source.id,
       initialTab: tab,
       onCollaborators: setCollaborators,
+      onRemotePage: pageShell.client.onRemotePage,
       onRemoteState: ({ collection, version, data }) => {
         if (!applyRemoteSnapshot(collection, version, data, source.id)) return;
-        const isRevisionList = (value: unknown): value is Revision[] =>
-          Array.isArray(value) &&
-          value.length > 0 &&
-          value.every(
-            item =>
-              item &&
-              typeof item === 'object' &&
-              typeof (item as Revision).id === 'number' &&
-              Boolean((item as Revision).files) &&
-              typeof (item as Revision).files === 'object',
-          );
-        if (collection === 'revisions' && isRevisionList(data)) {
-          const wasOnLatest = revisionId === latestRevision.current;
-          setRevisions(data);
-          const nextLatest = data[data.length - 1];
-          if (wasOnLatest && nextLatest) {
-            setRevisionId(nextLatest.id);
-          }
-          setNotice('Synced latest changes from teammate');
-        } else if (collection === 'annotations' && data && typeof data === 'object' && Array.isArray((data as { items?: unknown }).items)) {
+        if (collection === 'annotations' && data && typeof data === 'object' && Array.isArray((data as { items?: unknown }).items)) {
           setAnnotations((data as { items: UIAnnotation[] }).items);
           setNotice('Synced annotations from teammate');
         }
@@ -614,7 +604,7 @@ export function Workbench({
     };
     // Subscribe once per loaded cloud project; tab updates flow through updatePresence below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cloud, source?.id, localLoaded]);
+  }, [cloud, source?.id, localLoaded, pageShell.client]);
 
   useEffect(() => {
     realtimeRef.current?.updatePresence({ tab });
@@ -652,33 +642,139 @@ export function Workbench({
     setInlineEditingId(null);
   }
 
+  const locationRef = useRef(location);
+  locationRef.current = location;
+  const [focusAgent, setFocusAgent] = useState(false);
+  const composerScope = useRef<string | null>(null);
+  const composerDrafts = useRef(new Map<string, { prompt: string; mentions: ElementMention[]; context: string[] }>());
+  useLayoutEffect(() => {
+    const prior = composerScope.current;
+    if (prior === pageId) return;
+    if (prior) composerDrafts.current.set(prior, { prompt, mentions, context });
+    composerScope.current = pageId;
+    const draft = pageId ? composerDrafts.current.get(pageId) : undefined;
+    setPrompt(draft?.prompt ?? '');
+    setMentions(draft?.mentions ?? []);
+    setContext(draft?.context ?? []);
+    // Capture the mounted composer state only when changing Pages.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageId]);
+  useLayoutEffect(() => {
+    clearSelection();
+    visualBase.current = undefined;
+    visualFrame.current = null;
+    setPickingForChat(false);
+    setPreviewAnnotating(false);
+    setAnnotationFrozen(false);
+    setActiveAnnotationId(null);
+    setPendingAnnotationDraft(null);
+    setFrameTarget(undefined);
+    setScrollTop(0);
+    setPreviewLayers([]);
+    setVisualError(null);
+    setCodeDrafts({});
+    codeBase.current = undefined;
+    // The selected Screen and file are read through scopeKey on the first render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopeKey]);
+  useEffect(() => {
+    if (tab === 'User Flow') setFlowOpened(true);
+  }, [tab]);
+  useEffect(() => {
+    if (!focusAgent || panel !== 'Agent' || collapsed || !pageShell.content || pageShell.archived ||
+      pageShell.error || !pageShell.canManage) return;
+    const frame = requestAnimationFrame(() => {
+      promptRef.current?.focus();
+      setFocusAgent(false);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusAgent, panel, collapsed, pageShell.content, pageShell.archived, pageShell.error, pageShell.canManage]);
+
+  function openAgent() {
+    setFocusAgent(true);
+    showPanel('Agent');
+  }
+
+  const initialNavigationTab = useRef(initialTab);
+  const navigation = useRef<ReturnType<typeof createWorkbenchPageNavigation>>();
+  const [draftDecision, setDraftDecision] = useState<{ resolve: (value: WorkbenchDraftDecision) => void }>();
+  const latestDrafts = useRef<() => WorkbenchNavigationDraft[]>(() => []);
+  latestDrafts.current = () => {
+    const handles = [...pageShell.drafts.current.values()];
+    const visual = visualControls.current?.draft;
+    if (visual) handles.push(visual);
+    if (savingRevision.current) return [{
+      dirty: false, saving: true, save: async () => false, discard: () => false,
+    }];
+    return handles;
+  };
+  const setPageLocation = pageShell.setLocation;
+  useEffect(() => {
+    const controller = createWorkbenchPageNavigation(window, {
+      projectId: new URL(window.location.href).searchParams.get('project'),
+      initialTab: initialNavigationTab.current,
+      getDrafts: () => latestDrafts.current(),
+      requestDraftDecision: (_drafts, signal) => new Promise(resolve => {
+        const close = (value: WorkbenchDraftDecision) => {
+          signal.removeEventListener('abort', abort);
+          setDraftDecision(current => current?.resolve === close ? undefined : current);
+          resolve(value);
+        };
+        const abort = () => close('cancel');
+        signal.addEventListener('abort', abort, { once: true });
+        setDraftDecision({ resolve: close });
+      }),
+      onCommit: setPageLocation,
+    });
+    navigation.current = controller;
+    return () => { controller.dispose(); navigation.current = undefined; };
+  }, [projectKey, setPageLocation]);
+
+  useEffect(() => {
+    if (location.pageId === null && pageShell.metadata && navigation.current) {
+      void navigation.current.navigate({ ...location, pageId: pageShell.metadata.pageId }, 'replace');
+    }
+  }, [location, pageShell.metadata]);
+
+  async function navigateWorkbench(next: WorkbenchPageLocation | (() => Promise<WorkbenchPageLocation | null>), options: {
+    mode?: 'push' | 'replace';
+    beforeCommit?: () => Promise<boolean>;
+    onCommit?: () => void;
+  } = {}) {
+    if (visualTransition.current) return false;
+    const destination = options.beforeCommit && typeof next !== 'function'
+      ? async () => await options.beforeCommit!() ? next : null
+      : next;
+    if (latestDrafts.current().some(draft => draft.saving)) {
+      setNotice('Wait for the current changes to finish saving.');
+      return false;
+    }
+    const signal = await navigation.current?.navigate(destination, options.mode);
+    if (!signal || signal.aborted) return false;
+    options.onCommit?.();
+    return true;
+  }
+
   function updateTab(next: Tab) {
-    setTab(next);
-    const url = new URL(window.location.href);
-    if (next === 'User Flow') { setFlowOpened(true); url.searchParams.set('view', 'user-flow'); }
-    else if (url.searchParams.get('view') === 'user-flow') url.searchParams.delete('view');
-    if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
+    void navigateWorkbench({ ...locationRef.current, tab: next }, { mode: 'replace' });
   }
 
   function changeTab(next: Tab) {
     if (next === tab) return;
-    afterVisualEdit(() => {
+    void navigateWorkbench({ ...location, tab: next }, { mode: 'replace', onCommit: () => {
       clearSelection();
       setPickingForChat(false);
       setPreviewAnnotating(false);
       setAnnotationFrozen(false);
       if (tab === 'Screens') setAnnotationRequest({ tool: 'select' });
-      updateTab(next);
-      if (next === 'User Flow') setPanel('Agent');
-      if (next === 'Code') { setCodeFile(screenFile(screen)); setPanel('Agent'); }
-    });
+    } });
   }
 
   function showPanel(next: Panel) {
     setPanel(next);
     setPickingForChat(false);
     setCollapsed(false);
-    if ((next === 'Visual Edit' || next === 'Annotations') && (tab === 'Code' || tab === 'User Flow')) updateTab('Preview');
+
     if (next !== 'Annotations') {
       setActiveAnnotationId(null);
     }
@@ -691,6 +787,13 @@ export function Workbench({
 
   function openPanel(next: Panel, trigger?: HTMLButtonElement) {
     if (next === panel) { setCollapsed(false); return; }
+    if (next === 'Visual Edit' && (tab === 'Code' || tab === 'User Flow')) {
+      void navigateWorkbench({ ...location, tab: 'Preview' }, { mode: 'replace', onCommit: () => {
+        showPanel(next);
+        trigger?.focus();
+      } });
+      return;
+    }
     afterVisualEdit(() => {
       showPanel(next);
       trigger?.focus();
@@ -722,131 +825,96 @@ export function Workbench({
     setActiveAnnotationId(null);
   }
   function navigate(next: Screen) {
-    if (next !== screen) afterVisualEdit(() => setCurrentScreen(next));
+    if (next !== screen) void navigateWorkbench({ ...location }, { onCommit: () => setCurrentScreen(next) });
+  }
+
+  function openInPreview(target: Screen) {
+    void navigateWorkbench({ ...location, tab: 'Preview' }, { mode: 'replace', onCommit: () => setCurrentScreen(target) });
   }
 
   function openFlowScreen(id: string) {
-    const target = screens.find(key => screenFile(key) === id);
-    if (!target) return;
-    afterVisualEdit(() => {
-      setCurrentScreen(target);
-      setPanel('Agent');
-      updateTab('Preview');
-    });
+    const target = screenModel.screens.find(item => item.id === id)?.key;
+    if (target) openInPreview(target);
   }
 
   function viewRevision(id: number) {
-    afterVisualEdit(() => {
-      if (Object.keys(codeDrafts).length && !window.confirm('Discard unsaved code changes?')) return;
-      setRevisionId(id);
-      setMentions([]);
-      setPickingForChat(false);
-      setCodeDrafts({});
-      setCurrentScreen(screen);
-    });
+    const pinnedId = id === (pageShell.content?.headRevisionId ?? pageHistory?.at(-1)?.id) ? null : id;
+    void navigateWorkbench({ ...location, revisionId: pinnedId });
   }
 
-  async function persistRevisions(history: Revision[]) {
+  async function savePageRevision(next: WorkbenchPageSnapshot, label: string, expected: PageContentFence) {
     if (savingRevision.current) throw new Error('Another revision is saving. Try again.');
+    const selected = locationRef.current;
+    if (!base || selected.pageId !== expected.pageId || selected.revisionId !== null
+      || expected.pageVersion !== base.pageVersion || expected.baseRevisionId !== base.baseRevisionId) {
+      throw new Error('This Page changed. Reload and try again.');
+    }
     savingRevision.current = true;
     try {
-      await saveLocalState('revisions', history, source?.id);
-      latestRevision.current = history[history.length - 1]!.id;
-      revisionsRef.current = history;
-      setRevisions(history);
-    } finally {
-      savingRevision.current = false;
-    }
+      return await pageShell.client.change({
+        operation: 'commit', ...expected, requestId: crypto.randomUUID(), label, snapshot: next,
+      });
+    } finally { savingRevision.current = false; }
   }
 
-  async function commit(next: Files, label: string) {
-    const currentList = revisionsRef.current;
-    const head = currentList[currentList.length - 1]!;
-    if (latestRevision.current !== head.id) {
-      setNotice('The canvas changed. Try again on the latest version.');
-      return;
-    }
-    const id = head.id + 1;
-    const nextHistory: Revision[] = [...currentList, { id, label, files: next, createdAt: Date.now() }];
-    try { await persistRevisions(nextHistory); } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'Could not save the local revision.');
-      return;
-    }
-    setRevisionId(id);
-    clearSelection();
-    setMentions([]);
-    setPickingForChat(false);
-    return id;
-  }
-
-  async function updateRevisionMetadata(
-    id: number,
-    updater: (item: Revision) => Revision,
-    successNotice?: string,
-  ) {
-    const previous = revisionsRef.current;
-    const nextHistory = previous.map((item) => (item.id === id ? updater(item) : item));
-    revisionsRef.current = nextHistory;
-    setRevisions(nextHistory);
+  async function saveCode() {
+    const expected = codeBase.current;
+    if (readOnly || !snapshot?.entryFile || !expected || savingRevision.current) return false;
+    const drafts = Object.entries(codeDrafts).filter((entry): entry is [string, string] => entry[1] !== undefined);
+    if (!drafts.length) return true;
+    setSavingCode(true);
     try {
-      await saveLocalState('revisions', nextHistory, source?.id);
-      if (successNotice) setNotice(successNotice);
-    } catch (error) {
-      revisionsRef.current = previous;
-      setRevisions(previous);
-      setNotice(error instanceof Error ? error.message : 'Could not update version history.');
-    }
+      const nextFiles = { ...files, ...Object.fromEntries(drafts) };
+      let flow = snapshot.flow;
+      if (Object.hasOwn(codeDrafts, 'user-flow.json')) {
+        const document: unknown = JSON.parse(nextFiles['user-flow.json']!);
+        if (!isWorkbenchPageDocument(document)) throw new Error('User Flow must be a JSON object.');
+        flow = document;
+      }
+      await savePageRevision({ ...snapshot, files: nextFiles, flow },
+        drafts.length === 1 ? `Edited ${drafts[0]![0]}` : 'Edited Page files', expected);
+      codeBase.current = undefined;
+      setCodeDrafts({});
+      reportStorageError('Code');
+      setNotice('Code saved');
+      return true;
+    } catch (cause) {
+      reportStorageError('Code', cause);
+      return false;
+    } finally { setSavingCode(false); }
   }
 
-  async function renameRevision(id: number, nextLabel: string) {
-    const trimmed = nextLabel.trim();
-    if (!trimmed) return;
-    await updateRevisionMetadata(id, (item) => ({ ...item, label: trimmed }), `Renamed v${id}`);
+  function discardCode() {
+    if (savingRevision.current) return false;
+    setCodeDrafts({});
+    codeBase.current = undefined;
+    reportStorageError('Code');
+    return true;
   }
 
-  async function toggleBookmarkRevision(id: number) {
-    const target = revisionsRef.current.find((item) => item.id === id);
-    if (!target) return;
-    const nextBookmarked = !target.bookmarked;
-    await updateRevisionMetadata(
-      id,
-      (item) => ({ ...item, bookmarked: nextBookmarked }),
-      nextBookmarked ? `Bookmarked v${id}` : `Removed bookmark on v${id}`,
-    );
-  }
+  useWorkbenchPageDraft({ scopeKey: scopeKey + ':code', document: null, onDraftChange: pageShell.onDraftChange }, {
+    dirty: Object.keys(codeDrafts).length > 0, saving: savingCode, save: saveCode, discard: discardCode,
+  });
 
-  function returnRevision(targetId: number) {
-    if (runState !== 'idle') return;
-    afterVisualEdit(() => {
-      if (Object.keys(codeDrafts).length && !window.confirm('Discard unsaved code changes?')) return;
-      const target = revisionsRef.current.find((item) => item.id === targetId);
-      if (!target) return;
-      void (async () => {
-        if (source && !cloud) {
-          const headFiles = revisionsRef.current[revisionsRef.current.length - 1]!.files;
-          for (const [fileName, nextContent] of Object.entries(target.files)) {
-            if (headFiles[fileName as FileName] === nextContent) continue;
-            const result = await writeProjectTextFileDetailed(source.id, fileName, nextContent, {
-              versionSource: 'manual',
-              versionLabel: `Returned to v${target.id}`,
-            });
-            if (!result.ok) {
-              setNotice(result.message);
-              return;
-            }
-            if (projectRef.current?.id === source.id) {
-              projectRef.current.synced[fileName as FileName] = nextContent;
-            }
+  async function returnRevision(targetId: number) {
+    if (!base || runState !== 'idle' || !pageId) return;
+    const selectedPage = pageId;
+    try {
+      await navigateWorkbench({ ...location, revisionId: null }, {
+        beforeCommit: async () => {
+          const content = pageShell.client.contentSnapshot(selectedPage).value;
+          if (!content || content.version !== base.pageVersion || !content.revisions.some(item => item.id === targetId)) {
+            throw new Error('This Page changed. Reload and try again.');
           }
-        }
-        const newId = await commit({ ...target.files }, `Returned to v${target.id}`);
-        if (newId !== undefined) {
-          setCodeDrafts({});
-          setCurrentScreen(screen);
-          setNotice(`Returned to v${target.id} (saved as v${newId})`);
-        }
-      })();
-    });
+          const saved = await pageShell.client.change({
+            operation: 'restore-revision', ...base, requestId: crypto.randomUUID(),
+            revisionId: targetId, label: `Returned to v${targetId}`,
+          });
+          setNotice(`Returned to v${targetId} (saved as v${saved.headRevisionId})`);
+          return true;
+        },
+      });
+    } catch (cause) { setNotice(cause instanceof Error ? cause.message : 'Could not restore this revision.'); }
   }
 
   function attachPreview() {
@@ -861,11 +929,16 @@ export function Workbench({
     function followDocument(href: string) {
       if (href.startsWith('#')) return;
       try {
-        const base = new URL(screenFile(screen), 'https://workbench.invalid/');
+        const base = new URL(currentFile, 'https://workbench.invalid/');
         const target = new URL(href, base);
         const path = decodeURIComponent(target.pathname.slice(1));
-        const key = screens.find(candidate => screenFile(candidate) === path);
-        if (target.origin === base.origin && key) navigate(key);
+        const match = screenModel.screens.find(candidate => candidate.route === target.pathname)
+          ?? screenModel.screens.find(candidate => candidate.file === path);
+        if (target.origin === base.origin && match) navigate(match.key);
+        else if (target.origin === base.origin) {
+          setNotice('Screen unavailable. Opening the Page entry.');
+          navigate(startScreen);
+        }
       } catch { /* Ignore links outside the project. */ }
     }
     function onSubmit(event: SubmitEvent) {
@@ -879,7 +952,7 @@ export function Workbench({
       const target = event.target as HTMLElement | null;
       if (!target || !body || !browser) return;
       const link = target.closest('a');
-      if (link) event.preventDefault();
+      if (link && !link.getAttribute('href')?.startsWith('#')) event.preventDefault();
       const action = frame?.dataset.panel;
       if ((action === 'Visual Edit' || action === 'Pick for chat') && frame) {
         event.preventDefault();
@@ -959,7 +1032,7 @@ export function Workbench({
   }
 
   function addMention(key: Screen, target: ManualEditTarget, toggle: boolean) {
-    const next = { file: screenFile(key), id: target.id, tag: target.tagName, label: target.label.slice(0, 120), revision: revisionId };
+    const next = { pageId: pageId ?? undefined, file: fileForScreen(key), id: target.id, tag: target.tagName, label: target.label.slice(0, 120), revision: revisionId };
     setMentions(current => {
       const existing = current.find(item => item.file === next.file && item.id === next.id);
       if (existing) return toggle ? current.filter(item => item !== existing) : current;
@@ -1022,7 +1095,7 @@ export function Workbench({
     }
     if (!element) { clearSelection(); return; }
     if (pickingForChat) {
-      const reactFile = screenFile(key);
+      const reactFile = fileForScreen(key);
       if (isReactScreenFile(reactFile)) {
         const oid = element.closest('[data-oid]')?.getAttribute('data-oid');
         const target = oid && jsxNodeToManualEditTarget(files[reactFile] ?? '', oid);
@@ -1032,7 +1105,7 @@ export function Workbench({
       }
       return;
     }
-    const reactFile = screenFile(key);
+    const reactFile = fileForScreen(key);
     if (isReactScreenFile(reactFile)) {
       const oidEl = element.closest('[data-oid]');
       const oid = oidEl?.getAttribute('data-oid');
@@ -1087,7 +1160,7 @@ export function Workbench({
 
   async function applyPreviewLayerPatch(patch: Parameters<typeof applyManualEditPatch>[1]) {
     if (readOnly || runState !== 'idle') return;
-    const file = screenFile(screen);
+    const file = currentFile;
     const currentSource = files[file] ?? '';
     const patched = applyManualEditPatch(currentSource, patch);
     if (!patched.ok) {
@@ -1161,27 +1234,24 @@ export function Workbench({
   }
 
   async function openOrCreateReactScreen() {
-    if (files['src/App.tsx']) {
-      navigate('src/App.tsx');
-      setTab('Preview');
-      return;
-    }
-    if (readOnly || runState !== 'idle') return;
-    const nextFiles: Files = {
-      ...files,
-      'src/globals.css': files['src/globals.css'] ?? STARTER_GLOBAL_CSS,
-      'src/main.tsx': files['src/main.tsx'] ?? STARTER_MAIN_TSX,
-      'src/App.tsx': STARTER_APP_TSX,
-    };
-    const committed = await commit(nextFiles, 'Added React + shadcn/ui screen');
-    if (committed) {
-      setScreen('src/App.tsx');
-      setTab('Preview');
-      setNotice('Created React + Tailwind + shadcn/ui screen');
+    if (!snapshot || !base || readOnly || runState !== 'idle') return;
+    const file = 'src/App.tsx';
+    if (Object.hasOwn(files, file)) return;
+    try {
+      await savePageRevision({
+        ...snapshot,
+        files: { ...files, 'src/globals.css': files['src/globals.css'] ?? STARTER_GLOBAL_CSS,
+          'src/main.tsx': files['src/main.tsx'] ?? STARTER_MAIN_TSX, [file]: STARTER_APP_TSX },
+        screens: [...snapshot.screens, { id: file, file }],
+      }, 'Added React screen', base);
+      setScreen(file);
+    } catch (cause) {
+      setNotice(cause instanceof Error ? cause.message : 'Could not create the screen.');
     }
   }
 
   function previewVisual(changes: VisualEditChange[]) {
+    visualBase.current = changes.length ? visualBase.current ?? base : undefined;
     if (isReactScreen) {
       reactPreviewRef.current?.clearOptimistic();
       const stylesByOid = new Map<string, Record<string, string | null>>();
@@ -1210,7 +1280,7 @@ export function Workbench({
     const frame = tab === 'Preview' ? (iframeRef.current ?? visualFrame.current) : visualFrame.current;
     if (!frame) return;
     visualFrame.current = frame;
-    restoreVisual.current = previewWorkbenchDraft(frame, (files[screenFile(screen)] ?? ''), changes, screenFile(screen));
+    restoreVisual.current = previewWorkbenchDraft(frame, (files[currentFile] ?? ''), changes, currentFile);
     if (selection && frame.contentDocument) {
       const selected = targetInDocument(frame.contentDocument, selection.id);
       if (selected) {
@@ -1222,28 +1292,21 @@ export function Workbench({
   }
 
   async function saveVisual(base: string, next: string) {
-    const file = screenFile(screen);
-    if (readOnly || latestRevision.current !== latest.id || latest.files[file] !== base) {
+    const file = currentFile;
+    const expected = visualBase.current ?? pageShell.base;
+    if (readOnly || !snapshot || !expected || files[file] !== base) {
       setVisualError('This screen changed. Discard the draft to edit the latest version.');
       return false;
     }
-    if (source && !cloud) {
-      const result = await writeProjectTextFileDetailed(source.id, file, next, { expectedContent: base, versionSource: 'manual', versionLabel: 'Visual Edit' });
-      if (!result.ok) { setVisualError(result.message); return false; }
-      if (projectRef.current?.id === source.id) projectRef.current.synced[file] = next;
-    }
-    const saved: Revision = { id: latest.id + 1, label: `Visual edits to ${file}`, files: { ...files, [file]: next }, createdAt: Date.now() };
-    const history = [...revisions, saved];
     try {
-      await persistRevisions(history);
+      const saved = await savePageRevision({ ...snapshot, files: { ...files, [file]: next } }, 'Visual Edit', expected);
+      visualBase.current = { pageId: saved.pageId, pageVersion: saved.pageVersion, baseRevisionId: saved.headRevisionId };
     } catch (error) {
-      setVisualError(error instanceof Error ? error.message : 'Could not save this version to the local file.');
+      setVisualError(error instanceof Error ? error.message : 'Could not save this Page revision.');
       return false;
     }
     atomicHistory.record(file, base, next);
     setVisualError(null);
-    setRevisionId(saved.id);
-    setMentions(current => current.map(item => ({ ...item, revision: saved.id })));
     if (isReactScreenFile(file) && selectedStructuralPathRef.current) {
       const nextTree = listJsxTree(next, file);
       const remappedOid = findOidByStructuralPath(nextTree, selectedStructuralPathRef.current);
@@ -1269,7 +1332,7 @@ export function Workbench({
     }
     afterVisualEdit(() => {
       showPanel('Agent');
-      setTab('Preview');
+      updateTab('Preview');
       setPickingForChat(true);
     });
   }
@@ -1279,117 +1342,83 @@ export function Workbench({
   }
 
   async function submitPrompt(message: string, options: ComposerOptions) {
-    if (!message || pendingRun.current || readOnly) return false;
+    if (!message || pendingRun.current || !pageId || !pageShell.content || pageShell.archived || pageShell.error) return false;
+    if (options.mode === 'Build' && (readOnly || savingRevision.current || latestDrafts.current().some(draft => draft.dirty))) {
+      setNotice('Save or discard your changes and open the latest Page revision before Build.');
+      return false;
+    }
     if (workbenchAgentStatus(agents, options.agentId) !== 'ready') {
       setNotice('Check the agent connection in the model picker.');
       return false;
     }
+
     const runAgentName = workbenchAgents[options.agentId];
-    const controls = visualControls.current;
-    if (controls) {
-      if (visualTransition.current) return false;
-      visualTransition.current = true;
-      try {
-        if (!(await controls.leave())) return false;
-      } finally { visualTransition.current = false; }
-      if (latestRevision.current !== latest.id) {
-        setNotice('Visual changes saved. Send your message again when ready.');
-        return false;
-      }
-    }
-    if (pendingRun.current) return false;
+    const turnId = crypto.randomUUID();
+    const fence = { pageId, pageVersion: pageShell.content.version, baseRevisionId: pageShell.content.headRevisionId };
+    const target = { projectId: projectKey, pageId, baseRevisionId: fence.baseRevisionId, turnId };
     const active = { cancel: new AbortController(), stream: new AbortController() };
-    pendingRun.current = active;
-    setRunState('preparing');
-    const turn: WorkbenchTurnRequest = { id: crypto.randomUUID(), message, mentions, context, options };
+    const signal = AbortSignal.any([active.cancel.signal, active.stream.signal]);
+    const turn: WorkbenchTurnRequest = { id: turnId, message, mentions, context, options };
     const savedTurn: Turn = {
-      ...turn,
+      ...turn, pageId, pageName: pageShell.metadata?.name, baseRevisionId: fence.baseRevisionId,
       options: { ...options, files: options.files.map(file => ({ name: file.name })) },
       response: '',
     };
-    let project: WorkbenchProject | undefined;
-    let bridgeTransport: LocalBridgeTransport | null = bridgeTransportRef.current;
-    try {
-      if (!cloud) {
-        project = projectRef.current ?? await createWorkbenchProject(projectTitle);
-        projectRef.current = project;
-        setAgentProject(project);
-        await syncWorkbenchFiles(project, files);
-        await saveLocalState('agent', {
-          project: project ?? null, history: chatHistory.current,
-          turns: [...turns, { ...savedTurn, response: `The conversation was interrupted before ${runAgentName} returned a response.` }],
-        }, source?.id);
-        reportStorageError('Agent');
-      } else if (options.agentId !== 'api' && !bridgeTransport) {
-        const probed = await probeCloudLocalBridge(cloud.desktop);
-        bridgeTransport = probed.transport;
-        bridgeTransportRef.current = probed.transport;
-        if (!bridgeTransport) {
-          throw new Error('Proto Local Agent is offline. Open AI accounts to reconnect.');
-        }
-      }
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'Could not prepare the agent project.');
-      pendingRun.current = null;
-      setRunState('idle');
-      return false;
-    }
-
     const updateTurn = (patch: Partial<Turn>) =>
-      setTurns(previous => previous.map(item => item.id === turn.id ? { ...item, ...patch } : item));
-    showPanel('Agent');
-    followConversation.current = true;
-    setShowLatest(false);
+      setTurns(previous => previous.map(item => item.id === turnId ? { ...item, ...patch } : item));
+    pendingRun.current = active;
+    setRunState('preparing');
+    setRunningPageId(pageId);
+    setActiveTurnId(turnId);
     setAgentStage('');
-    setActiveTurnId(turn.id);
     setTurns(previous => [...previous, savedTurn]);
     setMentions([]);
     setContext([]);
-    setRunState('running');
-    if (cloud) {
-      void saveLocalState('agent', {
-        project: null,
-        history: chatHistory.current,
-        turns: [...turns, { ...savedTurn, response: `The conversation was interrupted before ${runAgentName} returned a response.` }],
-      }, source?.id).then(
-        () => reportStorageError('Agent'),
-        error => reportStorageError('Agent', error),
-      );
-    }
+    setPrompt('');
+    showPanel('Agent');
+    followConversation.current = true;
+    setShowLatest(false);
 
     void (async () => {
       try {
-        const onDelta = (response: string) => updateTurn({ response });
-        const combinedSignal = AbortSignal.any([active.stream.signal, active.cancel.signal]);
-        const result = project
-          ? await runWorkbenchAgent(project, turn, chatHistory.current, active.stream.signal, active.cancel.signal, onDelta)
-          : cloud && options.agentId !== 'api' && bridgeTransport
-            ? await runLocalBridgeWorkbenchAgent(bridgeTransport, turn, chatHistory.current, files, combinedSignal, onDelta, setAgentStage)
-            : cloud?.desktop
-              ? { status: 'failed' as const, text: 'Connect your local provider in AI accounts.', files }
-              : await runCloudWorkbenchAgent(projectKey, latest.id, turn, chatHistory.current, files, combinedSignal, onDelta);
-        const reply = result.error?.message || result.text || (result.status === 'canceled' ? 'Stopped.' : `${runAgentName} returned no message.`);
+        let runtime: WorkbenchPageAgentRuntime;
+        if (!cloud) runtime = { kind: 'local' };
+        else if (options.agentId === 'api') runtime = { kind: 'cloud' };
+        else {
+          const transport = bridgeTransportRef.current ?? (await probeCloudLocalBridge(cloud.desktop)).transport;
+          if (!transport) throw new Error('Proto Local Agent is offline. Open AI accounts to reconnect.');
+          bridgeTransportRef.current = transport;
+          runtime = { kind: 'bridge', transport };
+        }
+        signal.throwIfAborted();
+        setRunState('running');
+        const result = await runWorkbenchPageAgent({
+          target, runtime, turn, history: chatHistory.current, signal,
+          onDelta: response => updateTurn({ response }), onStage: setAgentStage,
+        });
+        const reply = result.error?.message || result.text || (result.status === 'canceled' ? 'Stopped.' : 'No response received.');
+        if (result.status !== 'succeeded') {
+          updateTurn({ response: reply, failed: true });
+          return;
+        }
+        if (options.mode === 'Build' && result.pageResult) {
+          signal.throwIfAborted();
+          const next = result.pageResult.snapshot;
+          const saved = await pageShell.client.change({
+            operation: 'commit', ...fence, requestId: turnId, label: `${runAgentName} edit`, snapshot: next,
+          });
+          if ('headRevisionId' in saved) updateTurn({ revision: saved.headRevisionId });
+          const changedFiles = Object.keys(next.files).filter(key => next.files[key] !== files[key]);
+          setRecentUpdates(previous => ({ ...previous, [pageId]: changedFiles }));
+        }
+        chatHistory.current = [...chatHistory.current, { id: turnId, role: 'user', content: message },
+          { id: crypto.randomUUID(), role: 'assistant', content: reply, agentId: options.agentId }];
         updateTurn({ response: reply });
-        if (result.status === 'succeeded') {
-          chatHistory.current = [...chatHistory.current, { id: turn.id, role: 'user', content: message },
-            { id: crypto.randomUUID(), role: 'assistant', content: reply, agentId: options.agentId }];
-        }
-        const next = 'files' in result ? result.files : project ? await readWorkbenchFiles(project, Object.keys(files)) : files;
-        if (project) project.synced = next;
-        const changedFiles = Object.keys(next).filter(key => next[key] !== files[key]);
-        if (options.mode === 'Build' && changedFiles.length > 0) {
-          if (latestRevision.current === latest.id) {
-            updateTurn({ revision: await commit(next, `${runAgentName} edit`) });
-            setRecentlyUpdatedFiles(previous => Array.from(new Set([...previous, ...changedFiles])));
-          } else {
-            setNotice(cloud ? 'The canvas changed during the run. Retry from the latest version.'
-              : 'The canvas changed during the run. Open the agent project to review the files.');
-          }
-        }
       } catch (error) {
-        updateTurn({ response: error instanceof Error ? error.message : `Could not complete the ${runAgentName} run.` });
+        updateTurn({ response: signal.aborted ? 'Stopped.' : error instanceof Error ? error.message : 'Could not complete the run.', failed: true });
       } finally {
         pendingRun.current = null;
+        setRunningPageId(null);
         setActiveTurnId(null);
         setRunState('idle');
       }
@@ -1402,36 +1431,25 @@ export function Workbench({
     [isReactScreen],
   );
 
-  const localCliDriver = useMemo(
-    () =>
-      createLocalCliAgentAdapter(
-        {
-          dispatchPrompt: (formattedPrompt) => {
-            setPrompt(formattedPrompt);
-            setPanel('Agent');
-            setCollapsed(false);
-            requestAnimationFrame(() => promptRef.current?.focus());
-          },
-        },
-        agentId,
-      ),
-    [agentId],
-  );
-
   const createAnnotation = useCallback(
     (draft: {
       screen?: Screen;
+      frame?: { frameId: string; screenId: string };
       mode: AnnotationCaptureMode;
       note: string;
       target: UIAnnotationTarget;
       pin: { x: number; y: number };
       areaRect?: { x: number; y: number; width: number; height: number };
     }) => {
+      if (!pageId || readOnly) return;
       const now = Date.now();
       const id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `ann-${now}-${Math.random().toString(36).slice(2, 7)}`;
       const created: UIAnnotation = {
         id,
-        screen: draft.screen ?? screen,
+        pageId,
+        sourceView: draft.frame ? 'screens' : 'preview',
+        frameId: draft.frame?.frameId,
+        screen: draft.frame?.screenId ?? currentScreen?.id ?? draft.screen ?? screen,
         revision: revisionId,
         mode: draft.mode,
         status: 'open',
@@ -1444,7 +1462,7 @@ export function Workbench({
       setAnnotations((previous) => [...previous, created]);
       setNotice('Annotation added');
     },
-    [screen, revisionId],
+    [pageId, readOnly, screen, currentScreen?.id, revisionId],
   );
 
   const updateAnnotationNote = useCallback((id: string, nextNote: string) => {
@@ -1460,59 +1478,148 @@ export function Workbench({
   }, []);
 
   const clearScreenAnnotations = useCallback(() => {
-    setAnnotations((previous) => previous.filter((item) => item.target.filePath !== currentFile));
+    const ids = new Set(previewAnnotations.map(item => item.id));
+    setAnnotations(previous => previous.filter(item => !ids.has(item.id)));
     setActiveAnnotationId(null);
     setNotice('Cleared screen annotations');
-  }, [currentFile]);
+  }, [previewAnnotations]);
 
   const deleteAnnotation = useCallback((id: string) => {
     setAnnotations((previous) => previous.filter((item) => item.id !== id));
     setActiveAnnotationId((current) => (current === id ? null : current));
   }, []);
 
-  const resolveMatchingAnnotationFiles = useCallback((filePaths: readonly string[]) => {
-    const matched = new Set(filePaths);
-    setAnnotations((previous) =>
-      previous.map((item) =>
-        item.status !== 'resolved' && matched.has(item.target.filePath)
-          ? { ...item, status: 'resolved' }
-          : item,
-      ),
-    );
-    setRecentlyUpdatedFiles((previous) => previous.filter((file) => !matched.has(file)));
-    setNotice('Marked matching annotations resolved');
-  }, []);
+  async function openAnnotation(item: UIAnnotation) {
+    const destination = item.pageId ?? legacyPageId;
+    if (!destination) return;
+    let missingAnchor = false;
+    const opened = await navigateWorkbench(async () => {
+      const metadata = pageIndex?.pages.find(page => page.pageId === destination);
+      const preferredView = item.sourceView === 'screens' && item.frameId ? 'Screens' : 'Preview';
+      if (!metadata || metadata.archivedAt) return { pageId: destination, tab: preferredView, revisionId: null };
+      const content = await pageShell.client.readContent(destination);
+      const match = (candidate: WorkbenchPageRevision | null) => {
+        const model = workbenchPageScreens(candidate?.snapshot, projectKey === 'atlas' && destination === legacyPageId);
+        return model.screens.find(screen => screen.id === item.screen || screen.key === item.screen)
+          ?? model.screens.find(screen => screen.file === item.target.filePath
+            && (!screen.route || screen.route === item.target.viewport.route));
+      };
+      const head = content.revisions.find(revision => revision.id === content.headRevisionId) ?? null;
+      const saved = content.revisions.find(revision => revision.id === item.revision) ?? null;
+      const matchesAnchor = (candidate: WorkbenchPageRevision | null) => {
+        const target = match(candidate);
+        if (!target || !candidate) return false;
+        if (item.mode !== 'element' || (!item.target.oid && !item.target.cssSelector)) return true;
+        const source = candidate.snapshot.files[target.file] ?? '';
+        if (item.target.oid && isReactScreenFile(target.file)) {
+          return Boolean(inspectJsxNode(source, item.target.oid));
+        }
+        try {
+          return Boolean(new DOMParser().parseFromString(source, 'text/html').querySelector(item.target.cssSelector));
+        } catch {
+          return false;
+        }
+      };
+      const headHasAnchor = matchesAnchor(head);
+      const historical = !headHasAnchor && saved && matchesAnchor(saved) ? saved : null;
+      missingAnchor = !headHasAnchor && historical === null;
+      const revision = historical ?? head;
+      const target = match(revision);
+      const deletedFrames = revision?.snapshot.board?.deletedFrames;
+      const frameVisible = item.frameId && target?.key === item.frameId &&
+        !(Array.isArray(deletedFrames) && deletedFrames.includes(item.frameId));
+      return { pageId: destination, revisionId: historical?.id ?? null, tab: frameVisible ? preferredView : 'Preview' } as const;
+    });
+    if (opened) {
+      setPanel('Annotations');
+      setCollapsed(false);
+      setAnnotationArrival({ id: item.id, pageId: destination, frameId: item.frameId, missingAnchor });
+    }
+  }
 
-  const dispatchAnnotationsToAI = useCallback(
-    async (items: readonly UIAnnotation[]) => {
-      if (!items.length) return;
-      const ids = new Set(items.map((item) => item.id));
-      setAnnotations((previous) =>
-        previous.map((item) =>
-          ids.has(item.id) && item.status === 'open'
-            ? { ...item, status: 'in_progress' }
-            : item,
-        ),
+  useLayoutEffect(() => {
+    if (!annotationArrival || annotationArrival.pageId !== pageId || (!pageShell.ready && !pageShell.notFound)) return;
+    const item = annotations.find(annotation => annotation.id === annotationArrival.id);
+    setAnnotationArrival(undefined);
+    if (!item) return;
+    setActiveAnnotationId(item.id);
+    if (pageShell.archived || pageShell.notFound) return;
+    const target = screenModel.screens.find(candidate => candidate.id === item.screen || candidate.key === item.screen)
+      ?? screenModel.screens.find(candidate => candidate.file === item.target.filePath
+        && (!candidate.route || candidate.route === item.target.viewport.route));
+    if (!target) { setNotice('Target unavailable'); return; }
+    setScreen(target.key);
+    if (annotationArrival.missingAnchor) setNotice('Target unavailable');
+    if (tab === 'Screens' && annotationArrival.frameId) {
+      setFrameTarget({ frameId: annotationArrival.frameId, requestId: crypto.randomUUID() });
+    } else {
+      setPreviewAnnotating(true);
+    }
+  }, [annotationArrival, annotations, pageId, pageShell.ready, pageShell.notFound, pageShell.archived, screenModel, tab]);
+
+  const openAnnotationRef = useRef(openAnnotation);
+  openAnnotationRef.current = openAnnotation;
+  useEffect(() => {
+    if (!localLoaded || !legacyPageId) return;
+    function openLegacyComment() {
+      const id = /^#comment-(\d+)(?:-reply-\d+)?$/.exec(window.location.hash)?.[1];
+      if (!id) return;
+      const annotation = annotations.find(item => item.id === 'legacy-comment-' + id);
+      if (annotation) void openAnnotationRef.current(annotation).catch(reportPageError);
+    }
+    openLegacyComment();
+    window.addEventListener('hashchange', openLegacyComment);
+    return () => window.removeEventListener('hashchange', openLegacyComment);
+  // Bind once after loading the Project annotations, including old links.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localLoaded, legacyPageId]);
+
+  useEffect(() => {
+    if (!activeAnnotationId || panel !== 'Annotations') return;
+    const frame = requestAnimationFrame(() => {
+      const pin = workbenchRef.current?.querySelector<HTMLButtonElement>(
+        `button[data-annotation-id="${CSS.escape(activeAnnotationId)}"]`,
       );
-      const markdown =
-        items.length === 1
-          ? formatAnnotationMarkdown(items[0]!, 1, annotationOutputDetail)
-          : formatAnnotationBatchMarkdown(items, { detail: annotationOutputDetail });
-      for await (const _event of localCliDriver.runEditTask({
-        projectId: projectKey,
-        prompt: markdown,
-        annotations: items.map(toAgentAnnotationPayload),
-      })) {
-        // Stream events handled by LocalCLIDriver
+      if (!pin) return;
+      if (tab === 'Preview') {
+        const item = annotations.find(annotation => annotation.id === activeAnnotationId);
+        const iframe = getActivePreviewIframe();
+        const document = iframe?.contentDocument?.documentElement;
+        if (item && document && iframe) {
+          const top = item.pin.y * document.scrollHeight;
+          if (top < scrollTop || top > scrollTop + iframe.clientHeight) {
+            iframe.contentWindow?.scrollTo(0, Math.max(0, top - iframe.clientHeight / 2));
+          }
+        }
       }
-      setNotice(
-        items.length === 1
-          ? 'Annotation handed off to AI Chat'
-          : `${items.length} annotations handed off to AI Chat`,
-      );
-    },
-    [annotationOutputDetail, localCliDriver, projectKey],
-  );
+      pin.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeAnnotationId, panel, tab, screen]);
+
+  async function dispatchAnnotationsToAI(items: readonly UIAnnotation[]) {
+    if (!items.length) return;
+    const destination = items[0]?.pageId ?? legacyPageId;
+    if (!destination || !items.every(item => (item.pageId ?? legacyPageId) === destination)) return;
+    const active = pageIndex?.pages.find(page => page.pageId === destination && !page.archivedAt);
+    if (!active || !pageShell.canManage) { setNotice('Open an active Page to edit these annotations.'); return; }
+    if ((pageId !== destination || location.revisionId !== null) && !(await navigateWorkbench({ pageId: destination, tab: 'Preview', revisionId: null }))) return;
+    const markdown = items.length === 1
+      ? formatAnnotationMarkdown(items[0]!, 1, annotationOutputDetail)
+      : formatAnnotationBatchMarkdown(items, { detail: annotationOutputDetail });
+    setComposerHandoff({ pageId: destination, prompt: markdown });
+    const ids = new Set(items.map(item => item.id));
+    setAnnotations(previous => previous.map(item => ids.has(item.id) && item.status === 'open'
+      ? { ...item, status: 'in_progress' } : item));
+    openAgent();
+  }
+
+  useLayoutEffect(() => {
+    if (!composerHandoff || composerHandoff.pageId !== pageId) return;
+    setPrompt(composerHandoff.prompt);
+    setComposerHandoff(undefined);
+  }, [composerHandoff, pageId]);
 
   const annotateVisualTarget = useCallback(
     (target: ManualEditTarget) => {
@@ -1529,7 +1636,7 @@ export function Workbench({
       const docHeight = Math.max(vh, doc?.documentElement.scrollHeight ?? 0);
       const pinX = Math.max(16, Math.min(vw - 16, rect.x + rect.width / 2));
       const pinY = previewScroll + Math.max(16, Math.min(vh - 16, rect.y + Math.min(rect.height / 2, 24)));
-      const viewport = { width: Math.round(vw), height: Math.round(vh), route: `/${screen}` };
+      const viewport = { width: Math.round(vw), height: Math.round(vh), route: currentScreen?.route ?? `/${screen}` };
       const classes = target.className ? target.className.split(/\s+/).filter(Boolean) : [];
       const annotationTarget: UIAnnotationTarget = doc && element
         ? extractElementAnnotationTarget(doc, element, { filePath: currentFile, source: files[currentFile], viewport })
@@ -1566,7 +1673,7 @@ export function Workbench({
         showPanel('Annotations');
       });
     },
-    [currentFile, files, getActivePreviewIframe, isReactScreen, screen],
+    [currentFile, files, getActivePreviewIframe, isReactScreen, screen, currentScreen?.route],
   );
 
   const openAnnotationsCount = useMemo(
@@ -1575,6 +1682,57 @@ export function Workbench({
   );
 
   const teammates = collaborators.filter(person => !person.isSelf).slice(0, 4);
+
+  const boardBinding = {
+    scopeKey: scopeKey + ':screens', document: snapshot?.board ?? null,
+    base: readOnly ? undefined : base, onDraftChange: pageShell.onDraftChange,
+    save: readOnly ? undefined : (document: NonNullable<WorkbenchPageSnapshot['board']>, fence: PageContentFence) =>
+      pageShell.client.saveDocument('board', document, fence),
+  };
+  const flowBinding = {
+    ...boardBinding, scopeKey: scopeKey + ':flow', document: snapshot?.flow ?? null,
+    save: readOnly ? undefined : (document: NonNullable<WorkbenchPageSnapshot['flow']>, fence: PageContentFence) =>
+      pageShell.client.saveDocument('flow', document, fence),
+  };
+  const tabHasContent = pageShell.ready && !pageShell.notFound && !pageShell.error && !pageShell.archived &&
+    ({ Preview: Boolean(currentFile), Screens: screens.length > 0, 'User Flow': Boolean(snapshot?.entryFile), Code: Object.keys(files).length > 0 })[tab];
+
+  function changeRevisionPreferences(id: number, change: { label?: string; bookmarked?: boolean }) {
+    if (!pageId || !pageShell.canManage) return;
+    setRevisionPreferences(previous => ({
+      ...previous, [pageId]: { ...previous[pageId], [id]: { ...previous[pageId]?.[id], ...change } },
+    }));
+  }
+
+  function reportPageError(cause: unknown) {
+    setNotice(cause instanceof Error ? cause.message : 'Could not update the Page.');
+  }
+
+  async function createPage(name: string) {
+    const opened = await navigateWorkbench(async () => {
+      const receipt = await pageShell.changeIndex({ operation: 'create', name });
+      return 'indexVersion' in receipt && receipt.pageId
+        ? { pageId: receipt.pageId, tab: 'Preview', revisionId: null } : null;
+    });
+    if (!opened) throw new Error('Page creation was canceled.');
+    openAgent();
+  }
+
+  async function archivePage(id: string) {
+    const replacement = pageIndex && nearestActivePage(pageIndex, id);
+    if (id !== pageId) {
+      await pageShell.changeIndex({ operation: 'archive', pageId: id });
+      return;
+    }
+    if (!replacement || !(await navigateWorkbench(async () => {
+      await pageShell.changeIndex({ operation: 'archive', pageId: id });
+      return { pageId: replacement, tab, revisionId: null };
+    }))) throw new Error('Page archive was canceled.');
+  }
+
+  async function restorePage(id: string, name?: string) {
+    await pageShell.changeIndex({ operation: 'restore', pageId: id, name });
+  }
 
   const codeValue = codeDrafts[codeFile] ?? files[codeFile] ?? '';
 
@@ -1653,30 +1811,32 @@ export function Workbench({
               } : undefined)}
             />
           )}
-          {cloud && <SharePreview project={projectKey} revision={revisionId} entry={currentFile} files={revision.files}
-            disabled={!localLoaded || runState !== 'idle'} />}
-          <ExportMenu
+          {cloud && <SharePreview project={projectKey} revision={revisionId} entry={currentFile} files={revision.files} pageId={pageIndex ? pageId ?? undefined : undefined}
+            disabled={!localLoaded || !snapshot?.entryFile || !currentFile || pageShell.archived} />}
+          {Object.keys(files).length > 0 && !pageShell.archived && <ExportMenu
             canExportFigma={true}
-            projectTitle={projectTitle}
+            projectTitle={pageShell.metadata?.name ?? projectTitle}
             revisionId={revisionId}
             revisionLabel={revision.label}
-            screenName={screenName(screen)}
+            screenName={nameForScreen(screen)}
             activeFile={tab === 'Code' ? codeFile : currentFile}
             files={files}
             previewHtml={doc}
             viewportSize={device === 'responsive' ? { w: 1280, h: 860 } : { w: nextDevice.w, h: nextDevice.h }}
             getActivePreviewIframe={getActivePreviewIframe}
             onNotice={setNotice}
-          />
-          <VersionHistoryMenu
+          />}
+          {revisions.length > 0 && <VersionHistoryMenu key={pageId ?? ''}
             revisions={revisions}
             activeRevisionId={revisionId}
             busy={runState !== 'idle'}
             onSelect={viewRevision}
             onReturn={returnRevision}
-            onRename={renameRevision}
-            onToggleBookmark={toggleBookmarkRevision}
-          />
+            onRename={base ? (id, label) => changeRevisionPreferences(id, { label }) : undefined}
+            onToggleBookmark={base ? id => changeRevisionPreferences(id, {
+              bookmarked: !revisions.find(item => item.id === id)?.bookmarked,
+            }) : undefined}
+          />}
           <IconButton label={collapsed ? 'Show right panel' : 'Hide right panel'} active={!collapsed} onClick={() => afterVisualEdit(() => { clearSelection(); setCollapsed(!collapsed); })}><PanelRight /></IconButton>
         </div>
       </header>
@@ -1699,9 +1859,9 @@ export function Workbench({
               })}
             </div>
             <div className={styles.tools}>
-              {tab === 'Preview' && <>
+              {tabHasContent && tab === 'Preview' && <>
                 <IconButton label="Refresh preview" onClick={() => afterVisualEdit(() => { setFrameEpoch(frameEpoch + 1); clearSelection(); })}><RotateCw /></IconButton>
-                <PreviewRouteMenu current={screen} screens={screens} onChange={navigate} />
+                <PreviewRouteMenu current={screen} screens={screens} label={nameForScreen} onChange={navigate} />
                 {!files['src/App.tsx'] && !readOnly && runState === 'idle' && (
                   <ArcButton variant="secondary" size="sm" className={styles.button} title="Create a React + Tailwind v4 + shadcn/ui screen" onClick={() => void openOrCreateReactScreen()}>
                     <Plus size={13} /> <span>React + UI</span>
@@ -1709,14 +1869,29 @@ export function Workbench({
                 )}
                 <ViewportPicker current={nextDevice} label="Preview device" placement="below" onChange={setDevice} />
               </>}
-              {tab === 'Preview' && !collapsed && panel === 'Visual Edit' && (
+              {tabHasContent && tab === 'Preview' && !collapsed && panel === 'Visual Edit' && (
                 <IconButton label={previewLayersOpen ? 'Hide layers' : 'Show layers'} active={previewLayersOpen} onClick={() => setPreviewLayersOpen(v => !v)}><Layers /></IconButton>
               )}
             </div>
           </div>
 
           <div id="workbench-content" role="tabpanel" aria-labelledby={`workbench-tab-${tab}`} className={styles.content}>
-            {tab === 'Preview' && <div className={styles.previewShell}>
+            {!tabHasContent && <div className={styles.pageState}>
+              {pageShell.error ? <>
+                <p role="alert">{pageShell.error instanceof Error ? pageShell.error.message : 'Could not load this Page.'}</p>
+                <ArcButton variant="secondary" onClick={pageShell.retry}>Retry</ArcButton>
+              </> : pageShell.notFound ? <>
+                <p>Page or revision unavailable</p>
+                <ArcButton variant="secondary" onClick={() => void navigateWorkbench({ pageId: pageIndex?.defaultPageId ?? null, revisionId: null, tab: 'Preview' }, { mode: 'replace' })}>Open default Page</ArcButton>
+              </> : pageShell.archived ? <>
+                <p>{pageShell.metadata?.name} is archived</p>
+                {pageShell.canManage && pageId && <ArcButton variant="secondary" onClick={() => void restorePage(pageId).catch(reportPageError)}>Restore</ArcButton>}
+              </> : !pageShell.ready ? <ProtoLoadingOverlay label="Opening Page…" /> : <>
+                <p role="status">{runningPageId === pageId ? 'Building this Page…' : emptyPageLabel[tab]}</p>
+                <ArcButton variant="secondary" onClick={openAgent}>Open Agent</ArcButton>
+              </>}
+            </div>}
+            {tabHasContent && tab === 'Preview' && <div className={styles.previewShell}>
               {!collapsed && panel === 'Visual Edit' && previewLayersOpen && (
                 <aside className={styles.previewLayers} aria-label="Preview layers">
                   <div className={styles.previewLayersHead}>
@@ -1782,7 +1957,7 @@ export function Workbench({
               <div className={styles.previewFrame} style={fixedViewport ? { width: nextDevice.w, height: nextDevice.h } : undefined}>
                 {isReactScreen ? (
                   <ReactTailwindPreviewFrame
-                    key={`${currentFile}-${frameEpoch}`}
+                    key={`${scopeKey}-${screen}-${frameEpoch}`}
                     ref={reactPreviewRef}
                     entryFile={currentFile === 'src/App.tsx' && files['src/main.tsx'] ? 'src/main.tsx' : currentFile}
                     sourceFilePath={currentFile}
@@ -1793,9 +1968,9 @@ export function Workbench({
                     selectedOid={selection?.id ?? null}
                     hoverOid={reactHoverOid}
                     altPressed={reactAltPressed}
-                    isolated={false}
+                    isolated={Boolean(cloud)}
                     editEnabled={!collapsed && (panel === 'Visual Edit' || pickingForChat)}
-                    title={`Preview · ${screenName(screen)}`}
+                    title={`Preview · ${nameForScreen(screen)}`}
                     onSelectOid={oid => {
                       if (pickingForChat && oid) {
                         const target = jsxNodeToManualEditTarget(files[currentFile] ?? '', oid);
@@ -1811,7 +1986,7 @@ export function Workbench({
                   />
                 ) : (
                 <>
-                <iframe key={frameEpoch} ref={iframeRef} title={`Preview · ${screenName(screen)}`} sandbox={cloud ? "allow-same-origin" : "allow-same-origin allow-forms"} srcDoc={doc} onLoad={attachPreview} data-panel={collapsed ? 'Agent' : pickingForChat ? 'Pick for chat' : panel} />
+                <iframe key={`${scopeKey}-${screen}-${frameEpoch}`} ref={iframeRef} title={`Preview · ${nameForScreen(screen)}`} sandbox={cloud ? "allow-same-origin" : "allow-same-origin allow-forms"} srcDoc={doc} onLoad={attachPreview} data-panel={collapsed ? 'Agent' : pickingForChat ? 'Pick for chat' : panel} />
                 {!collapsed && panel === 'Visual Edit' && !inlineEditingId && (
                   <div
                     className={styles.previewVisualOverlay}
@@ -1908,7 +2083,7 @@ export function Workbench({
                   }} />}
                 {!pickingForChat && (collapsed || panel !== 'Visual Edit') && (
                   <AnnotationCanvasOverlay
-                    key={`${currentFile}-${device}-${frameEpoch}`}
+                    key={`${scopeKey}-${screen}-${device}-${frameEpoch}`}
                     active={previewAnnotating}
                     onActivate={startAnnotating}
                     getIframe={getActivePreviewIframe}
@@ -1916,7 +2091,9 @@ export function Workbench({
                     filePath={currentFile}
                     source={files[currentFile] ?? ''}
                     scrollTop={scrollTop}
-                    annotations={annotations}
+                    route={currentScreen?.route ?? '/' + screen}
+                    readOnly={!pageShell.canManage || pageShell.archived || location.revisionId !== null}
+                    annotations={previewAnnotations}
                     activeId={activeAnnotationId}
                     frozen={annotationFrozen}
                     outputDetail={annotationOutputDetail}
@@ -1930,7 +2107,7 @@ export function Workbench({
                     onUpdateStatus={updateAnnotationStatus}
                     onDeleteAnnotation={deleteAnnotation}
                     onClearAll={clearScreenAnnotations}
-                    onSendToAI={(item) => void dispatchAnnotationsToAI([item])}
+                    onSendToAI={item => void dispatchAnnotationsToAI([item]).catch(reportPageError)}
                     onClose={() => setPreviewAnnotationMode(false)}
                   />
                 )}
@@ -1938,14 +2115,15 @@ export function Workbench({
               </div>
             </div>}
 
-            {source && flowOpened && <UserFlowWorkspace active={tab === 'User Flow'} projectId={projectKey} files={source.catalog} screens={flowScreens}
-              renderThumbnail={renderFlowScreen} openScreen={openFlowScreen} />}
-            <div className={styles.boardHost} hidden={tab !== 'Screens'}>
-              <ScreensBoard isolated={false} onStorageError={reportStorageError} active={tab === 'Screens'} files={files} screens={screens} projectKey={projectKey} groupName={source ? projectTitle : 'Field guide'} baseHref={source?.previewBase} revision={revisionId} screen={screen} onSelect={navigate} onPreview={key => {
-                navigate(key);
-                setTab('Preview');
-              }} annotationRequest={annotationRequest}
-                visualEdit={tab === 'Screens' && panel === 'Visual Edit' && !collapsed}
+            {tabHasContent && flowOpened && <UserFlowWorkspace active={tab === 'User Flow'} projectId={projectKey} files={[]}
+              screens={flowScreens} renderThumbnail={renderFlowScreen} openScreen={openFlowScreen}
+              pageAdapter={{ ...flowBinding, sourceFiles: files, openAgent }} />}
+            {tabHasContent && tab === 'Screens' && <div className={styles.boardHost}>
+              <ScreensBoard isolated={false} onStorageError={reportStorageError} active files={files} screens={screens}
+                projectKey={projectKey} groupName={pageShell.metadata?.name ?? projectTitle} revision={revisionId}
+                screen={screen} onSelect={navigate} onPreview={openInPreview} annotationRequest={annotationRequest}
+                pageAdapter={{ ...boardBinding, identifyFrame, renderFrame: renderBoardFrame, canAnnotate: !readOnly, frameTarget }}
+                visualEdit={panel === 'Visual Edit' && !collapsed}
                 onVisualTool={enabled => openPanel(enabled ? 'Visual Edit' : 'Agent')}
                 onVisualToolExit={action => afterVisualEdit(() => { showPanel('Agent'); action(); })}
                 onVisualPick={pickAt}
@@ -1956,33 +2134,31 @@ export function Workbench({
                 }}
                 onOpenAnnotations={() => openPanel('Annotations')}
                 annotationOutputDetail={annotationOutputDetail}
-                annotations={annotations}
+                annotations={canvasAnnotations}
                 activeAnnotationId={activeAnnotationId}
                 onSelectAnnotation={setActiveAnnotationId}
                 onCreateAnnotation={createAnnotation} />
-            </div>
+            </div>}
 
-            {!source && tab === 'User Flow' && <UserFlow files={files} onOpen={key => {
-              setCurrentScreen(key);
-              setTab('Preview');
-              showPanel('Visual Edit');
-            }} />}
-
-            {tab === 'Code' && <div className={styles.code}>
-              <aside className={styles.fileTree}><b>Files</b>{(Object.keys(files) as FileName[]).map(key => <button key={key} aria-current={key === codeFile} onClick={() => setCodeFile(key)}><FileCode size={15} />{key}{codeDrafts[key] !== undefined && <i />}</button>)}</aside>
-              <div className={styles.codeEditor}><div className={styles.codeHeader}><span>{codeFile}</span><button className={styles.button} disabled={readOnly || runState !== 'idle' || codeDrafts[codeFile] === undefined} onClick={async () => {
-                if (!(await commit({ ...files, [codeFile]: codeValue }, `Edited ${codeFile}`))) return;
-                setCodeDrafts(previous => {
-                  if (previous[codeFile] !== codeValue) return previous;
-                  const next = { ...previous };
-                  delete next[codeFile];
-                  return next;
-                });
-                setNotice('Code saved');
-              }}>Save</button></div>
-                <textarea aria-label={`Source for ${codeFile}`} spellCheck={false} readOnly={readOnly || runState !== 'idle'} value={codeValue} onChange={event => setCodeDrafts({ ...codeDrafts, [codeFile]: event.target.value })} />
+            {tabHasContent && tab === 'Code' && <div className={styles.code}>
+              <aside className={styles.fileTree}><b>Files</b>{Object.keys(files).map(key => <button key={key} aria-current={key === codeFile} onClick={() => setCodeFile(key)}><FileCode size={15} />{key}{codeDrafts[key] !== undefined && <i />}</button>)}</aside>
+              <div className={styles.codeEditor}><div className={styles.codeHeader}><span>{codeFile}</span><button className={styles.button} disabled={readOnly || savingCode || Object.keys(codeDrafts).length === 0} onClick={() => void saveCode()}>Save</button></div>
+                <textarea aria-label={`Source for ${codeFile}`} spellCheck={false} readOnly={readOnly || savingCode} value={codeValue} onChange={event => {
+                  codeBase.current ??= base;
+                  setCodeDrafts({ ...codeDrafts, [codeFile]: event.target.value });
+                }} />
               </div>
             </div>}
+            <div className={styles.pageSwitcher}>
+              <WorkbenchPageSwitcher pages={pageIndex?.pages ?? []} activePageId={pageId} canManage={pageShell.canManage && Boolean(pageIndex)}
+                loadState={pageShell.indexError ? { status: 'error', message: 'Could not load Pages.', onRetry: pageShell.retry }
+                  : !pageIndex && !pageShell.ready ? { status: 'loading' } : undefined}
+                onSelect={id => void navigateWorkbench({ ...location, pageId: id, revisionId: null })}
+                onCreate={createPage}
+                onRename={async (id, name) => { await pageShell.changeIndex({ operation: 'rename', pageId: id, name }); }}
+                onReorder={async pageIds => { await pageShell.changeIndex({ operation: 'reorder', pageIds }); }}
+                onArchive={archivePage} onRestore={restorePage} />
+            </div>
           </div>
         </section>
 
@@ -2039,10 +2215,13 @@ export function Workbench({
                       <div className={styles.userMessage}>Design a field guide for alpine trails. Give it a quiet editorial style and a page for the first trail.</div>
                       <div className={styles.agentMessage}><span className={styles.agentGlyph}>✦</span><div><b>Studio Agent</b><p>Atlas is ready. Open the guide to try the flow, or select an element to make a change.</p></div></div>
                     </>}
-                    <button className={styles.artifact} onClick={() => { viewRevision(1); navigate(startScreen); changeTab('Preview'); }}><span className={styles.artifactThumbnail}>{source ? <Layers size={18} /> : <img src="/workbench-demo/atlas-mountains.jpg" alt="" />}</span><span><strong>{projectTitle}</strong><small>v1 · {screens.length} {screens.length === 1 ? 'screen' : 'screens'}</small></span><ArrowUpRight /></button>
+                    {pageRevision && <button className={styles.artifact} onClick={() => void navigateWorkbench({ ...location, tab: 'Preview' }, {
+                      onCommit: () => setCurrentScreen(startScreen),
+                    })}><span className={styles.artifactThumbnail}>{source ? <Layers size={18} /> : <img src="/workbench-demo/atlas-mountains.jpg" alt="" />}</span><span><strong>{pageShell.metadata?.name ?? projectTitle}</strong><small>v{revisionId} · {screens.length} {screens.length === 1 ? 'screen' : 'screens'}</small></span><ArrowUpRight /></button>}
                     {turns.map(turn => <div key={turn.id} className={styles.turn}><div className={styles.userMessage}>{turn.message}
-                      {(turn.mentions.length > 0 || turn.context.length > 0 || turn.options.files.length > 0 || turn.options.skill || turn.options.model.id || turn.options.mode !== 'Build') &&
+                      {(turn.pageName || turn.mentions.length > 0 || turn.context.length > 0 || turn.options.files.length > 0 || turn.options.skill || turn.options.model.id || turn.options.mode !== 'Build') &&
                         <div className={styles.turnContext}>
+                          {turn.pageName && <span>{turn.pageName}</span>}
                           {turn.mentions.map(mention => <span key={mention.file + ':' + mention.id}>@{mention.file} · {mention.tag}</span>)}
                           {turn.context.map(item => <span key={item}>{item}</span>)}
                           {turn.options.files.map((file, index) => <span key={index}>{file.name}</span>)}
@@ -2053,7 +2232,20 @@ export function Workbench({
                     </div>
                       <AgentReply agent={turn.options.agentId ?? defaultWorkbenchAgent} activity={activeTurnId === turn.id ? agentActivity : undefined}>
                         {turn.response && <p className={styles.agentReplyText}>{turn.response}</p>}
-                        {turn.revision && <button className={styles.button} type="button" onClick={() => { viewRevision(turn.revision!); changeTab('Preview'); }}>
+                        {turn.failed && turn.pageId && <button type="button" className={styles.button} onClick={async () => {
+                          const targetPage = turn.pageId!;
+                          if (!pageIndex?.pages.some(page => page.pageId === targetPage && !page.archivedAt) || !pageShell.canManage) {
+                            setNotice('This Page is unavailable for Build.');
+                            return;
+                          }
+                          if (await navigateWorkbench({ pageId: targetPage, revisionId: null, tab: 'Preview' })) {
+                            setComposerHandoff({ pageId: targetPage, prompt: turn.message });
+                            openAgent();
+                          }
+                        }}>Try again</button>}
+                        {turn.revision && <button className={styles.button} type="button" onClick={() => void navigateWorkbench({
+                          pageId: turn.pageId ?? legacyPageId ?? null, revisionId: turn.revision!, tab: 'Preview',
+                        })}>
                           Open v{turn.revision} <ArrowRight size={14} />
                         </button>}
                       </AgentReply>
@@ -2068,18 +2260,18 @@ export function Workbench({
             )}
 
             {panel === 'Agent' && <AgentComposer
-              inputRef={promptRef} value={prompt} onChange={setPrompt} onSubmit={submitPrompt}
+              pageName={pageShell.metadata?.name} pageScope={pageId} canPick={Boolean(snapshot?.entryFile)} inputRef={promptRef} value={prompt} onChange={setPrompt} onSubmit={submitPrompt}
               mentions={mentions} onRemoveMention={removeMention}
               cloud={Boolean(cloud)} choice={modelChoice} agents={agents} onChoiceChange={changeModel} renderConnection={renderAgentConnection}
               ready={agentConnection === 'ready'} runState={runState} onStop={() => pendingRun.current?.cancel.abort()}
-              picking={pickingForChat} onPick={toggleChatPicker} readOnly={readOnly}
+              picking={pickingForChat} onPick={toggleChatPicker} readOnly={!pageShell.content || pageShell.archived || Boolean(pageShell.error) || !pageShell.canManage}
               context={context} onRemoveContext={item => setContext(current => current.filter(entry => entry !== item))}
               onComment={startAnnotating}
             />}
           </div>
 
           <div id={`${panelId}-visual-edit`} role="tabpanel" aria-labelledby={`${panelId}-visual-edit-tab`} hidden={panel !== 'Visual Edit'} tabIndex={0} className={styles.panelBody} data-visual-edit>
-            {panel === 'Visual Edit' && <VisualEditPanel onEditableTarget={setEditableTarget} onAnnotateTarget={annotateVisualTarget} source={files[screenFile(screen)] ?? ''} fileName={screenFile(screen)}
+            {panel === 'Visual Edit' && <VisualEditPanel onEditableTarget={setEditableTarget} onAnnotateTarget={annotateVisualTarget} source={files[currentFile] ?? ''} fileName={currentFile}
               themeTokens={reactThemeTokens}
               onOidRemap={(remap) => {
                 if (!isReactScreen || !selection?.id) return;
@@ -2124,25 +2316,28 @@ export function Workbench({
                 annotations={annotations}
                 activeId={activeAnnotationId}
                 outputDetail={annotationOutputDetail}
-                recentlyUpdatedFiles={recentlyUpdatedFiles}
-                onSelect={(item) => {
-                  const targetScreen = screens.find((candidate) => screenFile(candidate) === item.target.filePath);
-                  if (!targetScreen) return;
-                  if (targetScreen !== screen) navigate(targetScreen);
-                  if (tab !== 'Preview') changeTab('Preview');
-                  if (tab !== 'Preview' || !previewAnnotating) setPreviewAnnotationMode(true);
-                  setActiveAnnotationId(item.id);
-                }}
+                pages={pageIndex?.pages} legacyPageId={legacyPageId}
+                recentlyUpdatedFiles={recentlyUpdatedFiles} recentlyUpdatedPageId={pageId ?? undefined}
+                onSelect={item => void openAnnotation(item).catch(reportPageError)}
                 onUpdateStatus={updateAnnotationStatus}
                 onDelete={deleteAnnotation}
-                onSendSingleToAI={(item) => void dispatchAnnotationsToAI([item])}
-                onSendBatchToAI={(items) => void dispatchAnnotationsToAI(items)}
-                onResolveMatchingFiles={resolveMatchingAnnotationFiles}
+                onSendSingleToAI={(item) => void dispatchAnnotationsToAI([item]).catch(reportPageError)}
+                onSendBatchToAI={(items) => void dispatchAnnotationsToAI(items).catch(reportPageError)}
               />
             )}
           </div>
         </aside>}
       </div>
+      {draftDecision && <Dialog role="alertdialog" inertBackground closeOnBackdrop={false} closeOnEscape
+        ariaLabelledBy={draftDialogId} ariaDescribedBy={draftDialogId + '-copy'} onClose={() => draftDecision.resolve('cancel')}>
+          <h2 id={draftDialogId}>Unsaved Page changes</h2>
+          <p id={draftDialogId + '-copy'}>Save or discard your changes before leaving this view.</p>
+          <div className={styles.pageDialogActions}>
+            <ArcButton autoFocus variant="ghost" onClick={() => draftDecision?.resolve('cancel')}>Cancel</ArcButton>
+            <ArcButton variant="secondary" onClick={() => draftDecision?.resolve('discard')}>Discard</ArcButton>
+            <ArcButton onClick={() => draftDecision?.resolve('save')}>Save</ArcButton>
+          </div>
+      </Dialog>}
       <div className={styles.notice} role="status">{notice}</div>
     </main>
   );

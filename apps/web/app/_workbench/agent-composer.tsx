@@ -12,7 +12,7 @@ import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
 import { ScanIcon as Scan } from '@phosphor-icons/react/dist/ssr/Scan';
 import { LineSegmentIcon as Slash } from '@phosphor-icons/react/dist/ssr/LineSegment';
 import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
-import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { AgentInfo } from '@open-design/contracts';
 import { fetchSkills } from '../../src/providers/registry';
 import { getWorkbenchModelOptions, workbenchAgents, type WorkbenchAgentId, type WorkbenchModelChoice } from './agent-options';
@@ -22,7 +22,7 @@ import { WorkbenchModelPicker } from './workbench-model-picker';
 import { AgentIcon } from '../../src/components/AgentIcon';
 import styles from './workbench.module.css';
 
-export type ElementMention = { file: FileName; id: string; tag: string; label: string; revision: number };
+export type ElementMention = { pageId?: string; file: FileName; id: string; tag: string; label: string; revision: number };
 export type ComposerMode = 'Build' | 'Ask' | 'Plan';
 type Skill = Awaited<ReturnType<typeof fetchSkills>>[number];
 type Model = { id: string; label: string; detail: string };
@@ -49,7 +49,10 @@ const modes = [
 const slashQuery = /^\/([^\s/]*)$/;
 
 export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, picking, onComment, mentions,
-  onRemoveMention, context, onRemoveContext, readOnly, ready, runState, onStop, agents, choice, onChoiceChange, renderConnection, cloud = false, newProject = false }: {
+  onRemoveMention, context, onRemoveContext, readOnly, ready, runState, onStop, agents, choice, onChoiceChange, renderConnection, cloud = false, newProject = false, pageName, pageScope, canPick = true }: {
+  pageName?: string;
+  pageScope?: string | null;
+  canPick?: boolean;
   inputRef: RefObject<HTMLTextAreaElement>;
   value: string;
   onChange: (value: string) => void;
@@ -96,6 +99,19 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
     .filter(Boolean).join(' · ');
   const [skill, setSkill] = useState<Skill | null>(null);
   const [files, setFiles] = useState<{ id: number; file: File }[]>([]);
+  const draftScope = useRef(pageScope);
+  const pageDrafts = useRef(new Map<string, { files: typeof files; mode: ComposerMode; skill: Skill | null }>());
+  useLayoutEffect(() => {
+    if (draftScope.current === pageScope) return;
+    if (draftScope.current) pageDrafts.current.set(draftScope.current, { files, mode, skill });
+    draftScope.current = pageScope;
+    const draft = pageScope ? pageDrafts.current.get(pageScope) : undefined;
+    setFiles(draft?.files ?? []);
+    setMode(draft?.mode ?? 'Build');
+    setSkill(draft?.skill ?? null);
+    // Capture the current draft when the destination changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageScope]);
   const [listening, setListening] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState('');
 
@@ -226,14 +242,15 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
   }}>
     {!newProject && <><div className={styles.suggestionLabel}>Suggestion</div>
     <div className={styles.quickActions}>
-      <button type="button" onClick={onComment}><MessageSquareCode /> Annotate UI</button>
-      <button type="button" aria-pressed={picking} onClick={onPick}><Scan /> {picking ? 'Done selecting' : 'Select elements'}</button>
+      <button type="button" disabled={!canPick} onClick={onComment}><MessageSquareCode /> Annotate UI</button>
+      <button type="button" disabled={!canPick} aria-pressed={picking} onClick={onPick}><Scan /> {picking ? 'Done selecting' : 'Select elements'}</button>
       <button type="button" onClick={() => {
-        onChange(mentions.length ? 'Simplify the selected elements and make their spacing more consistent.' : 'Change the heading to "The mountain is calling."');
+        onChange(mentions.length ? 'Simplify the selected elements and make their spacing more consistent.' : canPick ? 'Improve the spacing and hierarchy of this screen.' : 'Build the first screen for this Page.');
         setMenu(null);
         inputRef.current?.focus();
       }}><ArrowUpRight /> Try a prompt</button>
     </div></>}
+    {pageName && <p className={styles.composerPage}><bdi>{pageName}</bdi></p>}
     <div className={styles.composerAnchor}>
     {commands}
     <PromptBox inputRef={inputRef} value={value} onValueChange={changeValue}
@@ -247,12 +264,12 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
       }}
       beamStrength={newProject ? 0.78 : undefined}
       hasAttachment={newProject && files.length > 0}
-      placeholder={newProject ? 'Describe what you want to build…' : mentions.length ? 'Describe changes to the selected elements…' : 'Describe a change…'}
+      placeholder={newProject || !canPick ? 'Describe what you want to build…' : mentions.length ? 'Describe changes to the selected elements…' : 'Describe a change…'}
       inputProps={{
         'aria-label': 'Message Agent',
         readOnly: newProject && readOnly,
         onPaste: event => {
-          if (newProject && readOnly) return;
+          if (readOnly) return;
           const items = Array.from(event.clipboardData?.files ?? []);
           if (items.length > 0) {
             addPickedFiles(items);
@@ -268,7 +285,7 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
         },
       }}
       efforts={efforts} disabled={listening || (!newProject && readOnly)} sendDisabled={!ready || readOnly || runState === 'preparing'}
-      status={runState === 'running' ? 'streaming' : 'idle'} onStop={onStop} hint={null}
+      status={runState !== 'idle' ? 'streaming' : 'idle'} onStop={onStop} hint={null}
       leading={hasContext ? <div className={styles.composerContext}>
         {mentions.map(mention => <button type="button" key={mention.file + ':' + mention.id}
           title={mention.label + ' · ' + mention.file + ' · ' + mention.id}

@@ -59,6 +59,7 @@ import styles from './VisualEditPanel.module.css';
 
 export interface VisualEditControls {
   leave: () => Promise<boolean>;
+  draft?: { dirty: boolean; saving: boolean; save: () => Promise<boolean>; discard: () => boolean };
   save: () => void;
   undo: (redo: boolean) => void;
   escape: () => void;
@@ -289,6 +290,7 @@ export function VisualEditPanel({
 
   useEffect(() => {
     register({
+      get draft() { return controlsRef.current?.draft; },
       leave: () => controlsRef.current?.leave() ?? Promise.resolve(true),
       save: () => controlsRef.current?.save(),
       undo: (redo) => controlsRef.current?.undo(redo),
@@ -448,6 +450,12 @@ export function VisualEditPanel({
 
   controlsRef.current = {
     leave,
+    draft: {
+      dirty,
+      saving: savingRef.current || saving || busy || uploading || Boolean(pending),
+      save,
+      discard: () => { discard(); return true; },
+    },
     save: () => void save(),
     undo,
     escape,

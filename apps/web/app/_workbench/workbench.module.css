@@ -90,7 +90,7 @@
 .routeLabel { display: block; max-width: 9ch; overflow: hidden; text-overflow: ellipsis; }
 .routeOption { justify-content: space-between; }
 .routeOption > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.content { flex: 1; min-height: 0; min-width: 0; display: flex; background: var(--canvas); }
+.content { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; background: var(--canvas); }
 .previewArea { display: flex; flex: 1; min-width: 0; min-height: 0; padding: 14px; overflow: auto; background: var(--canvas); }
 .previewArea[data-fixed] { scrollbar-width: thin; scrollbar-color: var(--control-stroke) transparent; }
 .previewArea:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: -2px; }
@@ -264,3 +264,10 @@
 }
 
 .localError { margin: 0 0 8px; padding: 8px 12px; color: #ffcf9f; background: #29211d; border-radius: 6px; font-size: 12px; }
+
+
+.pageSwitcher { position: absolute; inset-inline-start: 12px; inset-block-end: 12px; z-index: 5; }
+.pageState { flex: 1; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
+.pageState p { margin: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.pageDialogActions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.composerPage { margin: 0 0 6px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
