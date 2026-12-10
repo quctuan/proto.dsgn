@@ -1,14 +1,32 @@
-import { WORKBENCH_LOCAL_CONNECT_PATH, WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS, type WorkbenchSubscriptionAction } from '@open-design/contracts';
+import {
+  WORKBENCH_LOCAL_CONNECT_PATH,
+  WORKBENCH_PAGE_LEGACY_COLLECTIONS,
+  WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS,
+  WorkbenchPageError,
+  isWorkbenchPageId,
+  parseWorkbenchPageCommand,
+  type WorkbenchPageIndexResponse,
+  type WorkbenchSubscriptionAction,
+} from '@open-design/contracts';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { isAntigravityAuthFailureText } from '../runtimes/auth.js';
 import { sendApiError } from '../http/api-errors.js';
+import type { AuthorizeProjectRequest } from '../collab/project-request-authority.js';
+import {
+  changeLocalWorkbenchPages,
+  createWorkbenchStateQueue,
+  readLocalWorkbenchPages,
+  readWorkbenchState,
+  writeWorkbenchState,
+  type LocalWorkbenchLegacySource,
+} from '../storage/workbench-pages.js';
 import { sendWorkbenchLocalConnection } from './workbench-local-connection.js';
 import { createWorkbenchSubscriptions, workbenchSubscriptionEnv } from './workbench-subscriptions.js';
 import {
@@ -61,6 +79,10 @@ interface DetectAgentsEntry {
 
 export interface WorkbenchLocalRouteOptions {
   detectAgents?: () => Promise<DetectAgentsEntry[]>;
+  pageProjects?: {
+    authorize: AuthorizeProjectRequest;
+    legacySource: (projectId: string) => LocalWorkbenchLegacySource | null;
+  };
 }
 
 function allowedBridgeOrigin(originHeader: string | undefined): string | null {
@@ -128,16 +150,6 @@ const collections = new Map([
 ]);
 const projectArchiveCollections = new Set<string>(['project', ...WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS]);
 const scopedProjectId = /^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})_([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
-
-async function readState(file: string) {
-  try {
-    const source = await readFile(file, 'utf8');
-    return { version: createHash('sha256').update(source).digest('hex'), data: JSON.parse(source) as unknown };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { version: null, data: null };
-    throw error;
-  }
-}
 
 function sameOrigin(req: Request) {
   const origin = req.get('origin');
@@ -406,7 +418,7 @@ export function registerWorkbenchLocalRoutes(
 ) {
   const directory = path.join(dataDir, 'workbench');
   const subscriptions = createWorkbenchSubscriptions(dataDir);
-  const writes = new Map<string, Promise<unknown>>();
+  const enqueueStateWrite = createWorkbenchStateQueue();
   let login: ReturnType<typeof beginCodexLogin> | undefined;
   let cleanCodexModelsCache: { models: BridgeModelOption[]; fetchedAt: number } | null = null;
 
@@ -1152,12 +1164,51 @@ export function registerWorkbenchLocalRoutes(
     return path.join(project ? path.join(directory, 'projects', project) : directory, key + '.json');
   }
 
+  async function handlePages(req: Request, res: Response) {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to access Pages.' });
+    const { project, page } = req.query;
+    const write = req.method === 'POST';
+    try {
+      if ((project !== 'atlas' && !isWorkbenchPageId(project)) || (page !== undefined && !isWorkbenchPageId(page))
+        || (write && page !== undefined)) {
+        throw new WorkbenchPageError('PWB08');
+      }
+      const scope = options?.pageProjects;
+      const source = project === 'atlas' ? {
+        readStarter: async () => { throw new WorkbenchPageError('PWB08'); },
+        readFlow: async () => null,
+      } : scope?.legacySource(project);
+      if (!source) throw new WorkbenchPageError('PWB01');
+      if (project !== 'atlas' && scope && !await scope.authorize(req, res, project,
+        write ? { mode: 'write', capability: 'writeFiles' } : { mode: 'read' })) return;
+      const parent = project === 'atlas' ? directory : path.join(directory, 'projects', project);
+      if (write) {
+        const command = parseWorkbenchPageCommand(req.body);
+        return res.json(await enqueueStateWrite(parent, () => changeLocalWorkbenchPages(parent, project, command, source)));
+      }
+      const store = await readLocalWorkbenchPages(parent);
+      if (page !== undefined) {
+        const content = store?.contents[page];
+        if (!content) throw new WorkbenchPageError('PWB01');
+        return res.json(content);
+      }
+      return res.json({ pageIndex: store?.pageIndex ?? null } satisfies WorkbenchPageIndexResponse);
+    } catch (error) {
+      if (error instanceof WorkbenchPageError) return res.status(error.status).json({ error: error.message, code: error.code });
+      return res.status(500).json({ error: 'Could not access local Workbench Pages.' });
+    }
+  }
+
+  app.get('/api/workbench/pages', requireWorkbenchStateRequest, handlePages);
+  app.post('/api/workbench/pages', requireWorkbenchStateRequest, handlePages);
+
   app.get('/api/workbench/local-state/:key', requireWorkbenchStateRequest, async (req, res) => {
     if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to read files.' });
     const file = fileFor(req, res);
     if (!file) return;
     try {
-      return res.json(await readState(file));
+      return res.json(await readWorkbenchState(file));
     } catch {
       return res.status(500).json({ error: 'Could not read the local Workbench file.' });
     }
@@ -1176,32 +1227,23 @@ export function registerWorkbenchLocalRoutes(
       return res.status(400).json({ error: 'Invalid Workbench data.' });
     }
 
-    const operation = Promise.resolve(writes.get(file)).catch(() => {}).then(async () => {
-      const current = await readState(file);
-      if (current.version !== version) return { conflict: true, version: current.version };
-      const source = JSON.stringify(data, null, 2) + '\n';
-      const nextVersion = createHash('sha256').update(source).digest('hex');
-      if (current.version === nextVersion) return { conflict: false, version: nextVersion };
-      const parent = path.dirname(file);
-      await mkdir(parent, { recursive: true, mode: 0o700 });
-      const temporary = path.join(parent, randomUUID() + '.tmp');
-      await writeFile(temporary, source, { mode: 0o600, flag: 'wx' });
-      try {
-        await rename(temporary, file);
-      } finally {
-        await rm(temporary, { force: true });
-      }
-      return { conflict: false, version: nextVersion };
-    });
-    writes.set(file, operation);
     try {
-      const result = await operation;
+      const parent = path.dirname(file);
+      const result = await enqueueStateWrite(parent, async () => {
+        if (req.query.archive !== '1' && WORKBENCH_PAGE_LEGACY_COLLECTIONS.some(collection => collection === key)
+          && existsSync(path.join(parent, 'pages.json'))) throw new WorkbenchPageError('PWB10');
+        const current = await readWorkbenchState(file);
+        if (current.version !== version) return { conflict: true, version: current.version };
+        const source = JSON.stringify(data, null, 2) + '\n';
+        const nextVersion = createHash('sha256').update(source).digest('hex');
+        if (current.version !== nextVersion) await writeWorkbenchState(file, source);
+        return { conflict: false, version: nextVersion };
+      });
       if (result.conflict) return res.status(409).json({ error: 'Another window saved changes. Reopen the Workbench to load them.' });
       return res.json({ version: result.version });
-    } catch {
+    } catch (error) {
+      if (error instanceof WorkbenchPageError) return res.status(error.status).json({ error: error.message, code: error.code });
       return res.status(500).json({ error: 'Could not save the local Workbench file.' });
-    } finally {
-      if (writes.get(file) === operation) writes.delete(file);
     }
   });
 }

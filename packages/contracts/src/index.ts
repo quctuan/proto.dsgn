@@ -12,6 +12,7 @@ export * from './api/agent-sessions.js';
 export * from './api/agent-setup.js';
 export * from './api/workbench-local-connection.js';
 export * from './api/workbench-projects.js';
+export * from './api/workbench-pages.js';
 
 export * from './api/attribution.js';
 export * from './api/amrWallet.js';

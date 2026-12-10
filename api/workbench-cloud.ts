@@ -1,6 +1,15 @@
 import { bundlePreviewProject } from '@open-design/tailwind-ast-engine';
 import { getVercelOidcTokenSync } from '@vercel/oidc';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  WORKBENCH_PAGE_ERRORS,
+  WorkbenchPageError,
+  isWorkbenchPageId,
+  parseWorkbenchPageCommand,
+  type WorkbenchPageCommandResponse,
+  type WorkbenchPageContentResponse,
+  type WorkbenchPageIndexResponse,
+} from '../packages/contracts/src/api/workbench-pages.js';
 import type { WorkbenchProjectMutation, WorkbenchProjectMutationResponse } from '../packages/contracts/src/api/workbench-projects.js';
 
 type Request = IncomingMessage & { body?: unknown };
@@ -112,10 +121,16 @@ async function database<T>(session: Supabase, path: string, body?: object): Prom
   if (!response.ok) {
     const error = await response.json().catch(() => ({})) as { code?: string; message?: string };
     if (response.status === 401) throw new HttpError(401, 'Your session expired. Sign in again.');
+    if (error.code && Object.hasOwn(WORKBENCH_PAGE_ERRORS, error.code)) {
+      throw new WorkbenchPageError(error.code as keyof typeof WORKBENCH_PAGE_ERRORS);
+    }
     if (response.status === 403 || error.code === 'P0002') throw new HttpError(404, 'Project not found or you do not have permission.');
     if ((error.code === '42703' && error.message?.includes('trashed_at'))
       || (error.code === 'PGRST202' && path === '/rest/v1/rpc/proto_manage_project')) {
       throw new MissingProjectTrashSchema();
+    }
+    if (error.code === 'PGRST202' && /^\/rest\/v1\/rpc\/proto_(read|change)_workbench_pages$/.test(path)) {
+      throw new HttpError(503, 'Pages are unavailable until the workspace database is updated.');
     }
     if (error.code === '23514') throw new HttpError(413, 'This workspace has reached its storage limit.');
     if (error.code === '22023') throw new HttpError(400, 'Project data is invalid.');
@@ -395,6 +410,28 @@ export default async function handler(req: Request, res: ServerResponse) {
       res.end(JSON.stringify(project));
       return;
     }
+    if (action === 'pages') {
+      const page = query.get('page');
+      if (query.getAll('page').length > 1 || query.getAll('project').length !== 1
+        || (page !== null && (!isWorkbenchPageId(page) || method === 'POST'))) {
+        throw new WorkbenchPageError('PWB08');
+      }
+      if (method === 'GET') {
+        const result = await rpc<WorkbenchPageIndexResponse | WorkbenchPageContentResponse>(
+          session, 'proto_read_workbench_pages', { p_project: projectId, p_page: page },
+        );
+        res.end(JSON.stringify(result));
+        return;
+      }
+      if (method === 'POST') {
+        const command = parseWorkbenchPageCommand(await readBody(req));
+        const result = await rpc<WorkbenchPageCommandResponse>(session, 'proto_change_workbench_pages', {
+          p_project: projectId, p_command: command,
+        });
+        res.end(JSON.stringify(result));
+        return;
+      }
+    }
     if (action === 'state') {
       const collection = query.get('collection');
       requireValue(collection && collections.has(collection), 'Unknown workspace data.', 404);
@@ -469,6 +506,11 @@ export default async function handler(req: Request, res: ServerResponse) {
     throw new HttpError(404, 'Cloud workspace route not found.');
   } catch (error) {
     if (res.writableEnded || res.destroyed) return;
+    if (error instanceof WorkbenchPageError) {
+      res.statusCode = error.status;
+      res.end(JSON.stringify({ error: error.message, code: error.code }));
+      return;
+    }
     res.statusCode = error instanceof HttpError ? error.status : 503;
     res.end(JSON.stringify({ error: error instanceof HttpError ? error.message : 'The cloud workspace is temporarily unavailable.' }));
   }

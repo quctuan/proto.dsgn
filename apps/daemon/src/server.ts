@@ -877,6 +877,7 @@ import {
 } from './live-artifacts/http-helpers.js';
 import { registerConnectorRoutes } from './connectors/routes.js';
 import { registerWorkbenchLocalRoutes } from './routes/workbench-local.js';
+import { createLocalWorkbenchLegacySource } from './storage/workbench-pages.js';
 import { registerActiveContextRoutes } from './routes/active-context.js';
 import { registerAutomationRoutes } from './routes/automation.js';
 import { registerAttributionRoutes } from './routes/attribution.js';
@@ -8785,8 +8786,6 @@ export async function startServer({
     OD_BIN,
   };
 
-  registerWorkbenchLocalRoutes(app, RUNTIME_DATA_DIR, { detectAgents: () => detectAgents() });
-
   app.get('/api/health', async (_req, res) => {
     const versionInfo = await readCurrentAppVersionInfo();
     const {
@@ -9000,6 +8999,21 @@ export async function startServer({
         sendApiError,
       })
     : localProjectRequestAuthority;
+  registerWorkbenchLocalRoutes(app, RUNTIME_DATA_DIR, {
+    detectAgents: () => detectAgents(),
+    pageProjects: {
+      authorize: authorizeProjectRequest,
+      legacySource: (id) => {
+        const project = getProject(db, id);
+        if (!project) return null;
+        return createLocalWorkbenchLegacySource(
+          project.name,
+          () => listFiles(PROJECTS_DIR, id, { metadata: project.metadata }),
+          (name) => resolveProjectFilePath(PROJECTS_DIR, id, name, project.metadata),
+        );
+      },
+    },
+  });
   // Legacy registrars still receive the historical bound mutation-gate shape,
   // but production delegates it to the same central authorizer as newer route
   // modules. This keeps placeholder stamps authoritative across Figma import,
