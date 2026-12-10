@@ -86,7 +86,7 @@ import { ExportMenu } from './export-menu';
 import { VersionHistoryMenu, type Revision } from './version-history';
 import { WorkbenchPageSwitcher } from './workbench-page-switcher';
 import {
-  atlasLegacyInputs, nearestActivePage, renderPageScreen, useWorkbenchPageShell, workbenchPageScreens,
+  atlasLegacyInputs, nearestActivePage, renderPageScreen, useLegacyPagePreviewBase, useWorkbenchPageShell, workbenchPageScreens,
 } from './workbench-page-shell';
 import { createWorkbenchPageNavigation, type WorkbenchDraftDecision, type WorkbenchNavigationDraft, type WorkbenchPageLocation } from './workbench-page-navigation';
 import { useWorkbenchPageDraft } from './use-workbench-pages';
@@ -334,6 +334,8 @@ export function Workbench({
   const currentFile = fileForScreen(screen);
   const currentScreen = resolveScreen(screen);
   const legacyPageId = pageIndex?.legacyPageId ?? (pageShell.legacy ? pageId ?? undefined : undefined);
+  const legacyBase = useLegacyPagePreviewBase(!cloud && pageId === legacyPageId ? source?.id : undefined,
+    pageHistory?.[0]?.snapshot.entryFile);
   const canvasAnnotations = useMemo(
     () => annotations.filter(item => (item.pageId ?? legacyPageId) === pageId
       && (location.revisionId === null || item.revision === undefined || item.revision === location.revisionId)),
@@ -360,8 +362,8 @@ export function Workbench({
     [isReactScreen, reactJsxTree, previewLayers],
   );
   const renderPageKey = useCallback((key: Screen, freeze = false) => {
-    return renderPageScreen(snapshot, fileForScreen(key), isAtlasPage ? key : fileForScreen(key), freeze);
-  }, [snapshot, fileForScreen, isAtlasPage]);
+    return renderPageScreen(snapshot, fileForScreen(key), isAtlasPage ? key : fileForScreen(key), freeze, legacyBase);
+  }, [snapshot, fileForScreen, isAtlasPage, legacyBase]);
   const doc = useMemo(() => {
     const html = renderPageKey(screen);
     return cloud ? cloudPreviewDocument(html, false) : html;

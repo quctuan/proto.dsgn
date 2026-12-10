@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import type { ComponentType, ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ScreensBoard, type ScreensBoardPageAdapter } from '../../app/_workbench/screens-board';
+import { renderPageScreen } from '../../app/_workbench/workbench-page-shell';
 import type { WorkbenchPageDraft } from '../../app/_workbench/workbench-pages-client';
 import { UserFlowWorkspace, type UserFlowPageAdapter } from '../../src/user-flow/UserFlowWorkspace';
 
@@ -150,6 +151,26 @@ describe('Page-bound Screens', () => {
     expect(saveB).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
   });
+});
+
+it('keeps a migrated HTML preview on its project asset scope when inlining a nested stylesheet', () => {
+  const base = 'http://localhost/api/projects/project/preview/scope/';
+  const entryFile = 'screens/index.html';
+  const snapshot = {
+    entryFile, board: null, flow: null, screens: [{ id: entryFile, file: entryFile }],
+    files: {
+      [entryFile]: '<link rel="stylesheet" href="../theme/nested/page.css"><img src="../assets/hero.png">',
+      'theme/nested/page.css': 'body { background-image: url(../images/texture.png); }',
+    },
+  };
+  const html = renderPageScreen(snapshot, entryFile, entryFile, false, base);
+  const preview = new DOMParser().parseFromString(html, 'text/html');
+  const documentBase = preview.querySelector('base')?.getAttribute('href');
+  expect(documentBase).toBe(base + 'screens/');
+  expect(new URL(preview.querySelector('img')!.getAttribute('src')!, documentBase).href).toBe(base + 'assets/hero.png');
+  const styles = [...preview.querySelectorAll('style')].map(style => style.textContent).join('\n');
+  expect(styles).toContain(base + 'theme/images/texture.png');
+  expect(renderPageScreen(snapshot, entryFile, entryFile)).not.toContain(base);
 });
 
 describe('Page-bound User Flow', () => {

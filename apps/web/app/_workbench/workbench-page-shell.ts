@@ -6,6 +6,8 @@ import {
   isWorkbenchPageId,
   type WorkbenchPageCommand, type WorkbenchPageIndex, type WorkbenchPageRevision, type WorkbenchPageSnapshot,
 } from '@open-design/contracts';
+import { rewriteInlinedCssAssetRefs } from '../../src/components/file-viewer-preview-assets';
+import { fetchProjectPreviewBaseHref } from '../../src/providers/registry';
 import { initialFiles, renderScreen, screenFile, screenName, type Screen } from './fixture';
 import { useWorkbenchPages } from './use-workbench-pages';
 import {
@@ -155,12 +157,27 @@ export function workbenchPageScreens(snapshot: WorkbenchPageSnapshot | undefined
   };
 }
 
-export function renderPageScreen(snapshot: WorkbenchPageSnapshot | undefined, file: string, key: string, freeze = false) {
+export function useLegacyPagePreviewBase(projectId: string | undefined, entry: string | null | undefined) {
+  const [scope, setScope] = useState<{ projectId: string; entry: string; href: string }>();
+  useEffect(() => {
+    if (!projectId || !entry || !/\.html?$/i.test(entry)) return;
+    let active = true;
+    void fetchProjectPreviewBaseHref(projectId, entry).then(result => {
+      if (!active || !result) return;
+      const root = '../'.repeat(entry.split('/').length - 1) || './';
+      setScope({ projectId, entry, href: new URL(root, result.href).href });
+    });
+    return () => { active = false; };
+  }, [projectId, entry]);
+  return scope && scope.projectId === projectId && scope.entry === entry ? scope.href : undefined;
+}
+
+export function renderPageScreen(snapshot: WorkbenchPageSnapshot | undefined, file: string, key: string, freeze = false, legacyBase?: string) {
   if (!snapshot || !Object.hasOwn(snapshot.files, file)) return '';
   if (key === 'home' || key === 'guide') {
     if (screenFile(key) === file) return renderScreen(snapshot.files, key, undefined, freeze);
   }
-  const html = renderScreen(snapshot.files, file, undefined, freeze);
+  const html = renderScreen(snapshot.files, file, legacyBase, freeze);
   if (typeof DOMParser === 'undefined' || !/\.html?$/i.test(file) || !/<link\b/i.test(html)) return html;
   const document = new DOMParser().parseFromString(html, 'text/html');
   let replaced = false;
@@ -175,7 +192,9 @@ export function renderPageScreen(snapshot: WorkbenchPageSnapshot | undefined, fi
     const sheet = Object.hasOwn(snapshot.files, filename) ? snapshot.files[filename] : undefined;
     if (sheet === undefined) continue;
     const style = document.createElement('style');
-    style.textContent = sheet;
+    style.textContent = legacyBase
+      ? rewriteInlinedCssAssetRefs(sheet, filename, null, path => new URL(path.split('/').map(encodeURIComponent).join('/'), legacyBase).href)
+      : sheet;
     for (const attribute of ['media', 'title']) {
       const value = link.getAttribute(attribute);
       if (value !== null) style.setAttribute(attribute, value);
