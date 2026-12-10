@@ -1,16 +1,25 @@
+import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import type {
   WorkbenchPageCommandResponse, WorkbenchPageContentResponse, WorkbenchPageIndex, WorkbenchPageIndexResponse, WorkbenchPageSnapshot,
 } from '@open-design/contracts';
 import express from 'express';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { registerWorkbenchLocalRoutes } from '../src/routes/workbench-local.js';
 import { createLocalWorkbenchLegacySource, type LocalWorkbenchLegacySource } from '../src/storage/workbench-pages.js';
+
+vi.mock('node:child_process', async (load) => ({ ...await load<typeof import('node:child_process')>(), spawn: vi.fn() }));
+vi.mock('../src/routes/workbench-subscriptions.js', async (load) => ({
+  ...await load<typeof import('../src/routes/workbench-subscriptions.js')>(),
+  createWorkbenchSubscriptions: () => ({ status: async () => ({ state: 'connected' }), binary: () => 'fixture' }),
+}));
 
 const snapshot: WorkbenchPageSnapshot = {
   entryFile: 'index.html', files: { 'index.html': '<h1>Home</h1>' },
@@ -92,6 +101,83 @@ describe('local Workbench Pages', () => {
     expect(response.status).toBe(200);
     return response.json() as Promise<WorkbenchPageContentResponse>;
   }
+
+  it('stages the original Page, streams a candidate, and only commits through the version fence', async () => {
+    const { id, url } = projectUrl();
+    await send(url, { operation: 'migrate', requestId: randomUUID() });
+    const before = await index(url);
+    const created = await send(url, { operation: 'create', requestId: randomUUID(), indexVersion: before.version, name: 'Checkout' });
+    const { pageId } = await created.json() as { pageId: string };
+    const empty = await content(url, pageId);
+    const target = { projectId: id, pageId, baseRevisionId: null, turnId: randomUUID() };
+    const run = { target, agentId: 'codex', mode: 'Build', prompt: 'Build checkout' };
+    const flow = {
+      version: 1, spec: 'Checkout', removedBranches: [],
+      steps: [
+        { id: 'start', kind: 'screen', label: 'Start', hint: 'Start', candidates: ['index.html'], screenId: 'index.html', position: { x: 0, y: 0 } },
+        { id: 'success', kind: 'screen', label: 'Success', hint: 'Success', candidates: ['success.html'], screenId: 'success.html', position: { x: 200, y: 0 } },
+      ],
+      branches: [{ id: 'pay', source: 'start', target: 'success', label: 'Paid' }],
+    };
+    const launch = vi.mocked(spawn).mockImplementation((_bin, _args, options) => {
+      const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+      child.stdin.on('finish', async () => {
+        const cwd = String(options?.cwd);
+        await writeFile(path.join(cwd, 'index.html'), '<a href="success.html">Pay</a>');
+        await writeFile(path.join(cwd, 'success.html'), '<h1>Paid</h1>');
+        await writeFile(path.join(cwd, 'user-flow.json'), JSON.stringify(flow));
+        child.stdout.end('{"type":"item.completed","item":{"type":"agent_message","text":"Built checkout."}}\n');
+        child.emit('close', 0);
+      });
+      return child as unknown as ChildProcess;
+    });
+    const pageRunUrl = baseUrl + '/api/workbench/page-run';
+    await expectError(await send(pageRunUrl, { ...run, files: { 'index.html': 'Injected' } }), 400, 'INVALID_PAGE_DATA');
+    const response = await send(pageRunUrl, run);
+    expect(response.headers.get('Content-Type')).toContain('application/x-ndjson');
+    const frames = (await response.text()).trim().split('\n').map(line => JSON.parse(line));
+    const result = frames.at(-1);
+    expect(result).toMatchObject({ type: 'done', status: 'succeeded', target, files: {}, pageResult: { target, snapshot: {
+      entryFile: 'index.html', files: { 'index.html': '<a href="success.html">Pay</a>', 'success.html': '<h1>Paid</h1>' },
+      screens: [{ id: 'index.html', file: 'index.html' }, { id: 'success.html', file: 'success.html' }], flow,
+    } } });
+    expect(await content(url, pageId)).toEqual(empty);
+    expect((await content(url, id)).headRevisionId).toBeNull();
+
+    const commit = { operation: 'commit', requestId: target.turnId, pageId, pageVersion: empty.version, baseRevisionId: null,
+      label: 'Checkout build', snapshot: result.pageResult.snapshot };
+    const saved = await send(url, commit);
+    expect(saved.ok).toBe(true);
+    const receipt = await saved.json();
+    expect(await (await send(url, commit)).json()).toEqual(receipt);
+    expect((await content(url, pageId)).revisions).toEqual([expect.objectContaining({ snapshot: result.pageResult.snapshot })]);
+    await expectError(await send(pageRunUrl, run), 409, 'PAGE_VERSION_CONFLICT');
+
+    // The signed-in Desktop uses the existing OD bridge and its prepared cloud snapshot.
+    launch.mockImplementationOnce((_bin, args, options) => {
+      expect(args).toContain('read-only');
+      const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+      child.stdin.on('finish', async () => {
+        const cwd = String(options?.cwd);
+        expect(await readFile(path.join(cwd, 'index.html'), 'utf8')).toBe('<h1>Cloud Page v9</h1>');
+        expect(JSON.parse(await readFile(path.join(cwd, 'user-flow.json'), 'utf8'))).toEqual(flow);
+        await writeFile(path.join(cwd, 'index.html'), 'Transient');
+        child.emit('close', 0);
+      });
+      return child as unknown as ChildProcess;
+    });
+    const desktopTarget = { ...target, baseRevisionId: 9, turnId: randomUUID() };
+    const ask = await send(baseUrl + '/api/workbench/bridge-run', {
+      ...run, target: desktopTarget, mode: 'Ask', baseSnapshot: { ...result.pageResult.snapshot,
+        files: { ...result.pageResult.snapshot.files, 'index.html': '<h1>Cloud Page v9</h1>' } },
+    }, 'POST', { Origin: 'od://app' });
+    expect(ask.ok).toBe(true);
+    const done = (await ask.text()).trim().split('\n').map(line => JSON.parse(line)).at(-1);
+    expect(done).toMatchObject({ target: desktopTarget, status: 'succeeded', files: {} });
+    expect(done).not.toHaveProperty('pageResult');
+    expect((await content(url, pageId)).revisions).toHaveLength(1);
+    launch.mockReset();
+  });
 
   it('uses durable legacy history and flow, preserves the old snapshot, and fences old writes', async () => {
     const { id, url } = projectUrl();

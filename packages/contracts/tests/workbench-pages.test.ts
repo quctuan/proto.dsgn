@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { migrateWorkbenchPageRevisions, parseWorkbenchPageCommand } from '../src/api/workbench-pages.js';
+import { buildWorkbenchPageRunResult, migrateWorkbenchPageRevisions, parseWorkbenchPageCommand } from '../src/api/workbench-pages.js';
 
 const requestId = '321d92ec-8976-4147-893d-e6b860106213';
 const pageId = 'b1a06f5c-9ab2-4c66-a822-e93c07aaf655';
@@ -55,5 +55,27 @@ describe('Workbench Page command contract', () => {
       } },
     ]);
     expect(() => migrateWorkbenchPageRevisions([history[0], history[0]], undefined, null, null)).toThrow('Page data is invalid.');
+  });
+});
+
+describe('Workbench Page Build candidate', () => {
+  const target = { projectId: 'atlas', pageId, baseRevisionId: null, turnId: requestId };
+
+  it('requires a first Build to include an entry and valid Screen links in the User Flow', () => {
+    expect(() => buildWorkbenchPageRunResult(target, null, snapshot.files)).toThrow('Page data is invalid.');
+    const flow = {
+      version: 1, spec: 'Checkout', removedBranches: [], branches: [],
+      steps: [{ id: 'checkout', label: 'Checkout', hint: 'Checkout', position: { x: 0, y: 0 }, kind: 'screen',
+        candidates: ['sibling-screen'], screenId: 'sibling-screen' }],
+    };
+    expect(() => buildWorkbenchPageRunResult(target, null, { ...snapshot.files, 'user-flow.json': JSON.stringify(flow) }))
+      .toThrow('Page data is invalid.');
+  });
+
+  it('preserves the base revision, manual board and Flow when a later Build changes source', () => {
+    const base = { ...snapshot, board: { frames: ['home'] }, flow: { steps: ['existing legacy step'] } };
+    const result = buildWorkbenchPageRunResult({ ...target, baseRevisionId: 7 }, base, { 'styles.css': 'main { margin: 0; }' });
+    expect(result?.snapshot).toEqual({ ...base, files: { ...base.files, 'styles.css': 'main { margin: 0; }' } });
+    expect(base.files).toEqual(snapshot.files);
   });
 });

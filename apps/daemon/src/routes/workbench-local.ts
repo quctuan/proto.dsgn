@@ -4,16 +4,26 @@ import {
   WORKBENCH_PAGE_REQUEST_BYTES,
   WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS,
   WorkbenchPageError,
+  buildWorkbenchPageRunResult,
   isWorkbenchPageDocument,
   isWorkbenchPageId,
+  isWorkbenchPageRunFile,
   parseWorkbenchPageCommand,
+  parseWorkbenchPageRunBase,
+  parseWorkbenchPageRunTarget,
+  resolveWorkbenchPageRunBase,
+  stageWorkbenchPageRunFiles,
+  workbenchPageRunGuidance,
   type WorkbenchPageIndexResponse,
+  type WorkbenchPageRunResult,
+  type WorkbenchPageRunTarget,
+  type WorkbenchPageSnapshot,
   type WorkbenchSubscriptionAction,
 } from '@open-design/contracts';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { constants, existsSync } from 'node:fs';
+import { mkdir, mkdtemp, open, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -61,6 +71,8 @@ const MAX_ATTACHMENT_BYTES = 2_000_000;
 const RUN_TIMEOUT_MS = 180_000;
 
 type BridgeRunState = { child?: ChildProcess; canceled: boolean };
+type PageBridgeRunRequest = BridgeRunRequest & { page?: { target: WorkbenchPageRunTarget; base: WorkbenchPageSnapshot | null } };
+type PageBridgeRunResult = BridgeRunResult & { pageResult?: WorkbenchPageRunResult };
 
 interface DetectAgentsEntry {
   id: string;
@@ -396,6 +408,39 @@ async function readPreviewFilesRecursive(rootDir: string, relDir = ''): Promise<
   return result;
 }
 
+async function readStagedPageFiles(root: string): Promise<Record<string, string>> {
+  const files: Record<string, string> = Object.create(null) as Record<string, string>;
+  const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+  let bytes = 0;
+  async function walk(directory: string) {
+    const entries = await readdir(path.join(root, directory), { withFileTypes: true });
+    for (const entry of entries) {
+      const relative = directory ? `${directory}/${entry.name}` : entry.name;
+      if (!isWorkbenchPageRunFile(relative)) continue;
+      if (entry.isDirectory()) {
+        await walk(relative);
+      } else if (entry.isFile()) {
+        const file = await open(path.join(root, relative), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        try {
+          const info = await file.stat();
+          if (!info.isFile() || info.nlink !== 1) continue;
+          bytes += info.size;
+          if (bytes > WORKBENCH_PAGE_REQUEST_BYTES) throw new WorkbenchPageError('PWB09');
+          const content = await file.readFile();
+          if (content.length !== info.size) throw new WorkbenchPageError('PWB08');
+          // Page storage is a text map. Skip generated binary assets.
+          if (content.includes(0)) continue;
+          try { files[relative] = utf8.decode(content); } catch { /* Binary output. */ }
+        } finally {
+          await file.close();
+        }
+      }
+    }
+  }
+  await walk('');
+  return files;
+}
+
 function compactModelOptions(raw: DetectAgentsEntry['models']): BridgeModelOption[] {
   if (!Array.isArray(raw)) return [];
   const out: BridgeModelOption[] = [];
@@ -437,6 +482,7 @@ export function registerWorkbenchLocalRoutes(
   const directory = path.join(dataDir, 'workbench');
   const subscriptions = createWorkbenchSubscriptions(dataDir);
   const enqueueStateWrite = createWorkbenchStateQueue();
+  const activePageRuns = new Set<string>();
   let login: ReturnType<typeof beginCodexLogin> | undefined;
   let cleanCodexModelsCache: { models: BridgeModelOption[]; fetchedAt: number } | null = null;
 
@@ -831,21 +877,21 @@ export function registerWorkbenchLocalRoutes(
   };
 
   const runCloudPrompt = async (
-    req: BridgeRunRequest,
+    req: PageBridgeRunRequest,
     runState: BridgeRunState,
     onDelta: (patch: { text?: string; stage?: string }) => void,
-  ): Promise<BridgeRunResult> => {
+  ): Promise<PageBridgeRunResult> => {
     const entries = Object.entries(req.files ?? {});
-    if (entries.length === 0 || entries.length > MAX_BRIDGE_FILES) {
+    if (!req.page && (entries.length === 0 || entries.length > MAX_BRIDGE_FILES)) {
       return { ok: false, status: 'failed', text: '', files: {}, error: 'Invalid project files.' };
     }
     let totalBytes = 0;
     for (const [filePath, content] of entries) {
-      if (!SAFE_PROJECT_FILE_RE.test(filePath) || typeof content !== 'string') {
+      if (!(req.page ? isWorkbenchPageRunFile(filePath) : SAFE_PROJECT_FILE_RE.test(filePath)) || typeof content !== 'string') {
         return { ok: false, status: 'failed', text: '', files: {}, error: `Unsupported file path: ${filePath}` };
       }
       totalBytes += Buffer.byteLength(content, 'utf8');
-      if (totalBytes > MAX_BRIDGE_PROJECT_BYTES) {
+      if (totalBytes > (req.page ? WORKBENCH_PAGE_REQUEST_BYTES : MAX_BRIDGE_PROJECT_BYTES)) {
         return { ok: false, status: 'failed', text: '', files: {}, error: 'Project files exceed the local bridge size limit.' };
       }
     }
@@ -893,9 +939,9 @@ export function registerWorkbenchLocalRoutes(
         return { ok: false, status: 'canceled', text: 'Stopped.', files: {} };
       }
 
-      const effectivePrompt = attachmentRefs.length > 0
-        ? `${req.prompt}\n\nAttached files saved in workspace: ${attachmentRefs.join(', ')}. Inspect them as reference material.`
-        : req.prompt;
+      const effectivePrompt = [req.page && workbenchPageRunGuidance(req.page.base, req.mode), req.prompt,
+        attachmentRefs.length > 0 && `Attached files saved in workspace: ${attachmentRefs.join(', ')}. Inspect them as reference material.`,
+      ].filter(Boolean).join('\n\n');
       const effectiveReq: BridgeRunRequest = { ...req, prompt: effectivePrompt };
 
       onDelta({ stage: `Running ${req.agentId === 'codex' ? 'Codex' : req.agentId === 'claude' ? 'Claude Code' : 'Antigravity'}…` });
@@ -903,7 +949,7 @@ export function registerWorkbenchLocalRoutes(
       let outcome: { ok: boolean; text: string; error?: string; modelNotFound?: boolean };
       if (req.agentId === 'codex') {
         outcome = await runCodexExec(tmpDir, effectiveReq, imagePaths, req.model ?? null, runState, onDelta);
-        if (!outcome.ok && outcome.modelNotFound && req.model && !runState.canceled) {
+        if (!req.page && !outcome.ok && outcome.modelNotFound && req.model && !runState.canceled) {
           onDelta({ stage: 'Retrying with default ChatGPT Codex model…' });
           outcome = await runCodexExec(tmpDir, effectiveReq, imagePaths, null, runState, onDelta);
         }
@@ -920,19 +966,28 @@ export function registerWorkbenchLocalRoutes(
         return { ok: false, status: 'failed', text: outcome.text, files: {}, error: outcome.error };
       }
 
-      const changedFiles: Record<string, string> = {};
+      const changedFiles: Record<string, string> = Object.create(null) as Record<string, string>;
+      let pageResult: WorkbenchPageRunResult | undefined;
       if (req.mode === 'Build') {
-        const afterFiles = await readPreviewFilesRecursive(tmpDir);
+        const afterFiles = req.page ? await readStagedPageFiles(tmpDir) : await readPreviewFilesRecursive(tmpDir);
+        if (runState.canceled) return { ok: false, status: 'canceled', text: outcome.text || 'Stopped.', files: {} };
         for (const [filePath, content] of Object.entries(afterFiles)) {
-          if (req.files[filePath] !== content) {
+          if (!Object.hasOwn(req.files, filePath) || req.files[filePath] !== content) {
             changedFiles[filePath] = content;
+          }
+        }
+        if (req.page) {
+          pageResult = buildWorkbenchPageRunResult(req.page.target, req.page.base, changedFiles);
+          if (pageResult && Buffer.byteLength(JSON.stringify(pageResult.snapshot)) >= WORKBENCH_PAGE_REQUEST_BYTES) {
+            throw new WorkbenchPageError('PWB09');
           }
         }
       }
 
       const changedCount = Object.keys(changedFiles).length;
       const summary = outcome.text || (changedCount > 0 ? `Updated ${changedCount} ${changedCount === 1 ? 'file' : 'files'}.` : 'Done.');
-      return { ok: true, status: 'succeeded', text: summary, files: changedFiles };
+      return { ok: true, status: 'succeeded', text: summary, files: req.page ? {} : changedFiles,
+        ...(pageResult ? { pageResult } : {}) };
     } finally {
       void rm(tmpDir, { recursive: true, force: true }).catch(() => {});
     }
@@ -1037,17 +1092,13 @@ export function registerWorkbenchLocalRoutes(
     res.json({ ok: true, agents, subscriptionSetup: true });
   });
 
-  app.options('/api/workbench/bridge-run', requireWorkbenchBridgeRequest);
-  app.post('/api/workbench/bridge-run', requireWorkbenchBridgeRequest, async (req, res) => {
-    if (!allowedBridgeOrigin(req.get('origin')) || !req.is('application/json')) {
-      return sendApiError(res, 403, 'FORBIDDEN', 'A trusted Workbench origin is required to run the local agent.');
-    }
-    const body = (req.body ?? {}) as Partial<BridgeRunRequest>;
+  async function handleWorkbenchRun(req: Request, res: Response, useLocalPageStore: boolean) {
+    const body = (req.body ?? {}) as Partial<BridgeRunRequest> & { target?: unknown; baseSnapshot?: unknown };
     const runId = typeof body.runId === 'string' && body.runId.trim() ? body.runId.trim() : randomUUID();
     const agentId = body.agentId;
     const mode = body.mode;
     const prompt = typeof body.prompt === 'string' ? body.prompt : '';
-    const files = body.files && typeof body.files === 'object' && !Array.isArray(body.files)
+    const legacyFiles = body.files && typeof body.files === 'object' && !Array.isArray(body.files)
       ? body.files as Record<string, string>
       : {};
     if (
@@ -1057,46 +1108,96 @@ export function registerWorkbenchLocalRoutes(
     ) {
       return res.status(400).json({ ok: false, error: 'Invalid prompt request.' });
     }
-
-    const provider = await subscriptions.status(agentId);
-    if (provider.state !== 'connected') {
-      return res.status(409).json({ ok: false, error: 'Your local AI account is signed out. Open AI accounts to sign in again.' });
-    }
-    if (res.destroyed) return;
-
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-    res.flushHeaders?.();
-
-    const writeLine = (frame: Record<string, unknown>) => {
-      if (res.writableEnded) return;
-      try { res.write(`${JSON.stringify(frame)}\n`); } catch { /* ignore */ }
-    };
-
     const runState: BridgeRunState = { canceled: false };
-    res.on('close', () => {
-      if (!res.writableEnded) cancelCloudPrompt(runState);
-    });
+    const abort = () => { if (!res.writableEnded) cancelCloudPrompt(runState); };
+    const writeLine = (frame: Record<string, unknown>) => {
+      if (!res.destroyed && !res.writableEnded) res.write(`${JSON.stringify(frame)}\n`);
+    };
+    res.on('close', abort);
+    let lock: string | undefined;
+    try {
+      const target = useLocalPageStore || body.target !== undefined ? parseWorkbenchPageRunTarget(body.target) : undefined;
+      let page: PageBridgeRunRequest['page'];
+      if (target) {
+        if (body.runId !== undefined && body.runId !== target.turnId) throw new WorkbenchPageError('PWB08');
+        const { projectId, pageId } = target;
+        let base: WorkbenchPageSnapshot | null;
+        if (useLocalPageStore) {
+          if (body.baseSnapshot !== undefined || body.files !== undefined) throw new WorkbenchPageError('PWB08');
+          if (projectId !== 'atlas') {
+            const scope = options?.pageProjects;
+            if (!scope?.legacySource(projectId)) throw new WorkbenchPageError('PWB01');
+            if (!await scope.authorize(req, res, projectId, mode === 'Build' ? { mode: 'write', capability: 'writeFiles' } : { mode: 'read' })) return;
+          }
+          const parent = projectId === 'atlas' ? directory : path.join(directory, 'projects', projectId);
+          const store = await readLocalWorkbenchPages(parent);
+          const metadata = store?.pageIndex.pages.find(item => item.pageId === pageId);
+          const content = store?.contents[pageId];
+          if (!metadata || !content) throw new WorkbenchPageError('PWB01');
+          if (metadata.archivedAt !== null) throw new WorkbenchPageError('PWB04');
+          base = resolveWorkbenchPageRunBase(content, target);
+        } else {
+          // A paired browser stages a cloud snapshot; this endpoint never reads the local Page store.
+          if (body.files !== undefined) throw new WorkbenchPageError('PWB08');
+          base = parseWorkbenchPageRunBase(body.baseSnapshot, target);
+        }
+        if (activePageRuns.has(projectId)) throw new WorkbenchPageError('PWB11');
+        activePageRuns.add(projectId);
+        lock = projectId;
+        page = { target, base };
+      }
+      if (runState.canceled || res.destroyed) return;
+      const provider = await subscriptions.status(agentId);
+      if (runState.canceled || res.destroyed) return;
+      if (provider.state !== 'connected') {
+        return res.status(409).json({ ok: false, error: 'Your local AI account is signed out. Open AI accounts to sign in again.' });
+      }
 
-    const result = await runCloudPrompt(
-      {
-        runId,
-        agentId,
-        mode,
-        prompt,
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+      res.flushHeaders?.();
+      const result = await runCloudPrompt({
+        runId: target?.turnId ?? runId,
+        agentId, mode, prompt, ...(page ? { page } : {}),
         model: typeof body.model === 'string' ? body.model : null,
         reasoning: typeof body.reasoning === 'string' ? body.reasoning : null,
         serviceTier: typeof body.serviceTier === 'string' ? body.serviceTier : null,
-        files,
+        files: page ? stageWorkbenchPageRunFiles(page.base) : legacyFiles,
         attachments: Array.isArray(body.attachments) ? body.attachments : undefined,
-      },
-      runState,
-      (patch) => writeLine({ type: 'delta', ...patch }),
-    ).catch((): BridgeRunResult => ({
-      ok: false, status: 'failed', text: '', files: {}, error: 'Could not complete the local agent run.',
-    }));
-    writeLine({ type: 'done', ...result });
-    res.end();
+      }, runState, patch => writeLine({ type: 'delta', ...patch }));
+      if (!runState.canceled) writeLine({ type: 'done', ...result, target });
+      res.end();
+    } catch (error) {
+      if (res.destroyed) return;
+      if (res.headersSent) {
+        const message = error instanceof WorkbenchPageError && error.code === 'INVALID_PAGE_DATA'
+          ? 'The agent returned an invalid Page. Check the entry and User Flow and try again.'
+          : error instanceof WorkbenchPageError ? error.message : 'Could not complete the local agent run.';
+        writeLine({ type: 'done', ok: false, status: 'failed', text: '', files: {}, error: message });
+        res.end();
+      } else if (error instanceof WorkbenchPageError) {
+        res.status(error.status).json({ error: error.message, code: error.code });
+      } else {
+        res.status(500).json({ error: 'Could not prepare the local agent run.' });
+      }
+    } finally {
+      if (lock !== undefined) activePageRuns.delete(lock);
+      res.off('close', abort);
+    }
+  }
+
+  app.options('/api/workbench/bridge-run', requireWorkbenchBridgeRequest);
+  app.post('/api/workbench/bridge-run', requireWorkbenchBridgeRequest, async (req, res) => {
+    if (!allowedBridgeOrigin(req.get('origin')) || !req.is('application/json')) {
+      return sendApiError(res, 403, 'FORBIDDEN', 'A trusted Workbench origin is required to run the local agent.');
+    }
+    return handleWorkbenchRun(req, res, false);
+  });
+  app.post('/api/workbench/page-run', requireWorkbenchStateRequest, async (req, res) => {
+    if (!sameOrigin(req) || !req.is('application/json')) {
+      return sendApiError(res, 403, 'FORBIDDEN', 'Open the local Workbench to run an Agent on a Page.');
+    }
+    return handleWorkbenchRun(req, res, true);
   });
 
   app.get('/api/workbench/bridge-pair', requireWorkbenchBridgeRequest, async (req, res) => {

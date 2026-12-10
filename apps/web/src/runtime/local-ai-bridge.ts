@@ -1,4 +1,9 @@
-import { WORKBENCH_MACOS_INSTALL_SCRIPT, type AgentInfo } from '@open-design/contracts';
+import {
+  WORKBENCH_MACOS_INSTALL_SCRIPT,
+  type AgentInfo,
+  type WorkbenchPageRunTarget,
+  type WorkbenchPageSnapshot,
+} from '@open-design/contracts';
 import { hasLocalCompanion, requestLocalBridge, type CompanionFailure } from './local-ai-companion';
 
 export const LOCAL_BRIDGE_ORIGIN = 'http://127.0.0.1:29576';
@@ -30,7 +35,7 @@ export interface BridgeAttachmentInput {
   base64?: string;
 }
 
-export interface BridgePromptRunInput {
+export type BridgePromptRunInput = {
   runId: string;
   agentId: 'codex' | 'claude' | 'antigravity';
   mode: 'Build' | 'Ask' | 'Plan';
@@ -38,9 +43,11 @@ export interface BridgePromptRunInput {
   model?: string | null;
   reasoning?: string | null;
   serviceTier?: string | null;
-  files: Record<string, string>;
   attachments?: BridgeAttachmentInput[];
-}
+} & (
+  | { files: Record<string, string>; target?: never; baseSnapshot?: never }
+  | { target: WorkbenchPageRunTarget; baseSnapshot?: WorkbenchPageSnapshot | null; files?: never }
+);
 
 export interface BridgePromptRunResult {
   ok: boolean;
@@ -48,6 +55,8 @@ export interface BridgePromptRunResult {
   text: string;
   files: Record<string, string>;
   error?: string;
+  target?: unknown;
+  pageResult?: unknown;
 }
 
 async function loopbackPermission(): Promise<PermissionState | 'unsupported'> {
@@ -184,7 +193,11 @@ export async function runLocalBridgePrompt(options: {
   }
   let response: Response;
   try {
-    response = await requestLocalBridge('/api/workbench/bridge-run', { baseUrl: origin, transport: options.transport }, { body, signal });
+    response = input.target && input.baseSnapshot === undefined
+      ? await fetch('/api/workbench/page-run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal, cache: 'no-store',
+      })
+      : await requestLocalBridge('/api/workbench/bridge-run', { baseUrl: origin, transport: options.transport }, { body, signal });
   } catch (error) {
     if (signal.aborted) return { ok: false, status: 'canceled', text: 'Stopped.', files: {} };
     return { ok: false, status: 'failed', text: '', files: {}, error: error instanceof Error ? error.message : 'Could not reach Proto Local Agent.' };
@@ -238,6 +251,7 @@ export async function runLocalBridgePrompt(options: {
                     ? (frame.files as Record<string, string>)
                     : {},
                 error: typeof frame.error === 'string' ? frame.error : undefined,
+                ...(input.target ? { target: frame.target, pageResult: frame.pageResult } : {}),
               };
             }
           } catch {
@@ -260,6 +274,7 @@ export async function runLocalBridgePrompt(options: {
     };
   }
 
+  if (signal.aborted) return { ok: false, status: 'canceled', text: 'Stopped.', files: {} };
   return finalResult ?? {
     ok: false,
     status: signal.aborted ? 'canceled' : 'failed',

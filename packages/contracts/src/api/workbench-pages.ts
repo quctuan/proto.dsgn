@@ -58,6 +58,33 @@ export interface WorkbenchPageContentResponse {
   revisions: WorkbenchPageRevision[];
 }
 
+/** Captured when a turn is sent. A null base identifies a Page with no revision. */
+export interface WorkbenchPageRunTarget {
+  readonly projectId: string;
+  readonly pageId: string;
+  readonly baseRevisionId: number | null;
+  readonly turnId: string;
+}
+
+export type WorkbenchPageRunMode = 'Build' | 'Ask' | 'Plan';
+
+/** Candidate only. The caller writes it using the Page version captured at Send. */
+export interface WorkbenchPageRunResult {
+  target: WorkbenchPageRunTarget;
+  snapshot: WorkbenchPageSnapshot;
+}
+
+export interface WorkbenchPageRunPreparation {
+  target: WorkbenchPageRunTarget;
+  baseSnapshot: WorkbenchPageSnapshot | null;
+  leaseId: string;
+}
+
+export interface WorkbenchPagePreviewTarget {
+  pageId: string;
+  revisionId: number;
+}
+
 /** Optional browser-only data. Durable legacy state takes precedence. */
 export interface WorkbenchPageLegacyData {
   entryFile?: string;
@@ -100,6 +127,7 @@ export const WORKBENCH_PAGE_ERRORS = {
   PWB08: [400, 'INVALID_PAGE_DATA', 'Page data is invalid.'],
   PWB09: [413, 'PAGE_STORAGE_LIMIT', 'This Page has reached its storage limit.'],
   PWB10: [409, 'PAGE_LEGACY_WRITE_BLOCKED', 'This project uses Pages. Reload with a Page-aware Workbench.'],
+  PWB11: [409, 'PAGE_RUN_ACTIVE', 'An Agent turn is already running for this Project.'],
 } as const;
 type ErrorKey = keyof typeof WORKBENCH_PAGE_ERRORS;
 
@@ -163,6 +191,51 @@ function validFiles(value: unknown): value is Record<string, string> {
 
 export const isWorkbenchPageRevisionId = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+
+export function parseWorkbenchPageRunTarget(value: unknown): WorkbenchPageRunTarget {
+  requirePageData(isWorkbenchPageDocument(value));
+  const { projectId, pageId, baseRevisionId, turnId } = value;
+  requirePageData((projectId === 'atlas' || isWorkbenchPageId(projectId)) && isWorkbenchPageId(pageId)
+    && (baseRevisionId === null || isWorkbenchPageRevisionId(baseRevisionId)) && isWorkbenchPageId(turnId));
+  return { projectId, pageId, baseRevisionId, turnId };
+}
+
+export function matchesWorkbenchPageRunTarget(value: unknown, target: WorkbenchPageRunTarget): boolean {
+  return isWorkbenchPageDocument(value) && target.projectId === value.projectId && target.pageId === value.pageId
+    && target.baseRevisionId === value.baseRevisionId && target.turnId === value.turnId;
+}
+
+export function resolveWorkbenchPageRunBase(content: WorkbenchPageContentResponse, target: WorkbenchPageRunTarget) {
+  if (content.pageId !== target.pageId) throw new WorkbenchPageError('PWB01');
+  if (content.headRevisionId !== target.baseRevisionId) throw new WorkbenchPageError('PWB03');
+  if (target.baseRevisionId === null) return null;
+  const revision = content.revisions.find(item => item.id === target.baseRevisionId);
+  if (!revision) throw new WorkbenchPageError('PWB01');
+  return revision.snapshot;
+}
+
+export function resolveWorkbenchPagePreview(content: WorkbenchPageContentResponse, target: WorkbenchPagePreviewTarget, entry: string) {
+  if (content.pageId !== target.pageId) throw new WorkbenchPageError('PWB01');
+  const snapshot = content.revisions.find(item => item.id === target.revisionId)?.snapshot;
+  if (!snapshot || !Object.hasOwn(snapshot.files, entry)
+    || (entry !== snapshot.entryFile && !snapshot.screens.some(screen => screen.file === entry))) {
+    throw new WorkbenchPageError('PWB01');
+  }
+  return snapshot;
+}
+
+export function isWorkbenchPageRunFile(path: string): boolean {
+  return isWorkbenchPageFile(path) && !path.split('/').some(part =>
+    /^(?:attachments|node_modules|tmp|temp|__pycache__)$/i.test(part));
+}
+
+const pageFlowFile = 'user-flow.json';
+
+export function stageWorkbenchPageRunFiles(base: WorkbenchPageSnapshot | null): Record<string, string> {
+  const files = Object.fromEntries(Object.entries(base?.files ?? {}).filter(([path]) => isWorkbenchPageRunFile(path)));
+  if (base?.flow) files[pageFlowFile] = JSON.stringify(base.flow, null, 2);
+  return files;
+}
 const nonEmptyName = (value: unknown): value is string =>
   typeof value === 'string' && value.trim().length > 0 && Array.from(value.trim()).length <= 100
     && !/[\p{Cc}\ud800-\udfff]/u.test(value.trim());
@@ -195,6 +268,102 @@ function validateSnapshot(value: unknown) {
         && !screen.route.startsWith('//') && !/[\\\p{Cc}\ud800-\udfff]/u.test(screen.route) && Array.from(screen.route).length <= 500));
     ids.add(screen.id);
   }
+}
+
+function parsePageRunSnapshot(value: unknown): WorkbenchPageSnapshot {
+  validateSnapshot(value);
+  validatePageJson(value);
+  return value as WorkbenchPageSnapshot;
+}
+
+export function parseWorkbenchPageRunBase(value: unknown, target: WorkbenchPageRunTarget): WorkbenchPageSnapshot | null {
+  if (target.baseRevisionId === null) {
+    requirePageData(value === null);
+    return null;
+  }
+  return parsePageRunSnapshot(value);
+}
+
+export function parseWorkbenchPageRunResult(value: unknown, target: WorkbenchPageRunTarget): WorkbenchPageRunResult {
+  requirePageData(isWorkbenchPageDocument(value) && matchesWorkbenchPageRunTarget(value.target, target));
+  const snapshot = parsePageRunSnapshot(value.snapshot);
+  requirePageData(snapshot.entryFile && snapshot.files[snapshot.entryFile]?.trim());
+  if (target.baseRevisionId === null) {
+    requirePageData(snapshot.screens.some(screen => screen.file === snapshot.entryFile)
+      && snapshot.flow && hasLinkedPageFlowStep(readGeneratedPageFlow(JSON.stringify(snapshot.flow), snapshot.screens)));
+  }
+  return { target, snapshot };
+}
+
+/** Read the existing User Flow v1 format and enforce links to this Page's Screens. */
+function readGeneratedPageFlow(raw: string, screens: WorkbenchPageScreen[]): WorkbenchPageDocument {
+  let flow: unknown;
+  try { flow = JSON.parse(raw); } catch { throw new WorkbenchPageError('PWB08'); }
+  const ids = new Set(screens.map(screen => screen.id));
+  const position = (value: unknown) => isWorkbenchPageDocument(value)
+    && typeof value.x === 'number' && Number.isFinite(value.x) && typeof value.y === 'number' && Number.isFinite(value.y);
+  requirePageData(isWorkbenchPageDocument(flow) && flow.version === 1 && typeof flow.spec === 'string'
+    && Array.isArray(flow.steps) && flow.steps.length > 0 && flow.steps.length <= 80
+    && Array.isArray(flow.branches) && flow.branches.length <= 240
+    && Array.isArray(flow.removedBranches) && flow.removedBranches.every(id => typeof id === 'string')
+    && (flow.viewport == null || position(flow.viewport) && isWorkbenchPageDocument(flow.viewport)
+      && typeof flow.viewport.zoom === 'number' && Number.isFinite(flow.viewport.zoom) && flow.viewport.zoom > 0));
+  const stepIds = new Set<string>();
+  for (const step of flow.steps) {
+    requirePageData(isWorkbenchPageDocument(step) && typeof step.id === 'string' && step.id && !stepIds.has(step.id)
+      && typeof step.label === 'string' && typeof step.hint === 'string' && position(step.position)
+      && (step.kind === 'screen' || step.kind === 'business')
+      && (step.screenId === null || step.kind === 'screen' && typeof step.screenId === 'string' && ids.has(step.screenId))
+      && Array.isArray(step.candidates) && step.candidates.every(id => typeof id === 'string' && ids.has(id)));
+    stepIds.add(step.id);
+  }
+  const branchIds = new Set<string>();
+  for (const branch of flow.branches) {
+    requirePageData(isWorkbenchPageDocument(branch) && typeof branch.id === 'string' && branch.id && !branchIds.has(branch.id)
+      && typeof branch.source === 'string' && stepIds.has(branch.source) && typeof branch.target === 'string'
+      && stepIds.has(branch.target) && typeof branch.label === 'string');
+    branchIds.add(branch.id);
+  }
+  return flow;
+}
+
+function hasLinkedPageFlowStep(flow: WorkbenchPageDocument) {
+  return Array.isArray(flow.steps) && flow.steps.some(step => isWorkbenchPageDocument(step) && typeof step.screenId === 'string');
+}
+
+export function workbenchPageRunGuidance(base: WorkbenchPageSnapshot | null, mode: WorkbenchPageRunMode): string {
+  if (mode !== 'Build') return 'This Page turn is read-only. Answer in chat and do not change files.';
+  return [
+    'Build only in the staged Page. Add or update complete files using their relative paths. Preserve unrelated files and manual edits.',
+    base?.entryFile
+      ? `Keep the existing entry ${JSON.stringify(base.entryFile)} and existing Screen IDs. Screens (data): ${JSON.stringify(base.screens)}.`
+      : 'Create an executable index.html with inline styles and interactions, or src/App.tsx with a default React component and its local dependencies.',
+    'Each additional HTML screen uses its relative file path as its Screen ID. The first Screen ID is the entry path.',
+    'On the first Build, create user-flow.json with steps linked to the generated Screens and branches for the requested decisions. When changing the flow, preserve existing IDs and manual edits.',
+    'User Flow v1 example: {"version":1,"spec":"## Start","steps":[{"id":"start","label":"Start","hint":"Start","kind":"screen","screenId":"index.html","candidates":["index.html"],"position":{"x":0,"y":0}}],"branches":[],"removedBranches":[]}.',
+    'Each branch has an id, source and target step IDs, and label. Steps without a Screen use screenId: null and candidates: [] to show Needs design.',
+  ].join('\n');
+}
+
+/** Build a complete commit candidate from authorized changes. Existing files stay intact. */
+export function buildWorkbenchPageRunResult(
+  target: WorkbenchPageRunTarget,
+  base: WorkbenchPageSnapshot | null,
+  changed: Record<string, string>,
+): WorkbenchPageRunResult | undefined {
+  requirePageData(validFiles(changed) && Object.keys(changed).every(isWorkbenchPageRunFile));
+  if (base && !Object.keys(changed).length) return undefined;
+  const files = { ...base?.files, ...changed };
+  const entryFile = base?.entryFile ?? ['index.html', 'src/App.tsx'].find(path => Object.hasOwn(files, path));
+  requirePageData(entryFile && Object.hasOwn(files, entryFile) && files[entryFile]?.trim());
+  const screens = [...(base?.screens ?? [])];
+  for (const file of [entryFile, ...Object.keys(changed).filter(path => /\.html?$/i.test(path))]) {
+    if (!screens.some(screen => screen.file === file)) screens.push({ id: file, file });
+  }
+  const flow = Object.hasOwn(changed, pageFlowFile) ? readGeneratedPageFlow(changed[pageFlowFile]!, screens) : base?.flow ?? null;
+  requirePageData(base || flow);
+  const snapshot = { entryFile, files, screens, board: base?.board ?? null, flow };
+  return parseWorkbenchPageRunResult({ target, snapshot }, target);
 }
 
 export function parseWorkbenchPageCommand(input: unknown): WorkbenchPageCommand {

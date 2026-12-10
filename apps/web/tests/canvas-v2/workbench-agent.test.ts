@@ -1,14 +1,19 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WORKBENCH_LOCAL_PROTOCOL } from '@open-design/contracts';
-import { runLocalBridgeWorkbenchAgent, runWorkbenchAgent } from '../../app/_workbench/agent-run';
+import { runLocalBridgeWorkbenchAgent, runWorkbenchAgent, runWorkbenchPageAgent, type WorkbenchTurnRequest } from '../../app/_workbench/agent-run';
 import type { WorkbenchAgentId } from '../../app/_workbench/agent-options';
+import { publishWorkbenchPagePreview, readWorkbenchPagePreviewLink, revokeWorkbenchPagePreview } from '../../app/_workbench/page-share';
 import { connectLocalCompanion, disconnectLocalCompanion } from '../../src/runtime/local-ai-companion';
 import { streamViaDaemon } from '../../src/providers/daemon';
 import { uploadProjectFiles } from '../../src/providers/registry';
+import { cloudRequest } from '../../src/runtime/workbench-cloud';
 
 vi.mock('../../src/providers/daemon', () => ({ streamViaDaemon: vi.fn() }));
 vi.mock('../../src/providers/registry', () => ({ uploadProjectFiles: vi.fn() }));
+vi.mock('../../src/runtime/workbench-cloud', async load => ({
+  ...await load<typeof import('../../src/runtime/workbench-cloud')>(), cloudRequest: vi.fn(),
+}));
 
 afterEach(() => {
   disconnectLocalCompanion();
@@ -142,5 +147,75 @@ describe('Workbench agent transport', () => {
       agentId, conversationId: 'conversation', model: model.id || null, reasoning: reasoning ?? null, serviceTier: serviceTier ?? null, sessionMode: 'design',
     }));
     expect(result).toMatchObject({ status: 'succeeded', text: 'Updated the design.' });
+  });
+});
+
+describe('Workbench Page transport', () => {
+  const target = {
+    projectId: '00000000-0000-0000-0000-000000000001', pageId: '00000000-0000-0000-0000-000000000002',
+    baseRevisionId: 7, turnId: '00000000-0000-0000-0000-000000000003',
+  };
+  const snapshot = {
+    entryFile: 'index.html', files: { 'index.html': '<h1>Checkout</h1>' },
+    screens: [{ id: 'index.html', file: 'index.html' }], board: null, flow: null,
+  };
+  const pageResult = { target, snapshot };
+  const turn: WorkbenchTurnRequest = {
+    id: target.turnId, message: 'Update Checkout.', mentions: [], context: [],
+    options: { agentId: 'codex', mode: 'Build', model: { id: 'model-a', label: 'Model A', detail: '' }, skill: null, files: [] },
+  };
+  function local(input: unknown) {
+    return vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(
+      JSON.stringify({ type: 'delta', text: 'Working' }) + '\n' + JSON.stringify(input) + '\n',
+    ));
+  }
+
+  it('posts the captured target to the local Page store and discards a candidate after cancel', async () => {
+    const fetchSpy = local({ type: 'done', ok: true, status: 'succeeded', text: 'Updated', target, pageResult });
+    const controller = new AbortController();
+    const opts = { runtime: { kind: 'local' } as const, target, turn, history: [], signal: controller.signal, onStage: vi.fn() };
+    await expect(runWorkbenchPageAgent({ ...opts, onDelta: vi.fn() })).resolves.toMatchObject({ status: 'succeeded', pageResult });
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe('/api/workbench/page-run');
+    const input = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body));
+    expect(input).toMatchObject({ target, runId: target.turnId });
+    expect(input).not.toHaveProperty('files');
+    await expect(runWorkbenchPageAgent({ ...opts, onDelta: () => controller.abort() })).resolves.toEqual({ status: 'canceled', text: 'Working' });
+  });
+
+  it('stages the authenticated cloud snapshot on Desktop and releases the Project lease', async () => {
+    const leaseId = '00000000-0000-0000-0000-000000000004';
+    vi.mocked(cloudRequest).mockResolvedValueOnce({ target, baseSnapshot: snapshot, leaseId }).mockResolvedValueOnce({ released: true });
+    const fetchSpy = local({ type: 'done', ok: true, status: 'succeeded', target, pageResult });
+    const runtime = { kind: 'bridge', transport: { transport: 'direct', baseUrl: '' } } as const;
+    const result = await runWorkbenchPageAgent({ target, runtime, turn, history: [], signal: new AbortController().signal, onDelta: vi.fn() });
+    expect(result.error).toBeUndefined();
+    expect(result).toMatchObject({ status: 'succeeded', pageResult });
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe('/api/workbench/bridge-run');
+    expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toMatchObject({ target, baseSnapshot: snapshot });
+    expect(cloudRequest).toHaveBeenLastCalledWith('page-run-lease', { project: target.projectId },
+      expect.objectContaining({ method: 'DELETE', body: JSON.stringify({ leaseId }) }));
+  });
+
+  it('rejects a Cloud candidate for a sibling Page and discards writes in Plan', async () => {
+    const opts = { target, runtime: { kind: 'cloud' } as const, history: [], signal: new AbortController().signal, onDelta: vi.fn() };
+    vi.mocked(cloudRequest).mockResolvedValue({ target, summary: 'Done', pageResult: { ...pageResult, target: { ...target, pageId: target.turnId } } });
+    const apiTurn = { ...turn, options: { ...turn.options, agentId: 'api' as const } };
+    await expect(runWorkbenchPageAgent({ ...opts, turn: apiTurn })).resolves.toMatchObject({ status: 'failed' });
+    await expect(runWorkbenchPageAgent({ ...opts, turn: { ...apiTurn, options: { ...apiTurn.options, mode: 'Plan' } } }))
+      .resolves.toEqual({ status: 'succeeded', text: 'Done' });
+  });
+
+  it('shares, looks up and revokes a scoped preview without submitting renderer files', async () => {
+    vi.mocked(cloudRequest).mockResolvedValue({ token: 'preview-token' });
+    const { projectId, pageId } = target;
+    const scope = { project: projectId, page: pageId };
+    await expect(publishWorkbenchPagePreview(projectId, { pageId, revisionId: 2 }, 'checkout.html'))
+      .resolves.toEqual({ token: 'preview-token', revision_id: 2 });
+    expect(cloudRequest).toHaveBeenLastCalledWith('share', scope,
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ revision: 2, entry: 'checkout.html' }) }));
+    await readWorkbenchPagePreviewLink(projectId, pageId);
+    expect(cloudRequest).toHaveBeenLastCalledWith('share', scope, expect.any(Object));
+    await revokeWorkbenchPagePreview(projectId, pageId);
+    expect(cloudRequest).toHaveBeenLastCalledWith('share', scope, expect.objectContaining({ method: 'DELETE' }));
   });
 });
