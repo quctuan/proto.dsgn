@@ -52,6 +52,11 @@ export interface UIAnnotation {
   mode: AnnotationCaptureMode;
   note: string;
   target: UIAnnotationTarget;
+  /** Stable Workbench Page ID. Older annotations use the project's legacy Page. */
+  pageId?: string;
+  /** Frame on the Screens board, when the annotation was captured on a frame. */
+  frameId?: string;
+  sourceView?: 'preview' | 'screens';
   /** Optional screen key for multi-screen workbenches. */
   screen?: string;
   /** Optional revision id for revision-scoped workbenches. */

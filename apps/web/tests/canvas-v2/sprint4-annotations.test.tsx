@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ANNOTATION_FREEZE_STYLE_ID,
@@ -14,6 +14,7 @@ import {
   lineRangeFromOid,
   setDocumentAnimationFreeze,
   toAgentAnnotationPayload,
+  type AnnotationsPanelProps,
   type UIAnnotation,
 } from '../../src/annotations';
 import { VisualEditPanel } from '../../src/components/VisualEditPanel';
@@ -339,6 +340,160 @@ describe('Sprint 4 — AnnotationCanvasOverlay & AnnotationsPanel', () => {
   });
 });
 
+
+describe('Sprint 5 — Page-aware annotations', () => {
+  const pages = [
+    { pageId: 'onboarding', name: 'Onboarding' },
+    { pageId: 'payments', name: 'Thanh toán' },
+    { pageId: 'profile', name: 'Profile' },
+  ];
+  const onboarding = makeSampleAnnotation({
+    id: 'same-target-onboarding',
+    pageId: 'onboarding',
+    screen: 'overview',
+    revision: 2,
+    note: 'Onboarding polish',
+  });
+  const payment = makeSampleAnnotation({
+    id: 'same-target-payments',
+    pageId: 'payments',
+    screen: 'overview',
+    revision: 2,
+    frameId: 'mobile',
+    sourceView: 'screens',
+    note: 'Payment polish',
+  });
+
+  function panelProps(overrides: Partial<AnnotationsPanelProps> = {}): AnnotationsPanelProps {
+    return {
+      annotations: [onboarding, payment],
+      activeId: null,
+      pages,
+      onSelect: vi.fn(),
+      onUpdateStatus: vi.fn(),
+      onDelete: vi.fn(),
+      onSendSingleToAI: vi.fn(),
+      onSendBatchToAI: vi.fn(),
+      onResolveMatchingFiles: vi.fn(),
+      ...overrides,
+    };
+  }
+
+  it('combines the Page and status filters while keeping project counts and the original anchor', () => {
+    const legacy = makeSampleAnnotation({ id: 'legacy', note: 'Legacy note' });
+    const done = makeSampleAnnotation({ id: 'done', pageId: 'payments', status: 'resolved', note: 'Resolved payment note' });
+    const props = panelProps({ annotations: [onboarding, payment, legacy, done], legacyPageId: 'onboarding', activeId: payment.id });
+    render(<AnnotationsPanel {...props} />);
+
+    const pageFilter = screen.getByRole('combobox', { name: 'Filter by Page' });
+    expect(pageFilter).toHaveDisplayValue('All Pages');
+    act(() => pageFilter.focus());
+    expect(pageFilter).toHaveFocus();
+    const paymentsValue = screen.getByRole<HTMLOptionElement>('option', { name: 'Thanh toán' }).value;
+    fireEvent.change(pageFilter, { target: { value: paymentsValue } });
+
+    const row = screen.getByRole('article', { name: 'UI Annotation #2' });
+    expect(within(row).getByText('Thanh toán')).toBeVisible();
+    expect(row).toHaveAttribute('data-selected', 'true');
+    expect(screen.queryByText(onboarding.note)).not.toBeInTheDocument();
+    expect(screen.queryByText(legacy.note)).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Open (3)' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'All (4)' })).toBeVisible();
+    fireEvent.click(within(row).getByRole('button', { name: 'Focus annotation #2 on canvas' }));
+    expect(props.onSelect).toHaveBeenCalledWith(payment);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Done (1)' }));
+    expect(screen.getByText(done.note)).toBeVisible();
+    expect(screen.queryByText(payment.note)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Open (3)' }));
+    const onboardingValue = screen.getByRole<HTMLOptionElement>('option', { name: 'Onboarding' }).value;
+    fireEvent.change(pageFilter, { target: { value: onboardingValue } });
+    expect(screen.getByText(legacy.note)).toBeVisible();
+    const profileValue = screen.getByRole<HTMLOptionElement>('option', { name: 'Profile' }).value;
+    fireEvent.change(pageFilter, { target: { value: profileValue } });
+    expect(screen.getByText('No matching annotations')).toBeVisible();
+  });
+
+  it('lets the keyboard choose a Page and sends only its open annotations', async () => {
+    const secondPayment = { ...payment, id: 'payment-2' };
+    const activePayment = { ...payment, id: 'payment-3', status: 'in_progress' } as const;
+    const props = panelProps({ annotations: [onboarding, payment, activePayment, secondPayment] });
+    const { rerender } = render(<AnnotationsPanel {...props} />);
+    vi.mocked(props.onSendBatchToAI).mockImplementation(() => {
+      rerender(<AnnotationsPanel {...props} annotations={[onboarding, activePayment]} />);
+    });
+
+    const trigger = screen.getByRole('button', { name: 'Send batch (3)' });
+    expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    act(() => trigger.focus());
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    let menu = await screen.findByRole('menu', { name: 'Choose a Page to send' });
+    const firstPage = within(menu).getByRole('menuitem', { name: 'Onboarding 1' });
+    expect(firstPage).toHaveFocus();
+    expect(props.onSendBatchToAI).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(firstPage, { key: 'Escape' });
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(props.onSendBatchToAI).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    menu = await screen.findByRole('menu', { name: 'Choose a Page to send' });
+    fireEvent.keyDown(within(menu).getByRole('menuitem', { name: 'Onboarding 1' }), { key: 'ArrowDown' });
+    const paymentPage = within(menu).getByRole('menuitem', { name: 'Thanh toán 2' });
+    await waitFor(() => expect(paymentPage).toHaveFocus());
+    fireEvent.keyDown(paymentPage, { key: 'Enter' });
+    expect(props.onSendBatchToAI).toHaveBeenCalledExactlyOnceWith([payment, secondPayment]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send batch (1)' })).toHaveFocus());
+  });
+
+  it('matches recently updated files only on the run Page and resolves by annotation ID', () => {
+    const activeOnboarding = { ...onboarding, status: 'in_progress' } as const;
+    const activePayment = { ...payment, status: 'in_progress' } as const;
+    const legacy = makeSampleAnnotation({ id: 'legacy', status: 'in_progress' });
+    const differentFile = {
+      ...activeOnboarding,
+      id: 'different-file',
+      target: { ...activeOnboarding.target, filePath: 'src/other.tsx' },
+    };
+    const props = panelProps({
+      annotations: [activeOnboarding, activePayment, legacy, differentFile],
+      legacyPageId: 'onboarding',
+      recentlyUpdatedFiles: ['src/App.tsx'],
+    });
+    const { rerender } = render(<AnnotationsPanel {...props} />);
+    expect(screen.queryByRole('button', { name: 'Mark resolved' })).not.toBeInTheDocument();
+
+    rerender(<AnnotationsPanel {...props} recentlyUpdatedPageId="onboarding" />);
+    expect(screen.getByRole('status')).toHaveTextContent('2 active annotations updated by AI');
+    fireEvent.click(screen.getByRole('button', { name: 'Mark resolved' }));
+    expect(props.onUpdateStatus).toHaveBeenCalledTimes(2);
+    expect(props.onUpdateStatus).toHaveBeenCalledWith(activeOnboarding.id, 'resolved');
+    expect(props.onUpdateStatus).toHaveBeenCalledWith(legacy.id, 'resolved');
+    expect(props.onResolveMatchingFiles).not.toHaveBeenCalled();
+  });
+
+  it('keeps an unassigned annotation in its own group without a legacy Page mapping', async () => {
+    const legacy = makeSampleAnnotation({ id: 'legacy' });
+    const props = panelProps({ annotations: [payment, legacy], pages: undefined });
+    render(<AnnotationsPanel {...props} />);
+    expect(screen.getByRole('option', { name: 'Page payments' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'No Page' })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Send batch (2)' }), { key: 'Enter' });
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'No Page 1' }));
+    expect(props.onSendBatchToAI).toHaveBeenCalledExactlyOnceWith([legacy]);
+  });
+
+  it('adds the Page anchor to compact handoff Markdown and preserves the agent payload shape', () => {
+    const markdown = formatAnnotationMarkdown(payment, 1, 'compact');
+    expect(markdown).toContain('**Page ID:** `payments`');
+    expect(markdown).toContain('**Frame ID:** `mobile`');
+    expect(markdown).toContain('**View:** Screens');
+    const legacy = { ...payment, pageId: undefined, frameId: undefined, sourceView: undefined };
+    expect(formatAnnotationMarkdown(legacy, 1, 'compact')).not.toContain('**Page ID:**');
+    expect(toAgentAnnotationPayload(payment)).toEqual(toAgentAnnotationPayload(legacy));
+  });
+});
 
 describe("Sprint 4 — Annotation tools and inline editing", () => {
   it("hides saved markers and details until Annotation mode opens", () => {

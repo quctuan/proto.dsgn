@@ -43,6 +43,9 @@ export function formatAnnotationMarkdown(
   const lines: string[] = [];
   lines.push(`### UI Annotation #${index} [${annotation.status}] (${annotation.mode})`);
   lines.push(`- **Note:** ${annotation.note.trim()}`);
+  if (annotation.pageId) lines.push(`- **Page ID:** \`${annotation.pageId}\``);
+  if (annotation.sourceView) lines.push(`- **View:** ${annotation.sourceView === 'screens' ? 'Screens' : 'Preview'}`);
+  if (annotation.frameId) lines.push(`- **Frame ID:** \`${annotation.frameId}\``);
 
   if (detail === 'compact') {
     const label = annotation.target.elementLabel || annotation.target.cssSelector;
