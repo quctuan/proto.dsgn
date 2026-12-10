@@ -59,7 +59,7 @@ describe('Proto.dsgn brand & dark-glass loader', () => {
     expect(beam).toHaveStyle({ '--beam-strength': '0.72' });
     const beamStyle = container.querySelector('style')?.textContent ?? '';
     expect(beamStyle).toContain('7.2s linear infinite');
-    expect(beamStyle).toContain('rgb(13, 153, 255)');
+    expect(beamStyle).not.toContain('rgb(13, 153, 255)');
     expect(beamStyle).not.toContain('beam-hue-shift');
 
     fireEvent.blur(textarea);

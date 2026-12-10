@@ -9,10 +9,10 @@
   --ve-pill-hover-border: rgba(148, 163, 184, 0.34);
   --ve-pill-hover: rgba(148, 163, 184, 0.14);
   --ve-sublabel: var(--visual-muted, #8e959e);
-  --ve-focus: var(--visual-action, #0d99ff);
-  --ve-selected-bg: rgba(13, 153, 255, 0.18);
-  --ve-selected-border: rgba(13, 153, 255, 0.42);
-  --ve-selected-fg: #60a5fa;
+  --ve-focus: var(--ui-ring, var(--visual-action, #0d99ff));
+  --ve-selected-bg: var(--ui-accent, rgba(13, 153, 255, 0.18));
+  --ve-selected-border: var(--ui-border, rgba(13, 153, 255, 0.42));
+  --ve-selected-fg: var(--ui-accent-foreground, #60a5fa);
 
   display: flex;
   flex-direction: column;
@@ -347,8 +347,8 @@
   min-height: var(--ve-row-h) !important;
   padding: 0 11px !important;
   background: var(--visual-action, #2563eb) !important;
-  border-color: rgba(96, 165, 250, 0.45) !important;
-  color: #ffffff !important;
+  border-color: transparent !important;
+  color: var(--visual-action-foreground, #fff) !important;
   font-weight: 600;
 }
 

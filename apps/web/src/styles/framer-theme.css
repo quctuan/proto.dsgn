@@ -64,8 +64,4 @@ body { font-family: var(--sans, 'Be Vietnam Pro', -apple-system, BlinkMacSystemF
   --workbench-control-stroke: #666666;
   --workbench-ink: #ffffff;
   --workbench-muted: #a3a3a3;
-  --workbench-accent: #9abaff;
-  --workbench-accent-surface: #222e45;
-  --workbench-action: #3269df;
-  --workbench-action-hover: #2860d1;
 }

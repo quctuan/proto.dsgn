@@ -8,6 +8,8 @@
   --ui-primary: var(--ui-foreground);
   --ui-primary-foreground: var(--ui-background);
   --ui-secondary: #242424;
+  --ui-primary-hover: color-mix(in srgb, var(--ui-primary) 90%, var(--ui-background));
+  --ui-primary-pressed: color-mix(in srgb, var(--ui-primary) 82%, var(--ui-background));
   --ui-accent: #303030;
   --ui-accent-foreground: var(--ui-foreground);
   --ui-pressed: #3a3a3a;
@@ -79,12 +81,12 @@
 }
 
 @media (hover: hover) {
-  .primary:hover:not(:disabled, [aria-disabled='true']) { background: color-mix(in srgb, var(--ui-primary) 90%, var(--ui-background)); }
+  .primary:hover:not(:disabled, [aria-disabled='true']) { background: var(--ui-primary-hover); }
   :is(.ghost, .outline):hover:not(:disabled, [aria-disabled='true']) { background: var(--ui-accent); }
   .destructive:hover:not(:disabled, [aria-disabled='true']) { background: #a51d1d; }
 }
 
-.primary:active:not(:disabled, [aria-disabled='true']) { background: color-mix(in srgb, var(--ui-primary) 82%, var(--ui-background)); }
+.primary:active:not(:disabled, [aria-disabled='true']) { background: var(--ui-primary-pressed); }
 :is(.ghost, .outline):is(:active, [data-state='open']):not(:disabled, [aria-disabled='true']) { background: var(--ui-pressed); }
 .destructive:active:not(:disabled, [aria-disabled='true']) { background: #991b1b; }
 

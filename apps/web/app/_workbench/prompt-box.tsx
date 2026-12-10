@@ -37,7 +37,7 @@ const DEFAULT_EFFORTS: PromptEffort[] = [
     { id: 'deep', label: 'Think deeply', color: '#F2552C' },
 ]
 
-const NEUTRAL: RGB = [134, 133, 147]
+const NEUTRAL: RGB = [148, 148, 148]
 // a press shorter than this is a tap, so it sends at the first effort
 const HOLD_DELAY = 180
 const LEVEL_MS = 650
@@ -47,73 +47,6 @@ const PLACEHOLDER_MS = 3200
 // past this many words the text fades as one block instead of flying word by word
 const MAX_WORDS = 80
 const BEAM_DURATION_SECONDS = 7.2
-const BLUE_BEAM_CSS = `
-[data-beam="{id}"][data-active] {
-  animation:
-    beam-spin-{id} ${BEAM_DURATION_SECONDS}s linear infinite,
-    beam-fade-in-{id} 0.9s ease-out forwards;
-}
-[data-beam="{id}"][data-fading] {
-  animation:
-    beam-spin-{id} ${BEAM_DURATION_SECONDS}s linear infinite,
-    beam-fade-out-{id} 0.7s ease-out forwards;
-}
-[data-beam="{id}"][data-active]::after,
-[data-beam="{id}"][data-fading]::after {
-  background:
-    conic-gradient(
-      from var(--beam-angle-{id}),
-      transparent 0%, transparent 52%,
-      rgba(147, 197, 253, 0.14) 56%,
-      rgba(96, 165, 250, 0.38) 60%,
-      rgba(56, 189, 248, 0.68) 64%,
-      rgba(186, 230, 253, 0.82) 66%,
-      rgba(59, 130, 246, 0.68) 69%,
-      rgba(37, 99, 235, 0.36) 73%,
-      rgba(29, 78, 216, 0.14) 76%,
-      transparent 80%, transparent 100%
-    ),
-    radial-gradient(ellipse 75px 40px at 33% -7.4%, rgb(13, 153, 255), transparent),
-    radial-gradient(ellipse 65px 35px at 12% -5%, rgb(37, 99, 235), transparent),
-    radial-gradient(ellipse 42px 70px at 2.1% 68.3%, rgb(59, 130, 246), transparent),
-    radial-gradient(ellipse 24px 36px at 2.1% 68.3%, rgb(56, 189, 248), transparent),
-    radial-gradient(ellipse 180px 32px at 74.4% 100%, rgb(29, 78, 216), transparent),
-    radial-gradient(ellipse 90px 28px at 55% 100%, rgb(59, 130, 246), transparent),
-    radial-gradient(ellipse 76px 32px at 93.9% 0%, rgb(96, 165, 250), transparent),
-    radial-gradient(ellipse 30px 44px at 100% 27.1%, rgb(13, 153, 255), transparent),
-    radial-gradient(ellipse 54px 48px at 100% 27.1%, rgb(37, 99, 235), transparent);
-}
-[data-beam="{id}"][data-active]::before,
-[data-beam="{id}"][data-fading]::before {
-  background:
-    radial-gradient(ellipse 68px 36px at 33% -7.4%, rgba(13, 153, 255, 0.34), transparent),
-    radial-gradient(ellipse 58px 32px at 12% -5%, rgba(37, 99, 235, 0.34), transparent),
-    radial-gradient(ellipse 38px 63px at 2.1% 68.3%, rgba(59, 130, 246, 0.32), transparent),
-    radial-gradient(ellipse 22px 32px at 2.1% 68.3%, rgba(56, 189, 248, 0.3), transparent),
-    radial-gradient(ellipse 162px 29px at 74.4% 100%, rgba(29, 78, 216, 0.34), transparent),
-    radial-gradient(ellipse 80px 24px at 55% 100%, rgba(59, 130, 246, 0.34), transparent),
-    radial-gradient(ellipse 68px 29px at 93.9% 0%, rgba(96, 165, 250, 0.3), transparent),
-    radial-gradient(ellipse 26px 40px at 100% 27.1%, rgba(13, 153, 255, 0.32), transparent),
-    radial-gradient(ellipse 48px 43px at 100% 27.1%, rgba(37, 99, 235, 0.34), transparent);
-  box-shadow: inset 0 0 10px 1px rgba(96, 165, 250, 0.22);
-}
-[data-beam="{id}"] [data-beam-bloom] {
-  background: conic-gradient(
-    from var(--beam-angle-{id}),
-    transparent 0%, transparent 56%,
-    rgba(37, 99, 235, 0.05) 60%,
-    rgba(59, 130, 246, 0.14) 64%,
-    rgba(13, 153, 255, 0.32) 67%,
-    rgba(96, 165, 250, 0.6) 69.5%,
-    rgba(186, 230, 253, 0.65) 70.5%,
-    rgba(59, 130, 246, 0.36) 72%,
-    rgba(37, 99, 235, 0.14) 75%,
-    rgba(29, 78, 216, 0.04) 79%,
-    transparent 83%
-  );
-}
-`
-
 const SWAP: Transition = { type: 'spring', duration: 0.45, bounce: 0.15 }
 const GROW: Transition = { type: 'spring', duration: 0.4, bounce: 0.1 }
 const SETTLE: Transition = { type: 'spring', duration: 0.7, bounce: 0 }
@@ -446,13 +379,12 @@ function PromptBox({
         <BorderBeam
             active={focused && !disabled && !reduced}
             size="md"
-            colorVariant="ice"
+            colorVariant="mono"
             staticColors
             theme="dark"
             borderRadius={17}
             duration={BEAM_DURATION_SECONDS}
             strength={beamStrength}
-            css={BLUE_BEAM_CSS}
             className={styles.beamWrap}
         >
         <div

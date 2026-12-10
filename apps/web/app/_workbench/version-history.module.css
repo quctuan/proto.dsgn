@@ -236,11 +236,13 @@
 }
 
 .actionBtn[data-bookmarked="true"] {
-  color: #3b82f6;
+  color: var(--ui-foreground);
+  background: var(--ui-secondary);
 }
 
 .actionBtn[data-bookmarked="true"]:hover:not(:disabled) {
-  color: #60a5fa;
+  color: var(--ui-foreground);
+  background: var(--ui-accent);
 }
 
 .currentIndicator {

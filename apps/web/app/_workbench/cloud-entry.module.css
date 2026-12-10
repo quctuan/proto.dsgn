@@ -404,9 +404,9 @@
   --control-stroke: var(--ui-input);
   --text: var(--ui-foreground);
   --muted: var(--ui-muted-foreground);
-  --accent: #97c2ff;
-  --accent-surface: #182943;
-  --action: #245db6;
+  --accent: var(--ui-ring);
+  --accent-surface: var(--ui-accent);
+  --action: var(--ui-primary);
   --control-shadow: inset 0 1px 0 #ffffff12, 0 1px 2px #0004;
   background: var(--surface);
   color: var(--text);
@@ -530,43 +530,13 @@
 .dashboardBody { display: grid; align-content: start; gap: 22px; padding: clamp(16px, 2.2vw, 36px); }
 .headingTitle { margin: 0; font-size: 1.625rem; font-weight: 600; line-height: 1.25; letter-spacing: -.035em; text-wrap: balance; }
 
-.starfieldButton {
-  isolation: isolate;
-  position: relative;
-  display: inline-grid;
-  place-items: center;
-  min-height: 42px;
-  padding-inline: 13px;
-  overflow: hidden;
+.projectCta {
+  composes: button primary from './proto-ui.module.css';
   flex: none;
-  border: 2px solid #5b8cde;
-  border-radius: var(--proto-radius-md);
-  background: radial-gradient(ellipse at 35% 0%, #2f63b4, transparent 85%), linear-gradient(170deg, #1b478c, #152e5c);
-  box-shadow: var(--control-shadow);
-  color: white;
-  font: 600 0.875rem/1.25 var(--proto-font-sans);
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: border-color 140ms ease, filter 140ms ease, box-shadow 140ms ease;
+  min-height: 40px;
 }
-.starfieldButton > span { position: relative; display: inline-flex; align-items: center; gap: 7px; }
-.starfieldButton::before {
-  content: '';
-  position: absolute;
-  inset: -18px -12px;
-  pointer-events: none;
-  opacity: .55;
-  background-image:
-    radial-gradient(circle at 11px 8px, #e4f6ff 0 .7px, transparent 1.3px),
-    radial-gradient(circle at 23px 19px, #a0d1ff 0 .55px, transparent 1.15px),
-    radial-gradient(circle at 16px 4px, #71aaff 0 .6px, transparent 1.2px);
-  background-size: 33px 29px, 41px 37px, 57px 43px;
-}
-.starfieldButton:disabled { border-color: #4f5662; background: #293243; color: #b9c2d3; cursor: not-allowed; }
-.starfieldButton:disabled::before { display: none; }
-.starfieldButton:active:not(:disabled) { filter: brightness(.84); box-shadow: inset 0 2px 5px #0006; }
-@keyframes starfield-drift { to { transform: translate(-8px, -10px); } }
+.projectCta > span { display: inline-flex; align-items: center; gap: 8px; }
+
 
 .createCard {
   max-width: 560px;
@@ -656,9 +626,6 @@
   .projectCard:hover { background: var(--raised); border-color: var(--control-stroke); }
   .projectCard:hover .projectArrow { color: var(--text); }
   .projectCard:active { background: var(--pressed); }
-  .starfieldButton:hover:not(:disabled) { border-color: #a4ccff; filter: brightness(1.12); }
-  .starfieldButton:hover:not(:disabled)::before { animation: starfield-drift 6s ease-in-out infinite alternate; }
-  .starfieldButton:active:not(:disabled) { filter: brightness(.84); }
 }
 
 @media (max-width: 680px) {
@@ -744,7 +711,7 @@
   box-shadow: 0 8px 30px #0005;
 }
 .creationInput [data-slot='prompt-box']:focus-within {
-  border-color: color-mix(in srgb, var(--ui-input) 55%, #3b82f6);
+  border-color: var(--ui-ring);
 }
 .creationInput [data-slot='prompt-box-input'] { color: var(--text); font: inherit; font-size: 1rem; line-height: 24px; }
 .creationInput [data-slot='prompt-box-actions'] button, .creationInput [data-slot='prompt-box'] [aria-label^='Remove file'] {
@@ -769,15 +736,15 @@
 .creationInput [data-slot='prompt-box-actions'] button:hover:not(:disabled), .creationInput [data-slot='prompt-box-actions'] button[aria-expanded='true'] { background: var(--hover); color: var(--text); }
 .creationInput [data-slot='prompt-box-actions'] button:active:not(:disabled) { background: var(--pressed); }
 .creationInput [data-slot='prompt-box-button']:not(:disabled) { cursor: pointer; }
-.creationInput [data-slot='prompt-box-button']:hover:not(:disabled) { background: #3670c9; }
-.creationInput [data-slot='prompt-box-button']:active:not(:disabled) { background: #194782; }
+.creationInput [data-slot='prompt-box-button']:hover:not(:disabled) { background: var(--ui-primary-hover); }
+.creationInput [data-slot='prompt-box-button']:active:not(:disabled) { background: var(--ui-primary-pressed); }
 .creationInput .jumpToLatest { position: absolute; top: -38px; left: 50%; transform: translateX(-50%); background: var(--raised); padding-inline: 11px; }
 .creationStatus { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin: 0 0 10px; color: var(--muted); font-size: .875rem; }
 .creationStatus:last-child { margin: 10px 0 0; }
 .creationStatus button { padding: 4px; color: var(--accent); background: none; border: 0; text-decoration: underline; font: inherit; cursor: pointer; }
 .dashboardTheme .ghostCta:disabled { opacity: .55; cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
-  .dashboardTheme *, .starfieldButton::before { transition-duration: 0s; animation-duration: 0s; }
+  .dashboardTheme * { transition-duration: 0s; animation-duration: 0s; }
 }
 
 .textLink {

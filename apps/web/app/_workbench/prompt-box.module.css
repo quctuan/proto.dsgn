@@ -1,9 +1,9 @@
 .beamWrap { display: block; width: 100%; border-radius: 17px; }
 .root { display: flex; flex-direction: column; position: relative; min-width: 0; background: var(--raised); border: 1px solid var(--control-stroke); border-radius: 17px; transition: border-color 150ms ease-out; }
-.root:focus-within { border-color: rgba(255, 255, 255, 0.16); }
+.root:focus-within { border-color: var(--ui-ring, #a3a3a3); }
 @media (prefers-reduced-motion: reduce) {
   .root { transition: none; }
-  .root:focus-within { border-color: var(--accent); }
+  .root:focus-within { border-color: var(--ui-ring, #a3a3a3); }
 }
 .root[data-disabled] { opacity: .6; }
 .field { position: relative; padding: var(--prompt-box-inset, 13px) var(--prompt-box-inset, 12px) 0; }
@@ -25,7 +25,7 @@
 .bars { display: flex; align-items: end; height: 12px; gap: 2px; }
 .bar { width: 3px; transform-origin: bottom; border-radius: 99px; background: currentColor; }
 .sendWrap { position: relative; display: grid; place-items: center; width: 34px; height: 34px; flex: none; }
-.root .send { display: grid; place-items: center; position: relative; width: 34px; height: 34px; border: 0; border-radius: 50%; padding: 0; background: var(--action); color: white; overflow: hidden; touch-action: none; }
+.root .send { display: grid; place-items: center; position: relative; width: 34px; height: 34px; border: 0; border-radius: 50%; padding: 0; background: var(--ui-primary, var(--action)); color: var(--ui-primary-foreground, white); overflow: hidden; touch-action: none; }
 .root .send:disabled { opacity: 1; color: var(--muted); background: var(--hover); }
 .ring, .liquid { position: absolute; pointer-events: none; }
 .ring { inset: -3px; border-radius: 50%; }

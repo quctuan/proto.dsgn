@@ -294,7 +294,7 @@
 
 .connectionState a,
 .connectionState button {
-  color: #60a5fa;
+  color: var(--ui-foreground);
   border: 0;
   background: transparent;
   padding: 0;

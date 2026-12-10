@@ -273,7 +273,7 @@ export function NewCloudProject({ workspace, aiAvailable, desktop = false, onBac
         <button type="button" className={styles.ghostCta} disabled={phase !== 'idle'} onClick={() => onBack(Boolean(project.current))}>
           <ArrowLeftIcon size={16} aria-hidden="true" /> Projects
         </button>
-        {savedProject && <a ref={openProject} onClick={followCloudLink} className={styles.starfieldButton} href={`/?project=${encodeURIComponent(savedProject)}`}>
+        {savedProject && <a ref={openProject} onClick={followCloudLink} className={styles.projectCta} href={`/?project=${encodeURIComponent(savedProject)}`}>
           <span>Open project <ArrowUpRightIcon size={16} /></span>
         </a>}
       </header>

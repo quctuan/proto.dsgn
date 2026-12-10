@@ -175,6 +175,7 @@
 .composerActions .primaryBtn {
   border-color: transparent !important;
   background: var(--action) !important;
+  color: var(--accent-ink, #fff) !important;
 }
 
 @media (hover: hover) {

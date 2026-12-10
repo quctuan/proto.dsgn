@@ -9,11 +9,11 @@
   --control-stroke: var(--ui-input);
   --text: var(--ui-foreground);
   --muted: var(--ui-muted-foreground);
-  --accent: var(--workbench-accent);
-  --action: var(--workbench-action);
-  --action-hover: var(--workbench-action-hover);
-  --accent-ink: #16172b;
-  --accent-surface: var(--workbench-accent-surface);
+  --accent: var(--ui-accent-foreground);
+  --action: var(--ui-primary);
+  --action-hover: var(--ui-primary-hover);
+  --accent-ink: var(--ui-primary-foreground);
+  --accent-surface: var(--ui-accent);
   --background: var(--shell);
   --foreground: var(--text);
   --border: var(--stroke);
@@ -68,8 +68,8 @@
 .shell .iconButton { position: relative; width: 32px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
 .iconButton svg, .button svg, .tabs svg, .panelTabs svg, .quickActions svg, .artifact > svg { width: 15px; height: 15px; }
 .shell .button:hover:not(:disabled), .shell .iconButton:hover:not(:disabled) { background: var(--hover); }
-.shell .iconButton[aria-pressed="true"] { color: var(--accent); background: var(--accent-surface); }
-.shell .primary { background: var(--action); color: white; border-color: transparent; border-radius: 999px; font-weight: 600; }
+.shell .iconButton[aria-pressed="true"] { color: var(--ui-accent-foreground); background: var(--ui-accent); border-color: var(--ui-border); }
+.shell .primary { background: var(--action); color: var(--accent-ink); border-color: transparent; border-radius: 999px; font-weight: 600; }
 @media (hover: hover) { .shell .primary:hover:not(:disabled) { background: var(--action-hover); } }
 .layers button, .fileTree button { display: flex; align-items: center; gap: 8px; text-align: left; width: 100%; padding: 7px; border: 0; border-radius: 6px; background: transparent; }
 .layers button:hover, .fileTree button:hover { background: var(--hover); }
@@ -136,7 +136,7 @@
 .fileTree i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: auto; }
 .codeEditor { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .codeHeader { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--stroke); color: var(--muted); }
-.codeEditor textarea { flex: 1; padding: 14px; resize: none; border: 0; outline-offset: -3px; background: var(--canvas); font: 12px/1.8 ui-monospace, monospace; white-space: pre; color: #c9dcfb; }
+.codeEditor textarea { flex: 1; padding: 14px; resize: none; border: 0; outline-offset: -3px; background: var(--canvas); font: 12px/1.8 ui-monospace, monospace; white-space: pre; color: var(--ui-foreground); }
 .panelTabs { flex: none; flex-wrap: wrap; gap: 4px; padding-inline: 7px; }
 .shell .panelTabs button {
   box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 4px; flex: 1 0 auto;
@@ -144,7 +144,7 @@
   background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap;
 }
 .shell .panelTabs button[aria-selected="true"] { background: var(--hover); color: var(--text); }
-.annotationBadge { flex: none; min-width: 16px; padding-inline: 4px; border-radius: 999px; background: var(--action); color: white; font-size: 10px; font-variant-numeric: tabular-nums; line-height: 16px; text-align: center; }
+.annotationBadge { flex: none; min-width: 16px; padding-inline: 4px; border-radius: 999px; background: var(--action); color: var(--accent-ink); font-size: 10px; font-variant-numeric: tabular-nums; line-height: 16px; text-align: center; }
 .panelBody { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
 .panelBody[hidden] { display: none; }
 .panelBody:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: -2px; }
@@ -152,7 +152,7 @@
   --bg: var(--surface); --bg-subtle: var(--hover); --text-strong: var(--text);
   --visual-muted: var(--muted); --visual-input: var(--raised); --visual-input-border: var(--control-stroke);
   --visual-accent-text: var(--accent); --accent-soft: var(--accent-surface);
-  --visual-action: var(--action); --visual-action-hover: var(--action-hover);
+  --visual-action: var(--action); --visual-action-hover: var(--action-hover); --visual-action-foreground: var(--accent-ink);
   --visual-warning-bg: #372d20; --visual-warning-text: #f2d7a7; --visual-error: #ffa3ab;
 }
 .panelBody[data-visual-edit] > aside { border: 0; border-radius: 0; box-shadow: none; }
@@ -169,14 +169,15 @@
 .agentMessage p { color: var(--muted); margin: 3px 0 0; }
 .agentMessage button { margin-top: 8px; }
 .agentGlyph { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: var(--accent-surface); color: var(--accent); }
-.shell .artifact { display: grid; grid-template-columns: 52px minmax(0, 1fr) 15px; align-items: center; gap: 10px; text-align: left; width: 100%; height: auto; min-height: 60px; padding: 8px 10px; border: 1px solid #40536f; border-radius: 8px; background: #222e40; }
-@media (hover: hover) { .shell .artifact:hover { background: #2a3a52; } }
+.shell .artifact { display: grid; grid-template-columns: 52px minmax(0, 1fr) 15px; align-items: center; gap: 10px; text-align: left; width: 100%; height: auto; min-height: 60px; padding: 8px 10px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius); background: var(--ui-secondary); }
+@media (hover: hover) { .shell .artifact:hover { background: var(--ui-accent); } }
 .artifact .artifactThumbnail { flex: none; width: 52px; height: 42px; border-radius: 5px; overflow: hidden; }
 .artifact img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .artifact span { min-width: 0; }
 .artifact strong, .artifact small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .artifact small { color: var(--muted); font-size: 11px; }
-.artifact svg { color: var(--accent); }
+.artifact > svg, .artifactThumbnail > svg { color: var(--ui-muted-foreground); }
+.shell .artifact:active:not(:disabled) { background: var(--ui-pressed); }
 .turn { margin-top: 17px; }
 .agentMessage p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .agentBottom { flex: none; padding: 10px 14px 14px; min-width: 0; position: relative; z-index: 2; }
@@ -186,7 +187,14 @@
 .shell .quickActions button { display: inline-flex; align-items: center; gap: 5px; min-height: 27px; border: 1px solid var(--stroke); border-radius: 999px; padding: 4px 8px; color: var(--muted); font-size: 11px; }
 .shell .quickActions button:hover, .shell .quickActions button[aria-pressed=true] { color: var(--text); background: var(--hover); }
 .composerContext { display: flex; flex-wrap: wrap; gap: 4px; max-height: 90px; overflow: auto; padding: 8px 10px 0; }
-.shell .composerContext button { display: flex; align-items: center; min-width: 0; max-width: 100%; min-height: 24px; gap: 6px; padding: 2px 8px; border-radius: 999px; background: var(--accent-surface); color: var(--accent); font-size: 11px; }
+.shell .composerContext button { display: flex; align-items: center; min-width: 0; max-width: 100%; min-height: 24px; gap: 6px; padding: 2px 8px; border-radius: var(--ui-radius); border: 1px dashed var(--ui-border); background: transparent; color: var(--ui-muted-foreground); font-size: 11px; }
+@media (hover: hover) {
+  .shell .composerContext button:hover:not(:disabled) {
+    background: var(--ui-accent);
+    color: var(--ui-accent-foreground);
+  }
+}
+.shell .composerContext button:active:not(:disabled) { background: var(--ui-pressed); }
 .composerContext button span, .composerModel span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composerEnd { margin-left: auto; display: flex; align-items: center; min-width: 0; gap: 2px; }
 .shell .composerModel { display: flex; align-items: center; gap: 4px; max-width: 158px; min-width: 0; padding: 4px 5px; color: var(--muted); font-size: 11px; border-radius: 7px; }

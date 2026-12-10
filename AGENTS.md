@@ -1,5 +1,10 @@
 # proto.dsgn UI quality defaults
 
+Use the [shadcn/ui component variants and state conventions](https://ui.shadcn.com/docs/components/button)
+for Proto controls. Reuse the neutral roles in [Proto UI tokens](apps/web/app/_workbench/proto-ui.module.css)
+for primary, outline, ghost, focus, pressed and selected states. Reserve color for semantic status,
+brand artwork, and marks that identify selected objects on the editing canvas.
+
 Use Phosphor Icons for all functional interface icons in the product and in
 new or updated designs. Reuse the shared web `Icon` component where its
 semantic names fit. Use named Phosphor exports in React and official inline
