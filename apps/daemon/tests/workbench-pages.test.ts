@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type {
@@ -10,7 +10,7 @@ import type {
 import express from 'express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { registerWorkbenchLocalRoutes } from '../src/routes/workbench-local.js';
-import { createLocalWorkbenchLegacySource } from '../src/storage/workbench-pages.js';
+import { createLocalWorkbenchLegacySource, type LocalWorkbenchLegacySource } from '../src/storage/workbench-pages.js';
 
 const snapshot: WorkbenchPageSnapshot = {
   entryFile: 'index.html', files: { 'index.html': '<h1>Home</h1>' },
@@ -22,7 +22,7 @@ describe('local Workbench Pages', () => {
   let baseUrl: string;
   let dataDir: string;
   let server: http.Server;
-  const projects = new Set<string>();
+  const projects = new Map<string, LocalWorkbenchLegacySource>();
 
   beforeAll(async () => {
     dataDir = await mkdtemp(path.join(tmpdir(), 'proto-pages-'));
@@ -37,10 +37,7 @@ describe('local Workbench Pages', () => {
           }
           return true;
         },
-        legacySource: id => projects.has(id) ? {
-          readStarter: async () => ({}),
-          readFlow: async () => null,
-        } : null,
+        legacySource: id => projects.get(id) ?? null,
       },
     });
     server = http.createServer(app);
@@ -53,10 +50,24 @@ describe('local Workbench Pages', () => {
     await rm(dataDir, { recursive: true, force: true });
   });
 
-  function projectUrl() {
+  function projectUrl(source: LocalWorkbenchLegacySource = { readStarter: async () => ({}), readFlow: async () => null }) {
     const id = randomUUID();
-    projects.add(id);
+    projects.set(id, source);
     return { id, url: `${baseUrl}/api/workbench/pages?project=${id}` };
+  }
+
+  async function projectWithSource(files: Record<string, string>, entryFile?: string) {
+    const root = await mkdtemp(path.join(dataDir, 'source-'));
+    for (const [name, text] of Object.entries(files)) {
+      const file = path.join(root, name);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, text);
+    }
+    return projectUrl(createLocalWorkbenchLegacySource('Local prototype', async () =>
+      Object.keys(files).map(name => ({ name, type: 'file' })), async name => {
+      const filePath = path.join(root, name);
+      return { filePath, size: (await stat(filePath)).size };
+    }, entryFile));
   }
 
   function send(url: string, body: object, method = 'POST', headers: Record<string, string> = {}) {
@@ -124,6 +135,33 @@ describe('local Workbench Pages', () => {
     const corrected = await send(legacyUrl, { version, data: [{ id: 1, label: 'Repaired', files: snapshot.files }] }, 'PUT');
     expect(corrected.status).toBe(200);
     expect((await send(url, migration)).status).toBe(200);
+  });
+
+  it('migrates a React entry and its dependencies before there is Workbench history', async () => {
+    const files = {
+      'src/App.tsx': 'export default function App() { return null; }',
+      'src/Payment.tsx': 'import { title } from "./lib"; export default () => <h1>{title}</h1>;',
+      'src/lib.ts': 'export { title } from "./data.json";',
+      'src/data.json': '{"title":"Payment"}',
+      'src/globals.css': 'h1 { color: black; }',
+    };
+    const { id, url } = await projectWithSource(files, 'src/Payment.tsx');
+    const migration = { operation: 'migrate', requestId: randomUUID(), legacy: { revisions: [] } };
+    const response = await send(url, migration);
+    expect(response.status).toBe(200);
+    expect(await content(url, id)).toMatchObject({
+      headRevisionId: 1,
+      revisions: [{ id: 1, snapshot: { entryFile: 'src/Payment.tsx', files } }],
+    });
+  });
+
+  it('keeps a populated project without a supported entry unmigrated', async () => {
+    const { id, url } = await projectWithSource({ 'brief.pdf': 'design brief' });
+    await expectError(await send(url, { operation: 'migrate', requestId: randomUUID() }), 400, 'INVALID_PAGE_DATA');
+    await expect((await fetch(url)).json()).resolves.toEqual({ pageIndex: null });
+    expect((await send(`${baseUrl}/api/workbench/local-state/revisions?project=${id}`, {
+      version: null, data: [{ id: 1, label: 'Recovered', files: snapshot.files }],
+    }, 'PUT')).status).toBe(200);
   });
 
   it('handles permission checks and scopes Page content to its project', async () => {

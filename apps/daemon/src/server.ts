@@ -9010,6 +9010,7 @@ export async function startServer({
           project.name,
           () => listFiles(PROJECTS_DIR, id, { metadata: project.metadata }),
           (name) => resolveProjectFilePath(PROJECTS_DIR, id, name, project.metadata),
+          project.metadata?.entryFile,
         );
       },
     },

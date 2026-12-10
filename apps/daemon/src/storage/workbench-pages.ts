@@ -7,6 +7,7 @@ import {
   WorkbenchPageError,
   checkWorkbenchPageLegacyRevisions,
   isWorkbenchPageDocument,
+  isWorkbenchPageEntry,
   isWorkbenchPageFile,
   isWorkbenchPageId,
   migrateWorkbenchPageRevisions,
@@ -81,6 +82,7 @@ const emptyPage = (pageId: string): WorkbenchPageContentResponse =>
   ({ pageId, version: randomUUID(), headRevisionId: null, revisions: [] });
 
 export interface LocalWorkbenchLegacySource {
+  entryFile?: string;
   /** Keep the prototype file catalog and User Flow outside the Page snapshot as backups. */
   readStarter: () => Promise<{ entryFile?: string; revision?: WorkbenchPageLegacyRevision }>;
   readFlow: () => Promise<unknown>;
@@ -90,6 +92,7 @@ export function createLocalWorkbenchLegacySource(
   title: string,
   list: () => Promise<{ name: string; type: string }[]>,
   resolve: (name: string) => Promise<{ filePath: string; size: number }>,
+  entryFile?: string,
 ): LocalWorkbenchLegacySource {
   async function readText(name: string, remaining: number) {
     const target = await resolve(name);
@@ -103,21 +106,26 @@ export function createLocalWorkbenchLegacySource(
     }
   }
   return {
+    ...(entryFile === undefined ? {} : { entryFile }),
     async readStarter() {
-      const catalog = (await list()).filter(file => file.type !== 'dir' && /\.(?:html?|css)$/i.test(file.name));
-      const entryFile = catalog.find(file => file.name === 'index.html')?.name
-        ?? catalog.find(file => /\.html?$/i.test(file.name))?.name;
-      if (catalog.length === 0) return {};
+      const catalog = (await list()).filter(file => file.type !== 'dir');
+      if (catalog.length === 0 || (catalog.length === 1 && catalog[0]!.name === 'user-flow.json')) return {};
+      const entries = catalog.map(file => file.name).filter(isWorkbenchPageEntry);
+      const preferred = [entryFile, 'index.html', 'src/App.tsx', 'src/main.tsx']
+        .find(candidate => candidate !== undefined && entries.includes(candidate));
+      const previewEntry = preferred ?? entries[0];
+      if (!previewEntry) throw new WorkbenchPageError('PWB08');
       let remaining = WORKBENCH_PAGE_STORAGE_BYTES;
       const files: [string, string][] = [];
       for (const file of catalog) {
+        if (!/\.(?:html?|css|[jt]sx?|[cm]js|json|svg|mdx?|txt|csv|ya?ml|toml)$/i.test(file.name)) continue;
         if (!isWorkbenchPageFile(file.name)) throw new WorkbenchPageError('PWB08');
         const { text, bytes } = await readText(file.name, remaining);
         files.push([file.name, text]);
         remaining -= bytes;
       }
       return {
-        ...(entryFile === undefined ? {} : { entryFile }),
+        entryFile: previewEntry,
         revision: { id: 1, label: title, files: Object.fromEntries(files) },
       };
     },
@@ -161,11 +169,11 @@ async function migrate(directory: string, projectId: string, input: Extract<Work
     readLegacyState(directory, 'revisions'), readLegacyState(directory, 'board'), readLegacyState(directory, 'flow'),
   ]);
   let history = savedRevisions ?? input.legacy?.revisions;
-  let entryFile = input.legacy?.entryFile;
-  if (history === undefined) {
+  let entryFile = source.entryFile ?? input.legacy?.entryFile;
+  if (history === undefined || (Array.isArray(history) && history.length === 0)) {
     const starter = await source.readStarter();
     history = starter.revision ? [starter.revision] : [];
-    entryFile ??= starter.entryFile;
+    entryFile = starter.entryFile ?? entryFile;
   }
   const checked = checkWorkbenchPageLegacyRevisions(history);
   const board = savedBoard ?? input.legacy?.board ?? null;
