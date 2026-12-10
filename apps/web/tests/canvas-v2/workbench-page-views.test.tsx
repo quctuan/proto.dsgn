@@ -165,7 +165,7 @@ it('keeps a migrated HTML preview on its project asset scope when inlining a nes
   };
   const html = renderPageScreen(snapshot, entryFile, entryFile, false, base);
   const preview = new DOMParser().parseFromString(html, 'text/html');
-  const documentBase = preview.querySelector('base')?.getAttribute('href');
+  const documentBase = preview.querySelector('base')?.getAttribute('href') ?? '';
   expect(documentBase).toBe(base + 'screens/');
   expect(new URL(preview.querySelector('img')!.getAttribute('src')!, documentBase).href).toBe(base + 'assets/hero.png');
   const styles = [...preview.querySelectorAll('style')].map(style => style.textContent).join('\n');
