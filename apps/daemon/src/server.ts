@@ -3583,7 +3583,10 @@ export async function startServer({
     if (/^\/workbench\/(?:bridge-health|bridge-pair|bridge-agents|bridge-run|codex-login|claude-login|antigravity-login)$/.test(req.path)) {
       return next();
     }
-    if (origin === 'od://app' && /^\/workbench\/local-state\/[^/]+$/.test(req.path)) return next();
+    if (origin === 'od://app' && (
+      /^\/workbench\/local-state\/[^/]+$/.test(req.path)
+      || (req.method === 'POST' && req.path === '/workbench/page-run')
+    )) return next();
 
     const ports = allowedBrowserPorts(resolvedPort);
     // Paired browser-extension origins are persisted in library_tokens and
