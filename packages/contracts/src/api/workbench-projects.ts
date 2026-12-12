@@ -6,6 +6,8 @@ export interface WorkbenchProjectSummary {
   owner_id?: string;
   workspace_id?: string | null;
   trashed_at?: string | null;
+  /** Authoritative server-side edit access. When omitted, the client derives it from owner_id/workspace role. */
+  can_manage?: boolean;
 }
 
 export type WorkbenchProjectMutation =

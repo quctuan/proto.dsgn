@@ -119,7 +119,7 @@ export interface WorkbenchSource {
   title: string;
   entry?: string;
   conversationId?: string;
-  cloud?: { aiAvailable: boolean; desktop?: boolean; userId?: string; userEmail?: string; userName?: string; ownerId?: string; workspaceRole?: 'owner' | 'editor' | 'viewer' };
+  cloud?: { aiAvailable: boolean; desktop?: boolean; userId?: string; userEmail?: string; userName?: string; ownerId?: string; workspaceRole?: 'owner' | 'editor' | 'viewer'; canManage?: boolean };
 }
 
 const panelTabs = [

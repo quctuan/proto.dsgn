@@ -35,11 +35,15 @@ export function displayedPageRevision(content: WorkbenchPageContentResponse, rev
 
 export function workbenchPageCanManage(access: {
   local?: boolean;
+  /** Authoritative server-side edit access. When present it overrides the derived checks. */
+  canManage?: boolean;
   userId?: string;
   ownerId?: string;
   workspaceRole?: 'owner' | 'editor' | 'viewer';
 }): boolean {
-  return access.local === true || (Boolean(access.userId) && access.userId === access.ownerId)
+  if (access.local === true) return true;
+  if (typeof access.canManage === 'boolean') return access.canManage;
+  return (Boolean(access.userId) && access.userId === access.ownerId)
     || access.workspaceRole === 'owner' || access.workspaceRole === 'editor';
 }
 

@@ -962,7 +962,7 @@ function CloudProjectEntry({
       recordProjectVisit(userId, id);
       setSource({
         id, title: project.title, entry: project.entry_file,
-        cloud: { aiAvailable, desktop, userId, userEmail, userName, ownerId: project.owner_id, workspaceRole },
+        cloud: { aiAvailable, desktop, userId, userEmail, userName, ownerId: project.owner_id, workspaceRole, canManage: project.can_manage },
       });
       if (desktop) void syncDesktopProject(project, controller.signal).catch(cause => {
         if (!controller.signal.aborted) console.warn('Could not copy the project to this Mac.', cause);

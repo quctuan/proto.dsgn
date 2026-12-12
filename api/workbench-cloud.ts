@@ -473,7 +473,16 @@ export default async function handler(req: Request, res: ServerResponse) {
         select: 'id,title,entry_file,workspace_id,owner_id,updated_at',
       }));
       requireValue(project, 'Project not found.', 404);
-      res.end(JSON.stringify(project));
+      // Authoritative edit access, resolved against the caller's own identity so
+      // the client never has to guess from owner_id/workspace membership.
+      let can_manage: boolean | undefined;
+      try {
+        can_manage = await rpc<boolean>(session, 'proto_can_edit_project', { p_project: projectId });
+      } catch (error) {
+        if (!(error instanceof HttpError && error.status === 503)) throw error;
+        // Older database without the permission RPC: fall back to client-side derivation.
+      }
+      res.end(JSON.stringify({ ...project, ...(can_manage === undefined ? {} : { can_manage }) }));
       return;
     }
     if (action === 'project-manage' && method === 'POST') {

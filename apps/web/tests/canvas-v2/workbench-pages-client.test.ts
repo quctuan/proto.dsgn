@@ -191,6 +191,30 @@ describe('Workbench Pages client', () => {
   });
 });
 
+describe('workbenchPageCanManage', () => {
+  it('honours the authoritative server flag over every derived signal', () => {
+    // A server "can_manage: true" wins even when the client cannot match owner_id/role.
+    expect(workbenchPageCanManage({ canManage: true, userId: 'u', ownerId: 'different' })).toBe(true);
+    expect(workbenchPageCanManage({ canManage: true, workspaceRole: 'viewer' })).toBe(true);
+    // A server "can_manage: false" locks out even a plausible owner/editor.
+    expect(workbenchPageCanManage({ canManage: false, userId: 'u', ownerId: 'u' })).toBe(false);
+    expect(workbenchPageCanManage({ canManage: false, workspaceRole: 'editor' })).toBe(false);
+  });
+
+  it('treats local mode as always manageable', () => {
+    expect(workbenchPageCanManage({ local: true, canManage: false })).toBe(true);
+  });
+
+  it('derives ownership and workspace role when the server flag is absent', () => {
+    expect(workbenchPageCanManage({ userId: 'u', ownerId: 'u' })).toBe(true);
+    expect(workbenchPageCanManage({ userId: 'u', ownerId: 'different' })).toBe(false);
+    expect(workbenchPageCanManage({ workspaceRole: 'owner' })).toBe(true);
+    expect(workbenchPageCanManage({ workspaceRole: 'editor' })).toBe(true);
+    expect(workbenchPageCanManage({ workspaceRole: 'viewer' })).toBe(false);
+    expect(workbenchPageCanManage({})).toBe(false);
+  });
+});
+
 describe('legacy data and Desktop archive', () => {
   it('keeps durable revisions, brings browser board data and reads the standalone flow first', async () => {
     const history = [{ id: 4, label: 'Legacy', files: { [entry]: 'stable', [flowFile]: '{"from":"embedded"}' } }];
