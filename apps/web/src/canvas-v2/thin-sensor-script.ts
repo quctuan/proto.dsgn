@@ -112,6 +112,112 @@ export function buildThinSensorScript(frameId: string): string {
     };
   }
 
+  function describeSmart(el) {
+    const tag = el.tagName.toLowerCase();
+    const oidEl = el.closest('[data-oid]') || el;
+    const componentName = oidEl.getAttribute('data-component');
+    const ariaLabel = (el.getAttribute('aria-label') || '').trim();
+    const rawText = (el.textContent || '').replace(/\\s+/g, ' ').trim();
+    const shortText = rawText.length > 34 ? rawText.slice(0, 31) + '…' : rawText;
+    let base = tag;
+    if (el.id) {
+      base = tag + '#' + el.id;
+    } else if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+      const type = el.getAttribute('type');
+      const label = ariaLabel || el.getAttribute('placeholder') || el.getAttribute('name') || '';
+      base = tag + (type ? '[' + type + ']' : '') + (label ? ' "' + label.slice(0, 26) + '"' : '');
+    } else if (['button', 'a', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'label', 'li', 'summary', 'figcaption', 'th', 'td', 'p', 'span'].includes(tag)) {
+      const label = ariaLabel || shortText;
+      base = label ? tag + ' "' + label + '"' : tag;
+    } else if (tag === 'img') {
+      const alt = (el.getAttribute('alt') || '').trim();
+      base = alt ? 'img "' + alt.slice(0, 28) + '"' : 'img';
+    } else {
+      const classes = (typeof el.className === 'string' ? el.className : '').split(/\\s+/).filter(Boolean).slice(0, 2);
+      if (classes.length) base = tag + '.' + classes.join('.');
+      else if (ariaLabel) base = tag + ' "' + ariaLabel.slice(0, 28) + '"';
+    }
+    return componentName ? '<' + componentName + '> · ' + base : base;
+  }
+
+  function buildCssSelector(el) {
+    const parts = [];
+    let cur = el;
+    let depth = 0;
+    while (cur && cur.tagName.toLowerCase() !== 'html' && depth < 5) {
+      const tag = cur.tagName.toLowerCase();
+      if (cur.id) {
+        parts.unshift(tag + '#' + cur.id);
+        break;
+      }
+      const parent = cur.parentElement;
+      if (!parent) {
+        parts.unshift(tag);
+        break;
+      }
+      const siblings = Array.from(parent.children).filter((child) => child.tagName === cur.tagName);
+      if (siblings.length > 1) {
+        parts.unshift(tag + ':nth-of-type(' + (siblings.indexOf(cur) + 1) + ')');
+      } else {
+        parts.unshift(tag);
+      }
+      cur = parent;
+      depth += 1;
+    }
+    return parts.join(' > ') || el.tagName.toLowerCase();
+  }
+
+  function readStyles(el) {
+    if (!el) return null;
+    const cs = window.getComputedStyle(el);
+    return {
+      fontSize: cs.fontSize || '',
+      color: cs.color || '',
+      backgroundColor: cs.backgroundColor || '',
+      padding: cs.padding || '',
+      margin: cs.margin || '',
+      display: cs.display || '',
+    };
+  }
+
+  function describeHit(el) {
+    if (!el) return null;
+    const oidEl = el.closest('[data-oid]') || el;
+    const oid = oidEl.getAttribute('data-oid') || undefined;
+    const componentName = oidEl.getAttribute('data-component') || undefined;
+    return {
+      ...(oid ? { oid } : {}),
+      tagName: el.tagName.toLowerCase(),
+      className: typeof el.className === 'string' ? el.className : '',
+      label: describeSmart(el),
+      cssSelector: buildCssSelector(el),
+      ...(componentName ? { componentName } : {}),
+      rect: toRect(el),
+      computedStyles: readStyles(el),
+    };
+  }
+
+  function containedInArea(area, limit) {
+    const right = area.left + area.width;
+    const bottom = area.top + area.height;
+    const labels = [];
+    const seen = new Set();
+    const candidates = Array.from(document.querySelectorAll('h1, h2, h3, h4, p, a, button, input, select, textarea, img, [data-oid], section, article, li'));
+    for (const el of candidates) {
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) continue;
+      const intersects = r.right >= area.left && r.left <= right && r.bottom >= area.top && r.top <= bottom;
+      if (!intersects) continue;
+      if (r.width > area.width * 2.2 && r.height > area.height * 2.2) continue;
+      const label = describeSmart(el);
+      if (seen.has(label)) continue;
+      seen.add(label);
+      labels.push(label);
+      if (labels.length >= (limit || 8)) break;
+    }
+    return labels;
+  }
+
   function readParentInfo(el) {
     if (!el) return null;
     let parent = el.parentElement;
@@ -257,7 +363,11 @@ export function buildThinSensorScript(frameId: string): string {
 
   window.addEventListener('message', (event) => {
     const data = event.data;
-    if (!data || typeof data !== 'object' || data.frameId !== FRAME_ID) return;
+    if (!data || typeof data !== 'object') return;
+    const framed = data.frameId === FRAME_ID;
+    // Annotation probes carry their own random requestId and may arrive without frameId.
+    const unframedProbe = data.type === 'proto-canvas-v2:hit-test' && typeof data.requestId === 'string';
+    if (!framed && !unframedProbe) return;
     switch (data.type) {
       case 'proto-canvas-v2:set-mode':
         enabled = Boolean(data.enabled);
@@ -268,6 +378,27 @@ export function buildThinSensorScript(frameId: string): string {
         trackedHoverOid = data.hoverOid || null;
         scheduleMeasure();
         break;
+      case 'proto-canvas-v2:hit-test': {
+        const raw = document.elementsFromPoint(data.x, data.y);
+        const stack = [];
+        const seen = new Set();
+        for (const node of raw) {
+          if (!(node instanceof Element)) continue;
+          const hit = describeHit(node);
+          if (!hit) continue;
+          const key = (hit.oid || '') + '|' + hit.cssSelector;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          stack.push(hit);
+        }
+        post({
+          type: 'proto-canvas-v2:hit-test-result',
+          requestId: data.requestId,
+          stack,
+          containedElements: data.area ? containedInArea(data.area) : [],
+        });
+        break;
+      }
       case 'proto-canvas-v2:start-inline-text':
         startInlineText(data.oid);
         break;

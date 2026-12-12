@@ -15,6 +15,7 @@ export {
   lineRangeFromOid,
   readComputedSummary,
   setDocumentAnimationFreeze,
+  type AnnotationHitSnapshot,
 } from './freeze';
 export {
   toAgentAnnotationPayload,

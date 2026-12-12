@@ -1,5 +1,46 @@
 import type { AnnotationComputedStyles, AnnotationViewport, UIAnnotationTarget } from './types';
 
+/** Element snapshot reported by the in-frame sensor when the DOM is inaccessible (isolated React preview). */
+export interface AnnotationHitSnapshot {
+  oid?: string;
+  tagName: string;
+  className: string;
+  label: string;
+  cssSelector: string;
+  componentName?: string;
+  rect: { x: number; y: number; width: number; height: number };
+  computedStyles: AnnotationComputedStyles;
+}
+
+/** Build an annotation target from a sensor hit snapshot (mirrors extractElementAnnotationTarget). */
+export function annotationTargetFromHit(
+  hit: AnnotationHitSnapshot,
+  opts: {
+    filePath: string;
+    source?: string;
+    viewport: AnnotationViewport;
+  },
+): UIAnnotationTarget {
+  const tailwindClasses = hit.className.split(/\s+/).filter(Boolean);
+  return {
+    ...(hit.oid ? { oid: hit.oid } : {}),
+    filePath: opts.filePath,
+    ...(lineRangeFromOid(hit.oid, opts.source) ? { lineRange: lineRangeFromOid(hit.oid, opts.source) } : {}),
+    ...(hit.componentName ? { componentName: hit.componentName } : {}),
+    elementLabel: hit.label,
+    cssSelector: hit.cssSelector,
+    tailwindClasses,
+    computedStyles: hit.computedStyles,
+    boundingBox: {
+      x: Math.round(hit.rect.x),
+      y: Math.round(hit.rect.y),
+      width: Math.round(hit.rect.width),
+      height: Math.round(hit.rect.height),
+    },
+    viewport: opts.viewport,
+  };
+}
+
 export const ANNOTATION_FREEZE_STYLE_ID = 'od-annotation-freeze-style';
 
 export const ANNOTATION_FREEZE_CSS = [

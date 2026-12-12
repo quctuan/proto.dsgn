@@ -495,6 +495,82 @@ describe('Sprint 5 — Page-aware annotations', () => {
   });
 });
 
+describe('Preview annotation against an isolated (cross-origin) React iframe', () => {
+  it('detects the element via the sensor probe when the iframe DOM is inaccessible', async () => {
+    const onCreateAnnotation = vi.fn();
+    const fakeWindow = { postMessage: vi.fn() };
+    const fakeIframe = document.createElement('iframe');
+    // Opaque-origin sandbox: accessing the document throws / is null in real browsers.
+    Object.defineProperty(fakeIframe, 'contentDocument', { value: null, configurable: true });
+    Object.defineProperty(fakeIframe, 'contentWindow', { value: fakeWindow, configurable: true });
+
+    render(
+      <AnnotationCanvasOverlay
+        active
+        getIframe={() => fakeIframe}
+        filePath="src/App.tsx"
+        source={"export function App() { return <button className='px-4'>Create report</button>; }"}
+        annotations={[]}
+        activeId={null}
+        frozen={false}
+        onToggleFreeze={vi.fn()}
+        onSelectAnnotation={vi.fn()}
+        onCreateAnnotation={onCreateAnnotation}
+        onUpdateStatus={vi.fn()}
+        onDeleteAnnotation={vi.fn()}
+        onSendToAI={vi.fn()}
+      />,
+    );
+
+    const layer = screen.getByTestId('annotation-capture-layer');
+    vi.spyOn(layer, 'getBoundingClientRect').mockReturnValue({
+      x: 0, y: 0, left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, toJSON: () => ({}),
+    } as DOMRect);
+    fireEvent.pointerDown(layer, { clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerUp(layer, { clientX: 10, clientY: 10, pointerId: 1 });
+
+    // The overlay must ask the in-frame sensor to hit-test.
+    const probe = fakeWindow.postMessage.mock.calls.find(
+      ([message]) => (message as { type?: string })?.type === 'proto-canvas-v2:hit-test',
+    );
+    expect(probe).toBeTruthy();
+
+    const requestId = (probe?.[0] as { requestId: string }).requestId;
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: {
+          type: 'proto-canvas-v2:hit-test-result',
+          requestId,
+          stack: [{
+            oid: 'src/App.tsx:10:20',
+            tagName: 'button',
+            className: 'px-4 py-2 bg-neutral-900',
+            label: 'button "Create report"',
+            cssSelector: 'main > button',
+            componentName: 'Button',
+            rect: { x: 4, y: 6, width: 40, height: 20 },
+            computedStyles: {
+              fontSize: '14px', color: 'rgb(10, 10, 10)', backgroundColor: 'rgb(23, 23, 23)',
+              padding: '8px', margin: '0px', display: 'inline-flex',
+            },
+          }],
+          containedElements: [],
+        },
+      }));
+    });
+
+    const note = await screen.findByLabelText('Annotation note');
+    fireEvent.change(note, { target: { value: 'Tighten this CTA' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    expect(onCreateAnnotation).toHaveBeenCalledTimes(1);
+    expect(onCreateAnnotation.mock.calls[0]?.[0]?.target).toMatchObject({
+      elementLabel: 'button "Create report"',
+      oid: 'src/App.tsx:10:20',
+    });
+  });
+});
+
 describe("Sprint 4 — Annotation tools and inline editing", () => {
   it("hides saved markers and details until Annotation mode opens", () => {
     const onActivate = vi.fn();

@@ -42,6 +42,11 @@ export interface ReactTailwindPreviewHandle {
   clearOptimistic: (oid?: ElementOid) => void;
   startInlineText: (oid: ElementOid) => void;
   setAnimationFreeze: (frozen: boolean) => void;
+  /** Ask the in-frame sensor to hit-test (for annotation when the DOM is inaccessible). */
+  probeHitTest: (
+    point: { x: number; y: number },
+    area?: { left: number; top: number; width: number; height: number },
+  ) => Promise<{ stack: import('../annotations').AnnotationHitSnapshot[]; containedElements: string[] }>;
   getIframeElement: () => HTMLIFrameElement | null;
   getSelectedRect: () => RectBox | null;
 }
@@ -127,6 +132,32 @@ export const ReactTailwindPreviewFrame = forwardRef<
       },
       setAnimationFreeze(frozen) {
         postToIframe({ type: 'proto-canvas-v2:set-freeze', frozen });
+      },
+      probeHitTest(point, area) {
+        return new Promise((resolve, reject) => {
+          const win = iframeRef.current?.contentWindow;
+          if (!win) {
+            reject(new Error('Preview frame unavailable.'));
+            return;
+          }
+          const requestId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `hit-${Date.now()}`;
+          const timer = window.setTimeout(() => {
+            window.removeEventListener('message', onMessage);
+            reject(new Error('Preview hit-test timed out.'));
+          }, 1500);
+          function onMessage(event: MessageEvent) {
+            const data = event.data as { type?: string; frameId?: string; requestId?: string; stack?: unknown; containedElements?: unknown } | null;
+            if (!data || data.type !== 'proto-canvas-v2:hit-test-result' || data.frameId !== frameId || data.requestId !== requestId) return;
+            window.clearTimeout(timer);
+            window.removeEventListener('message', onMessage);
+            resolve({
+              stack: (Array.isArray(data.stack) ? data.stack : []) as import('../annotations').AnnotationHitSnapshot[],
+              containedElements: Array.isArray(data.containedElements) ? (data.containedElements as string[]) : [],
+            });
+          }
+          window.addEventListener('message', onMessage);
+          postToIframe({ type: 'proto-canvas-v2:hit-test', requestId, x: point.x, y: point.y, ...(area ? { area } : {}) });
+        });
       },
       getIframeElement() {
         return iframeRef.current;

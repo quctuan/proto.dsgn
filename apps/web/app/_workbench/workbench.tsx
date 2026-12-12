@@ -1433,6 +1433,15 @@ export function Workbench({
     [isReactScreen],
   );
 
+  // Ask the in-frame sensor to hit-test for annotation when the React preview
+  // iframe is isolated (opaque origin) and its DOM cannot be read directly.
+  const probePreviewHitTest = useCallback(
+    (point: { x: number; y: number }, area?: { left: number; top: number; width: number; height: number }) =>
+      reactPreviewRef.current?.probeHitTest(point, area)
+      ?? Promise.reject(new Error('Preview frame unavailable.')),
+    [],
+  );
+
   const createAnnotation = useCallback(
     (draft: {
       screen?: Screen;
@@ -2089,6 +2098,7 @@ export function Workbench({
                     active={previewAnnotating}
                     onActivate={startAnnotating}
                     getIframe={getActivePreviewIframe}
+                    probeHitTest={isReactScreen ? probePreviewHitTest : undefined}
                     canSelectText={!(cloud && isReactScreen)}
                     filePath={currentFile}
                     source={files[currentFile] ?? ''}

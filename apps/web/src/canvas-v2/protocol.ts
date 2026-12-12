@@ -38,6 +38,25 @@ export interface ClickModifiers {
   altKey: boolean;
 }
 
+/** Element snapshot reported by the in-frame sensor for host annotation hit-tests. */
+export interface AnnotationHitItem {
+  oid?: string;
+  tagName: string;
+  className: string;
+  label: string;
+  cssSelector: string;
+  componentName?: string;
+  rect: RectBox;
+  computedStyles: {
+    fontSize: string;
+    color: string;
+    backgroundColor: string;
+    padding: string;
+    margin: string;
+    display: string;
+  };
+}
+
 export type SensorToHostMessage =
   | {
       type: 'proto-canvas-v2:ready';
@@ -75,6 +94,13 @@ export type SensorToHostMessage =
       type: 'proto-canvas-v2:inline-text-cancel';
       frameId: string;
       oid: string;
+    }
+  | {
+      type: 'proto-canvas-v2:hit-test-result';
+      frameId: string;
+      requestId: string;
+      stack: AnnotationHitItem[];
+      containedElements: string[];
     };
 
 export type HostToSensorMessage =
@@ -98,7 +124,15 @@ export type HostToSensorMessage =
       };
     }
   | { type: 'proto-canvas-v2:clear-optimistic'; frameId: string; oid?: string }
-  | { type: 'proto-canvas-v2:set-freeze'; frameId: string; frozen: boolean };
+  | { type: 'proto-canvas-v2:set-freeze'; frameId: string; frozen: boolean }
+  | {
+      type: 'proto-canvas-v2:hit-test';
+      frameId: string;
+      requestId: string;
+      x: number;
+      y: number;
+      area?: { left: number; top: number; width: number; height: number };
+    };
 
 export function isSensorToHostMessage(data: unknown): data is SensorToHostMessage {
   return (

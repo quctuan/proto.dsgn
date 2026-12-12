@@ -25,10 +25,12 @@ import { AnnotationComposer } from './AnnotationComposer';
 import { AnnotationCopyButton } from './AnnotationCopyButton';
 import { formatAnnotationMarkdown } from './format-handoff';
 import {
+  annotationTargetFromHit,
   describeElementSmart,
   extractElementAnnotationTarget,
   extractElementsInArea,
   setDocumentAnimationFreeze,
+  type AnnotationHitSnapshot,
 } from './freeze';
 import type {
   AnnotationCaptureMode,
@@ -70,6 +72,8 @@ export interface AnnotationCanvasOverlayProps {
   onActivate?: () => void;
   /** Resolves the live preview iframe element (works for both HTML and React+Tailwind previews). */
   getIframe: () => HTMLIFrameElement | null;
+  /** Ask the in-frame sensor to hit-test when the iframe DOM is inaccessible (isolated React preview). */
+  probeHitTest?: (point: { x: number; y: number }, area?: { left: number; top: number; width: number; height: number }) => Promise<{ stack: AnnotationHitSnapshot[]; containedElements: string[] }>;
   filePath: string;
   route?: string;
   readOnly?: boolean;
@@ -112,6 +116,7 @@ export function AnnotationCanvasOverlay({
   active = true,
   onActivate,
   getIframe,
+  probeHitTest,
   filePath,
   route = filePath,
   readOnly = false,
@@ -341,19 +346,70 @@ export function AnnotationCanvasOverlay({
 
   const inspectElementAt = (clientX: number, clientY: number) => {
     const iframe = getIframe();
-    const doc = iframe?.contentDocument;
+    let doc: Document | null = null;
+    try {
+      doc = iframe?.contentDocument ?? null;
+    } catch {
+      doc = null;
+    }
     if (!iframe || !doc) return null;
     const iframeRect = iframe.getBoundingClientRect();
     const x = clientX - iframeRect.left;
     const y = clientY - iframeRect.top;
-    const el = doc.elementFromPoint(x, y);
+    let el: Element | null = null;
+    try {
+      el = doc.elementFromPoint(x, y);
+    } catch {
+      return null;
+    }
     if (!el || el === doc.documentElement || el === doc.body) return null;
     return { doc, el, iframeRect };
   };
 
-  const pinElementAt = (x: number, y: number, clientX: number, clientY: number) => {
+  /** True when the preview DOM can be read directly (same-origin / non-isolated). */
+  const canAccessIframeDom = () => {
+    const iframe = getIframe();
+    if (!iframe) return false;
+    try {
+      const doc = iframe.contentDocument;
+      return Boolean(doc?.body);
+    } catch {
+      return false;
+    }
+  };
+
+  /** Default sensor probe: posts a hit-test request into the preview iframe and awaits its reply. */
+  const defaultProbeHitTest = (point: { x: number; y: number }, area?: { left: number; top: number; width: number; height: number }) =>
+    new Promise<{ stack: AnnotationHitSnapshot[]; containedElements: string[] }>((resolve, reject) => {
+      const win = getIframe()?.contentWindow;
+      if (!win) {
+        reject(new Error('Preview frame unavailable.'));
+        return;
+      }
+      const requestId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `hit-${Date.now()}`;
+      const timer = window.setTimeout(() => {
+        window.removeEventListener('message', onMessage);
+        reject(new Error('Preview hit-test timed out.'));
+      }, 1500);
+      function onMessage(event: MessageEvent) {
+        const data = event.data as { type?: string; requestId?: string; stack?: unknown; containedElements?: unknown } | null;
+        if (!data || data.type !== 'proto-canvas-v2:hit-test-result' || data.requestId !== requestId) return;
+        window.clearTimeout(timer);
+        window.removeEventListener('message', onMessage);
+        resolve({
+          stack: (Array.isArray(data.stack) ? data.stack : []) as AnnotationHitSnapshot[],
+          containedElements: Array.isArray(data.containedElements) ? (data.containedElements as string[]) : [],
+        });
+      }
+      window.addEventListener('message', onMessage);
+      win.postMessage({ type: 'proto-canvas-v2:hit-test', requestId, x: point.x, y: point.y, ...(area ? { area } : {}) }, '*');
+    });
+
+  const effectiveProbe = probeHitTest ?? defaultProbeHitTest;
+
+  const pinElementAt = async (x: number, y: number, clientX: number, clientY: number) => {
     const absY = y + scrollTop;
-    const inspected = inspectElementAt(clientX, clientY);
+    const inspected = canAccessIframeDom() ? inspectElementAt(clientX, clientY) : null;
     let target: UIAnnotationTarget;
 
     if (inspected) {
@@ -362,6 +418,18 @@ export function AnnotationCanvasOverlay({
         source,
         viewport: makeViewport(),
       });
+    } else if (effectiveProbe) {
+      const hit = await effectiveProbe({ x, y }).catch(() => null);
+      const top = hit?.stack[0];
+      target = top ? annotationTargetFromHit(top, { filePath, source, viewport: makeViewport() }) : {
+        filePath,
+        elementLabel: 'canvas',
+        cssSelector: 'canvas',
+        tailwindClasses: [],
+        computedStyles: { fontSize: '', color: '', backgroundColor: '', padding: '', margin: '', display: '' },
+        boundingBox: { x: Math.round(x), y: Math.round(y), width: 0, height: 0 },
+        viewport: makeViewport(),
+      };
     } else {
       target = {
         filePath,
@@ -431,6 +499,10 @@ export function AnnotationCanvasOverlay({
     }
 
     if (draft) return;
+    if (!canAccessIframeDom()) {
+      setHoverBox(null);
+      return;
+    }
     const inspected = inspectElementAt(event.clientX, event.clientY);
     if (!inspected) {
       setHoverBox(null);
@@ -446,7 +518,7 @@ export function AnnotationCanvasOverlay({
     });
   };
 
-  const handleSurfacePointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
+  const handleSurfacePointerUp = async (event: React.PointerEvent<HTMLDivElement>) => {
     const origin = pointerOriginRef.current;
     pointerOriginRef.current = null;
     try {
@@ -478,10 +550,12 @@ export function AnnotationCanvasOverlay({
       const absTop = top + scrollTop;
       const pinX = left + width;
       const pinY = absTop;
-      const doc = getIframe()?.contentDocument;
+      const doc = canAccessIframeDom() ? getIframe()?.contentDocument : null;
       const containedElements = doc
         ? extractElementsInArea(doc, { left, top, width, height })
-        : [];
+        : effectiveProbe
+          ? (await effectiveProbe({ x: left, y: top }, { left, top, width, height }).catch(() => null))?.containedElements ?? []
+          : [];
 
       setDraft({
         mode: 'area',
@@ -515,7 +589,7 @@ export function AnnotationCanvasOverlay({
       return;
     }
 
-    pinElementAt(endPt.x, endPt.y, event.clientX, event.clientY);
+    void pinElementAt(endPt.x, endPt.y, event.clientX, event.clientY);
   };
 
   const cancelCapture = () => {
@@ -560,7 +634,7 @@ export function AnnotationCanvasOverlay({
             if (draft) return;
             event.preventDefault();
             const rect = event.currentTarget.getBoundingClientRect();
-            pinElementAt(rect.width / 2, rect.height / 2, rect.left + rect.width / 2, rect.top + rect.height / 2);
+            void pinElementAt(rect.width / 2, rect.height / 2, rect.left + rect.width / 2, rect.top + rect.height / 2);
           }}
           onPointerCancel={cancelCapture}
           onLostPointerCapture={() => { if (pointerOriginRef.current) cancelCapture(); }}
