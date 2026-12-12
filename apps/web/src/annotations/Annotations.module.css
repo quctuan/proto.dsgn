@@ -709,6 +709,33 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
+  align-items: stretch;
+}
+
+/* Both footer actions share ONE shadcn size/typography token set so they can
+   never drift apart again: same height (36px), padding, font and radius.
+   The secondary button was previously a bespoke 30px style while the primary
+   composed proto-ui's 36px button, which made the pair visibly unequal. */
+.footerRow .secondaryBtn,
+.footerRow .sendBatchButton {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--ui-radius, 8px);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.footerRow .secondaryBtn span,
+.footerRow .sendBatchButton span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sendBatchButton {
@@ -716,15 +743,8 @@
 }
 
 .footerRow .sendBatchButton {
-  min-height: 30px;
-  min-width: 0;
   gap: 5px;
-  padding-inline: 6px;
   color: var(--ui-primary-foreground);
-  font-size: 11.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: normal;
 }
 
 .sendBatchButton[data-state='open'] {

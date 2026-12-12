@@ -393,7 +393,7 @@ export function WorkbenchPageSwitcher({
             <Button className={`${ui.button} ${ui.ghost}`} aria-disabled={busy || undefined} onClick={() => {
               if (!saving.current) { returnToAction(); setEdit(null); }
             }}>Cancel</Button>
-            <Button type="submit" className={`${ui.button} ${ui.primary}`} aria-disabled={busy || undefined}>
+            <Button type="submit" className={`${ui.button} ${ui.primary} ${styles.primaryButton}`} aria-disabled={busy || undefined}>
               {editLabel}
             </Button>
           </div>

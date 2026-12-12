@@ -174,6 +174,9 @@ function readSlot<T>() {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
+    publish(value: PageRead<T>) {
+      publish(value);
+    },
     read(load: () => Promise<T>, refresh = false): Promise<T> {
       if (!refresh && pending) return pending;
       if (!refresh && state.status === 'ready') return Promise.resolve(state.value as T);
@@ -242,6 +245,9 @@ export function createWorkbenchPagesClient({
     content.set(pageId, slot);
     return slot;
   }
+  function contentSlotOrNull(pageId: string) {
+    return content.get(pageId);
+  }
   function pruneContent() {
     const inactive = [...content].filter(([, slot]) => !slot.pinned());
     for (const [pageId] of inactive.slice(0, -2)) content.delete(pageId);
@@ -299,14 +305,48 @@ export function createWorkbenchPagesClient({
         await refreshChange(pageId).catch(() => {});
         throw new Error('Could not verify the Page update. Reload and try again.');
       }
+      // Desktop mirror is fire-and-forget background work; it must never block
+      // the change from resolving (see mirror()).
       mirror(pageId);
-      const refreshes = [refreshChange(pageId)];
-      if ((command.operation === 'archive' || command.operation === 'restore') && content.has(command.pageId)) {
-        refreshes.push(readContent(command.pageId, true));
+      // Optimistically fold the receipt into the cached slot so callers do NOT
+      // pay a full refetch (the whole revision history) after every mutation.
+      // The server already returned the new version/head; only the fields the
+      // receipt does not carry stay stale until the next read/realtime event.
+      // For index commands the receipt carries no page list, so refresh the
+      // (small) index only — never the page content.
+      if (pageId !== undefined) {
+        const slot = contentSlotOrNull(pageId);
+        const cached = slot?.snapshot().value;
+        if (cached && 'pageVersion' in receipt) {
+          // For 'commit' the client sent the new snapshot, so fold it into the
+          // cache (next save then starts from the right head without a read).
+          // For 'restore-revision' the snapshot lives server-side only; keep
+          // the cached revisions and let the background refresh replace them.
+          const revisions = command.operation === 'commit'
+            ? [...cached.revisions.filter(r => r.id !== receipt.headRevisionId), {
+                id: receipt.headRevisionId, label: command.label, snapshot: command.snapshot,
+              }]
+            : cached.revisions;
+          slot!.publish({ status: 'ready', value: { ...cached, version: receipt.pageVersion, headRevisionId: receipt.headRevisionId, revisions }, error: undefined });
+        }
+      } else {
+        await Promise.allSettled([readIndex(true)]);
       }
-      // The server has written the change. Read failure is visible on the slot;
-      // returning the receipt lets callers retain the committed revision identity.
-      await Promise.allSettled(refreshes);
+      if ((command.operation === 'archive' || command.operation === 'restore')
+        && content.has(command.pageId) && command.operation === 'archive') {
+        // Archived page content is no longer displayed as editable head; drop
+        // its slot so a later restore re-reads instead of serving stale head.
+        content.delete(command.pageId);
+      }
+      // The server has written the change; returning the receipt now keeps the
+      // UI responsive instead of blocking on a full history refetch. The cache
+      // already reflects the receipt (and, for commit, the sent snapshot);
+      // realtime delivers the authoritative copy, and the version fence on the
+      // next save guards against any drift. Only restore-revision needs the
+      // server-side snapshot, so only it schedules a background refresh.
+      if (pageId !== undefined && command.operation === 'restore-revision') {
+        void refreshChange(pageId).catch(() => {});
+      }
       return receipt;
     } catch (error) {
       if (error instanceof WorkbenchPagesRequestError && error.code === 'PAGE_VERSION_CONFLICT') {
@@ -370,6 +410,9 @@ export function createWorkbenchPagesClient({
         const value = index.snapshot().value;
         if (value?.mode !== 'pages' || value.index.version !== change.version) {
           void readIndex(true).catch(() => {});
+          // Mirror only the index flip locally; do NOT re-download every
+          // page's full history. The changed page arrives via its own
+          // page:<id> realtime event and is mirrored then.
           mirror();
         }
         return;

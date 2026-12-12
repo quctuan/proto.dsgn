@@ -102,6 +102,25 @@ describe('Workbench Pages client', () => {
     expect(displayedPageRevision(updated, 1)?.snapshot.files[entry]).toBe(pageB + ':0');
   });
 
+  it('folds a commit receipt into the cache without a blocking refetch', async () => {
+    const api = transport();
+    const client = createWorkbenchPagesClient({ projectId: project, canManage: true, transport: api });
+    const current = await client.readContent(pageB);
+    const readsBefore = api.readContent.mock.calls.length;
+    const receipt = await client.saveDocument('board', { moved: true }, pageContentFence(current));
+    expect(receipt.headRevisionId).toBe(2);
+    // The mutation must resolve from the receipt + the snapshot the client
+    // itself sent, not by re-downloading the whole revision history first.
+    // A background refresh may follow, but the cached head is already correct
+    // synchronously after the await.
+    const cached = client.contentSnapshot(pageB).value!;
+    expect(cached.version).toBe(version2);
+    expect(cached.headRevisionId).toBe(2);
+    expect(displayedPageRevision(cached, null)?.snapshot.board).toEqual({ moved: true });
+    expect(displayedPageRevision(cached, 1)?.snapshot.files[entry]).toBe(pageB + ':0');
+    expect(api.readContent.mock.calls.length).toBe(readsBefore);
+  });
+
   it('refreshes the conflicting Page while keeping the original fence and untouched Pages', async () => {
     const api = transport();
     const client = createWorkbenchPagesClient({ projectId: project, canManage: true, transport: api });

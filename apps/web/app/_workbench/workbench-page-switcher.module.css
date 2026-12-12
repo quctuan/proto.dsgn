@@ -6,10 +6,15 @@
 }
 
 .root .trigger {
-  block-size: auto;
+  /* Same 36px height + 12px font as the Annotations footer actions so the
+     Pages trigger and the footer buttons align on one baseline/rail. */
+  block-size: 36px;
+  min-block-size: 36px;
   max-inline-size: min(14rem, 100%);
-  padding: 6px 10px 6px 12px;
+  padding: 0 10px 0 12px;
+  font-size: 12px;
   font-weight: 600;
+  line-height: 1.25;
   transform: none;
 }
 
@@ -36,12 +41,43 @@
   inset-inline-start: clamp(8px, var(--pages-anchor-start, 8px), calc(100vw - var(--pages-width) - 8px));
   inset-block-end: calc(100vh - var(--pages-space-above, 100vh) + 8px);
   inline-size: var(--pages-width);
-  max-block-size: min(26rem, calc(var(--pages-space-above, 100vh) - 16px));
+  /* Size to content: the panel must never stretch to fill the space above the
+     trigger (a previous `max-block-size` computed from a stale/missing
+     --pages-space-above made it cover the whole canvas). Cap at the available
+     space and at 26rem, shrink-to-fit otherwise, and scroll only the list. */
+  max-block-size: min(26rem, calc(var(--pages-space-above, 100dvh) - 16px));
   padding: 8px;
   border-radius: calc(var(--ui-radius) + 8px);
-  overflow: auto;
+  overflow: hidden;
   overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
   font: 400 .875rem/1.4 var(--proto-font-sans, var(--sans, sans-serif));
+}
+
+.panel .list {
+  overflow-y: auto;
+  min-block-size: 0;
+  overscroll-behavior: contain;
+}
+
+/* The primary submit button must keep its shadcn polarity (light surface,
+   dark label). The shared @open-design/components Button styles that also
+   land on this element set `color: var(--bg)` on a light background, which
+   made the label white-on-white and invisible. Pin the token pair here so
+   the label is always legible regardless of component/global overrides. */
+.panel .nameForm .primaryButton {
+  background: var(--ui-primary);
+  color: var(--ui-primary-foreground);
+  border-color: transparent;
+}
+
+.panel .nameForm .primaryButton:hover:not(:disabled, [aria-disabled='true']) {
+  background: var(--ui-primary-hover);
+}
+
+.panel .nameForm .primaryButton:active:not(:disabled, [aria-disabled='true']) {
+  background: var(--ui-primary-pressed);
 }
 
 .panel:focus-visible {
@@ -111,6 +147,17 @@
 .row[data-drop='before']::after { inset-block-start: 0; }
 .row[data-drop='after']::after { inset-block-end: 0; }
 
+/* Hover/active fill must cover the WHOLE row (grip + name + actions), not just
+   the name button inside it. Previously only .pageButton got the hover
+   background, so the grip/⋮ ends stayed transparent and the highlight looked
+   clipped mid-row. The fill now lives on .row; the inner button stays
+   transparent and only darkens on :active. */
+@media (hover: hover) {
+  .row:hover:not(:has([aria-disabled='true']:hover)) { background: var(--ui-accent); }
+}
+
+.row:has(> .pageButton:active:not([aria-disabled='true'])) { background: var(--ui-pressed); }
+
 .grip {
   display: grid;
   flex: 0 0 32px;
@@ -166,12 +213,9 @@
   outline-offset: -2px;
 }
 
-@media (hover: hover) {
-  .panel .pageButton:hover:not([aria-disabled='true']) { background: var(--ui-accent); }
-}
-
+/* The row owns the hover fill (see .row:hover above); the name button itself
+   stays transparent so grip/actions share the same hover box. */
 .panel .pageButton:active:not([aria-disabled='true']) {
-  background: var(--ui-pressed);
   transform: none;
 }
 

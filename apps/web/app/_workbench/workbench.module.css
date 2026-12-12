@@ -266,7 +266,12 @@
 .localError { margin: 0 0 8px; padding: 8px 12px; color: #ffcf9f; background: #29211d; border-radius: 6px; font-size: 12px; }
 
 
-.pageSwitcher { position: absolute; inset-inline-start: 12px; inset-block-end: 12px; z-index: 5; }
+/* The Pages trigger follows the Annotations panel column: it anchors to the
+   same wrapper inset (12px = workspace gap) and sits on the same bottom rail
+   as the Annotations footer actions, so the two controls read as one aligned
+   row across the stage edge instead of floating at unrelated offsets. */
+.pageSwitcher { position: absolute; inset-inline-start: 12px; inset-block-end: 12px; z-index: 5; display: flex; align-items: stretch; }
+.pageSwitcher > * { display: flex; align-items: stretch; }
 .pageState { flex: 1; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
 .pageState p { margin: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
 .pageDialogActions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
