@@ -569,6 +569,66 @@ describe('Preview annotation against an isolated (cross-origin) React iframe', (
       oid: 'src/App.tsx:10:20',
     });
   });
+
+  it('shows the sensor-reported element highlight on hover when the iframe DOM is inaccessible', async () => {
+    const fakeWindow = { postMessage: vi.fn() };
+    const fakeIframe = document.createElement('iframe');
+    Object.defineProperty(fakeIframe, 'contentDocument', { value: null, configurable: true });
+    Object.defineProperty(fakeIframe, 'contentWindow', { value: fakeWindow, configurable: true });
+
+    render(
+      <AnnotationCanvasOverlay
+        active
+        getIframe={() => fakeIframe}
+        filePath="src/App.tsx"
+        annotations={[]}
+        activeId={null}
+        frozen={false}
+        onToggleFreeze={vi.fn()}
+        onSelectAnnotation={vi.fn()}
+        onCreateAnnotation={vi.fn()}
+        onUpdateStatus={vi.fn()}
+        onDeleteAnnotation={vi.fn()}
+        onSendToAI={vi.fn()}
+      />,
+    );
+
+    const layer = screen.getByTestId('annotation-capture-layer');
+    vi.spyOn(layer, 'getBoundingClientRect').mockReturnValue({
+      x: 0, y: 0, left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, toJSON: () => ({}),
+    } as DOMRect);
+    fireEvent.pointerMove(layer, { clientX: 44, clientY: 16, pointerId: 1 });
+
+    const probe = fakeWindow.postMessage.mock.calls.find(
+      ([message]) => (message as { type?: string })?.type === 'proto-canvas-v2:hit-test',
+    );
+    expect(probe).toBeTruthy();
+    const requestId = (probe?.[0] as { requestId: string }).requestId;
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: {
+          type: 'proto-canvas-v2:hit-test-result',
+          requestId,
+          stack: [{
+            oid: 'src/App.tsx:10:20',
+            tagName: 'button',
+            className: 'px-4 py-2 bg-neutral-900',
+            label: 'button "Create report"',
+            cssSelector: 'main > button',
+            componentName: 'Button',
+            rect: { x: 4, y: 6, width: 40, height: 20 },
+            computedStyles: {
+              fontSize: '14px', color: 'rgb(10, 10, 10)', backgroundColor: 'rgb(23, 23, 23)',
+              padding: '8px', margin: '0px', display: 'inline-flex',
+            },
+          }],
+          containedElements: [],
+        },
+      }));
+    });
+
+    expect(await screen.findByText('button "Create report"')).toBeInTheDocument();
+  });
 });
 
 describe("Sprint 4 — Annotation tools and inline editing", () => {

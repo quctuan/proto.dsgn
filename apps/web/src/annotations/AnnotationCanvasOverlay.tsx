@@ -145,6 +145,7 @@ export function AnnotationCanvasOverlay({
   const activateRef = useRef<HTMLButtonElement>(null);
   const wasActive = useRef(active);
   const pointerOriginRef = useRef<{ x: number; y: number; dragged: boolean } | null>(null);
+  const hoverProbeRef = useRef(0);
   const [size, setSize] = useState({ width: 0, height: 0, documentHeight: 0 });
   const [hoverBox, setHoverBox] = useState<{
     x: number;
@@ -500,7 +501,21 @@ export function AnnotationCanvasOverlay({
 
     if (draft) return;
     if (!canAccessIframeDom()) {
-      setHoverBox(null);
+      // Isolated iframe: ask the in-frame sensor what element is under the cursor.
+      const probeId = ++hoverProbeRef.current;
+      void effectiveProbe({ x: pt.x, y: pt.y }).then(hit => {
+        if (hoverProbeRef.current !== probeId || pointerOriginRef.current) return;
+        const top = hit.stack[0];
+        setHoverBox(top ? {
+          x: top.rect.x,
+          y: top.rect.y,
+          width: top.rect.width,
+          height: top.rect.height,
+          label: top.label,
+        } : null);
+      }).catch(() => {
+        if (hoverProbeRef.current === probeId) setHoverBox(null);
+      });
       return;
     }
     const inspected = inspectElementAt(event.clientX, event.clientY);
@@ -643,6 +658,7 @@ export function AnnotationCanvasOverlay({
           onPointerMove={handleSurfacePointerMove}
           onPointerUp={handleSurfacePointerUp}
           onPointerLeave={() => {
+            hoverProbeRef.current += 1;
             if (!pointerOriginRef.current) setHoverBox(null);
           }}
           onWheel={(event) => {
