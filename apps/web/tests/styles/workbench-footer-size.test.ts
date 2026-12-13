@@ -84,6 +84,15 @@ describe('Pages switcher row hover + popup + primary label', () => {
     expect(clean).toMatch(/\.row:hover:not\(:has\([^)]*aria-disabled[^{]*\{[^}]*background:\s*var\(--ui-accent\)/);
     // The inner name button must stay transparent so grip/actions share it.
     expect(decl(switcherCss, '.panel .pageButton', 'background')).toBe('transparent');
+    // …including on hover/active: the shared Button component paints its own
+    // light hover background, which must be explicitly defeated here —
+    // otherwise only the name box lights up and its label washes out.
+    expect(switcherCss.replace(/\/\*[\s\S]*?\*\//g, '')).toMatch(
+      /\.panel \.pageButton:hover:not\(:disabled, \[aria-disabled='true'\]\)\s*\{[^}]*background:\s*transparent/,
+    );
+    expect(switcherCss.replace(/\/\*[\s\S]*?\*\//g, '')).toMatch(
+      /\.panel \.pageButton:active:not\(:disabled, \[aria-disabled='true'\]\)\s*\{[^}]*background:\s*transparent/,
+    );
   });
 
   it('sizes the panel to content and only scrolls the list', () => {

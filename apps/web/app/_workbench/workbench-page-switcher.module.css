@@ -192,6 +192,25 @@
 .pageButton[aria-current='page'] { font-weight: 650; }
 .pageButton[aria-disabled='true'] { cursor: default; }
 
+/* The shared @open-design/components Button still paints its OWN hover/active
+   background (light --bg-subtle) on this button. With the row-level fill that
+   produced a bright box only behind the name while grip/⋮ stayed dark — and
+   the light background made the light label unreadable (exactly the reported
+   screenshot). The row owns hover; the button must never paint itself. */
+@media (hover: hover) {
+  .panel .pageButton:hover:not(:disabled, [aria-disabled='true']) {
+    background: transparent;
+    border-color: transparent;
+    color: var(--ui-popover-foreground);
+  }
+}
+
+.panel .pageButton:active:not(:disabled, [aria-disabled='true']) {
+  background: transparent;
+  color: var(--ui-popover-foreground);
+  transform: none;
+}
+
 .pageName {
   min-inline-size: 0;
   overflow-wrap: anywhere;
