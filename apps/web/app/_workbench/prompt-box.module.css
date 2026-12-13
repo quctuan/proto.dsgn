@@ -9,31 +9,13 @@
 /* Glisse glass surface (creation chat box): let the material show through
    instead of the solid raised fill; keep the border/radius from .root. */
 .root[data-glass] { background: transparent; border-color: color-mix(in srgb, var(--ui-foreground, #fff) 22%, transparent); --lg-glass: rgb(30 33 40 / .56); --lg-blur: 14px; }
-/* Smooth border beam for the glass box: a soft-blue gradient band travels
-   the border via a masked ::after. A single registered-angle animation on
-   the border layer only — no bloom element repainting over the glass
-   backdrop-filter, which is what made the library beam smear at corners.
-   Falls back to a static border highlight where @property is unsupported. */
-@property --prompt-beam-angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
-.beamWrapGlass { position: relative; }
-.beamWrapGlass:has(> .root[data-beam-active])::after {
-  content: ''; position: absolute; inset: 0; border-radius: 17px; padding: 1.5px;
-  pointer-events: none;
-  background: conic-gradient(from var(--prompt-beam-angle),
-    transparent 0deg, transparent 250deg,
-    rgb(90 200 240 / .12) 275deg, rgb(110 205 245 / .55) 300deg,
-    rgb(165 228 255 / .95) 325deg,
-    rgb(110 205 245 / .55) 350deg, rgb(90 200 240 / .12) 360deg);
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor; mask-composite: exclude;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  opacity: min(1, var(--beam-strength, .72));
-  animation: prompt-beam-spin 3.6s linear infinite;
-}
-@keyframes prompt-beam-spin { to { --prompt-beam-angle: 360deg; } }
-@media (prefers-reduced-motion: reduce) {
-  .beamWrapGlass:has(> .root[data-beam-active])::after { animation: none; opacity: 0; }
-}
+/* The glass box keeps the library BorderBeam, but its own pseudo-elements
+   (rim light, specular) sit above the beam layer and smear the travel at the
+   corners. Lift the beam above the glass surface and mute the specular
+   sheen so the soft-blue node reads as one smooth circuit around the border. */
+.beamWrapGlass [data-beam]::before, .beamWrapGlass [data-beam]::after { z-index: 3; }
+.beamWrapGlass [data-beam] [data-beam-bloom] { opacity: .35; }
+.beamWrapGlass .root[data-glass] { --lg-rim-shine: .12; }
 .field { position: relative; padding: var(--prompt-box-inset, 13px) var(--prompt-box-inset, 12px) 0; }
 .fieldInner { position: relative; overflow: hidden; }
 .placeholder { pointer-events: none; position: absolute; inset: 0 0 auto; display: grid; color: var(--muted); line-height: 24px; }

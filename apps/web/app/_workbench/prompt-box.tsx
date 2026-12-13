@@ -383,9 +383,9 @@ function PromptBox({
 
     return (
         <BorderBeam
-            active={focused && !disabled && !reduced && !glass}
+            active={focused && !disabled && !reduced}
             size="md"
-            colorVariant="mono"
+            colorVariant={glass ? 'ice' : 'mono'}
             staticColors
             theme="dark"
             borderRadius={17}
@@ -402,8 +402,6 @@ function PromptBox({
             data-charging={charging || undefined}
             data-disabled={disabled || undefined}
             className={[styles.root, className].filter(Boolean).join(" ")}
-            data-beam-active={glass && focused && !disabled && !reduced ? '' : undefined}
-            style={{ '--beam-strength': beamStrength } as React.CSSProperties}
             onFocus={(event) => {
                 onRootFocus?.(event)
                 setFocused(true)
