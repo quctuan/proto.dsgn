@@ -1278,8 +1278,10 @@
 .backdrop {
   position: fixed;
   inset: 0;
-  z-index: 100;
-  background: rgba(10, 14, 20, 0.55);
+  z-index: 1500;
+  background: var(--scrim-tint, rgba(0, 0, 0, 0.62));
+  -webkit-backdrop-filter: var(--scrim-backdrop, blur(12px) saturate(1.1));
+  backdrop-filter: var(--scrim-backdrop, blur(12px) saturate(1.1));
   display: grid;
   place-items: center;
 }

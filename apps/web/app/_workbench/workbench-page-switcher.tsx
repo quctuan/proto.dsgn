@@ -626,13 +626,13 @@ export function WorkbenchPageSwitcher({
           {archiveError || (!archiveAvailable && !busy ? 'Keep at least one active Page. Refresh Pages if this list has changed.' : '')}
         </p>
         <div className={styles.formActions}>
-          <Button autoFocus className={`${ui.button} ${ui.ghost}`} aria-disabled={busy || undefined}
+          <button type="button" autoFocus className={`${ui.button} ${ui.outline} ${styles.cancelButton}`} aria-disabled={busy || undefined}
             onClick={() => {
               if (saving.current) return;
               focusAfterSave.current = 'action';
               setArchive(null);
-            }}>Cancel</Button>
-          <Button className={`${ui.button} ${ui.destructive}`} aria-disabled={busy || !archiveAvailable || undefined}
+            }}>Cancel</button>
+          <button type="button" className={`${ui.button} ${ui.destructive} ${styles.deleteButton}`} aria-disabled={busy || !archiveAvailable || undefined}
             aria-busy={busy || undefined}
             onClick={() => {
               if (!archiveAvailable || saving.current) return;
@@ -643,7 +643,7 @@ export function WorkbenchPageSwitcher({
                   setArchive(null);
                   setAnnouncement(`Deleted ${archivePage.name}.`);
                 });
-            }}>Delete Page</Button>
+            }}>Delete Page</button>
         </div>
       </Dialog>}
     </div>

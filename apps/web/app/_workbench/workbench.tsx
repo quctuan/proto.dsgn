@@ -2548,13 +2548,14 @@ export function Workbench({
         </aside>
       </div>
       {draftDecision && <Dialog role="alertdialog" inertBackground closeOnBackdrop={false} closeOnEscape
-        ariaLabelledBy={draftDialogId} ariaDescribedBy={draftDialogId + '-copy'} onClose={() => draftDecision.resolve('cancel')}>
+        ariaLabelledBy={draftDialogId} ariaDescribedBy={draftDialogId + '-copy'} className={styles.confirmDialog}
+        onClose={() => draftDecision.resolve('cancel')}>
           <h2 id={draftDialogId}>Unsaved Page changes</h2>
           <p id={draftDialogId + '-copy'}>Save or discard your changes before leaving this view.</p>
           <div className={styles.pageDialogActions}>
-            <ArcButton autoFocus variant="ghost" onClick={() => draftDecision?.resolve('cancel')}>Cancel</ArcButton>
-            <ArcButton variant="secondary" onClick={() => draftDecision?.resolve('discard')}>Discard</ArcButton>
-            <ArcButton onClick={() => draftDecision?.resolve('save')}>Save</ArcButton>
+            <button type="button" autoFocus className={styles.dialogGhost} onClick={() => draftDecision?.resolve('cancel')}>Cancel</button>
+            <button type="button" className={styles.dialogOutline} onClick={() => draftDecision?.resolve('discard')}>Discard</button>
+            <button type="button" className={styles.dialogPrimary} onClick={() => draftDecision?.resolve('save')}>Save</button>
           </div>
       </Dialog>}
       <div className={styles.notice} role="status">{notice}</div>

@@ -19,6 +19,8 @@
 
 .picker::backdrop {
   background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .content {

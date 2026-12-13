@@ -98,7 +98,7 @@
 .fields textarea { resize: vertical; min-height: 110px; max-height: 40dvh; line-height: 1.5; }
 .fields p { margin: 0; color: var(--flow-muted); line-height: 1.5; text-wrap: pretty; }
 .dialog { width: min(540px, calc(100vw - 32px)); padding: 18px; border: 1px solid var(--flow-border); border-radius: 14px; background: var(--flow-surface); color: var(--flow-text); overscroll-behavior: contain; }
-.dialog::backdrop { background: #0008; }
+.dialog::backdrop { background: var(--scrim-tint, rgba(0, 0, 0, 0.62)); -webkit-backdrop-filter: var(--scrim-backdrop, blur(12px) saturate(1.1)); backdrop-filter: var(--scrim-backdrop, blur(12px) saturate(1.1)); }
 .dialogActions { justify-content: end; }
 .changes { max-height: 42dvh; overflow: auto; overscroll-behavior: contain; padding-inline-start: 22px; margin: 0; }
 .changes li { padding: 4px 0; overflow-wrap: anywhere; }

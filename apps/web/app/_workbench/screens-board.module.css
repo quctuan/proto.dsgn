@@ -327,7 +327,7 @@
 .addForm button[type="submit"] { color: var(--accent); padding: 4px 7px; background: var(--accent-surface); border: 0; border-radius: 5px; }
 .hint { background: var(--surface); border-radius: 5px; padding: 5px 8px; white-space: nowrap; }
 .exportDialog { width: min(470px, calc(100vw - 28px)); max-height: calc(100dvh - 28px); overflow: auto; overscroll-behavior: contain; color: var(--text); background: var(--surface); border: 1px solid var(--stroke); border-radius: 14px; padding: 18px; box-shadow: 0 20px 50px #0008; }
-.exportDialog::backdrop { background: #08090bd0; }
+.exportDialog::backdrop { background: var(--scrim-tint, rgba(0, 0, 0, 0.62)); -webkit-backdrop-filter: var(--scrim-backdrop, blur(12px) saturate(1.1)); backdrop-filter: var(--scrim-backdrop, blur(12px) saturate(1.1)); }
 .exportDialog header { display: flex; align-items: center; gap: 9px; }
 .exportDialog h2 { margin: 0; font-size: 16px; text-wrap: balance; }
 .exportDialog form { margin-left: auto; }

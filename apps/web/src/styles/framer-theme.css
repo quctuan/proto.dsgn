@@ -64,4 +64,13 @@ body { font-family: var(--sans, 'Be Vietnam Pro', -apple-system, BlinkMacSystemF
   --workbench-control-stroke: #666666;
   --workbench-ink: #ffffff;
   --workbench-muted: #a3a3a3;
+  --scrim-tint: rgba(0, 0, 0, 0.62);
+  --scrim-backdrop: blur(12px) saturate(1.1);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --scrim-tint: rgba(0, 0, 0, 0.82);
+    --scrim-backdrop: none;
+  }
 }

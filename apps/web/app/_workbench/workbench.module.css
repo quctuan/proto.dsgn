@@ -264,6 +264,20 @@
 .pageState { flex: 1; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
 .pageState p { margin: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
 .pageDialogActions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.confirmDialog {
+  composes: theme dialog from './proto-ui.module.css';
+  box-sizing: border-box;
+  display: grid;
+  gap: 12px;
+  inline-size: min(24rem, calc(100vw - 32px));
+  padding: 20px;
+  font: 400 0.875rem/1.45 var(--proto-font-sans, var(--sans, 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif));
+}
+.confirmDialog h2 { margin: 0; font-size: 1rem; font-weight: 600; color: var(--ui-foreground); }
+.confirmDialog p { margin: 0; font-size: 0.8125rem; line-height: 1.5; color: var(--ui-muted-foreground); }
+.dialogGhost { composes: button ghost from './proto-ui.module.css'; min-height: 34px; font-size: 0.8125rem; }
+.dialogOutline { composes: button outline from './proto-ui.module.css'; min-height: 34px; font-size: 0.8125rem; }
+.dialogPrimary { composes: button primary from './proto-ui.module.css'; min-height: 34px; font-size: 0.8125rem; }
 
 /* Preview workspace */
 .workspace { position: relative; }
