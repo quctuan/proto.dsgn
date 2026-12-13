@@ -119,15 +119,19 @@ function useSpring<T>(source: MockMotionValue<T> | T): MockMotionValue<T> {
   return useMotionValue(initial);
 }
 
+function useVelocity(_source: MockMotionValue<number>): MockMotionValue<number> {
+  return useMotionValue(0);
+}
+
 function useTransform<T, R>(
-  source: MockMotionValue<T>,
-  transformerOrInput: ((value: T) => R) | T[],
+  source: MockMotionValue<T> | MockMotionValue<T>[],
+  transformerOrInput: ((value: T) => R) | ((values: T[]) => R) | T[],
   output?: R[],
 ): MockMotionValue<R> {
-  const val = source.get();
+  const val = Array.isArray(source) ? source.map((item) => item.get()) : source.get();
   const resolved =
     typeof transformerOrInput === 'function'
-      ? (transformerOrInput as (v: T) => R)(val)
+      ? (transformerOrInput as (v: unknown) => R)(val)
       : (output?.[0] as R);
   return useMotionValue(resolved);
 }
@@ -149,4 +153,5 @@ export {
   useReducedMotion,
   useSpring,
   useTransform,
+  useVelocity,
 };

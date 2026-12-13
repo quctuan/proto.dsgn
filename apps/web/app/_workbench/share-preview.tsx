@@ -13,6 +13,7 @@ import { XIcon } from '@phosphor-icons/react/dist/ssr/X';
 import type { WorkbenchShareSession } from '@open-design/contracts';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button } from './arc/button';
+import { LiquidToggle } from './liquid-toggle';
 import { bundlePreviewProject } from '@open-design/tailwind-ast-engine';
 import { getBrowserEsbuild } from '../../src/canvas-v2/esbuild-browser';
 import { cloudJson, cloudRequest, isDesktopWorkbench } from '../../src/runtime/workbench-cloud';
@@ -477,17 +478,13 @@ export function SharePreview({
                   />
                   <span>{relayBadgeLabel(localSession)}</span>
                 </span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={localSession.liveEnabled}
-                  aria-label="Live session"
-                  className={styles.switch}
+                <LiquidToggle
+                  checked={localSession.liveEnabled}
                   disabled={busy}
-                  onClick={() => void toggleLive()}
-                >
-                  <span className={styles.switchThumb} aria-hidden="true" />
-                </button>
+                  ariaLabel="Live session"
+                  size="compact"
+                  onCheckedChange={() => void toggleLive()}
+                />
               </div>
             </div>
             <div className={styles.divider} role="separator" />

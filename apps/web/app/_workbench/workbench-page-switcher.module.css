@@ -432,7 +432,7 @@
 .root[data-inline=true] .panel {
   position: static;
   width: 100%;
-  padding: 0 4px 8px;
+  padding: 0 0 8px;
   background: transparent;
   border: 0;
   border-bottom: 1px solid var(--ui-border);
@@ -441,7 +441,7 @@
   overflow-y: auto;
   max-block-size: none;
 }
-.root[data-inline=true] .header { border: none; margin: 0; padding: 0 2px 4px 8px; }
+.root[data-inline=true] .header { border: none; margin: 0; padding: 0 0 4px 8px; }
 .root[data-inline=true] h2 { color: var(--ui-muted-foreground); font-size: 12px; font-weight: 500; }
 .root[data-inline=true] .newButton { min-width: 26px; min-height: 26px; padding: 4px; }
 .root[data-inline=true] .row { font-size: 12px; min-block-size: 30px; border-radius: 7px; }
