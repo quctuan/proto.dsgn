@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AgentComposer } from '../../app/_workbench/agent-composer';
@@ -43,5 +43,36 @@ describe('AgentComposer glass surface', () => {
     expect(glass).toHaveAttribute('data-slot', 'prompt-box');
     expect(glass?.querySelector('textarea')).not.toBeNull();
     expect(screen.getByLabelText('Message Agent')).toBeInTheDocument();
+  });
+
+  it('activates the soft-blue beam around the box when it receives focus', async () => {
+    const { container } = render(
+      <AgentComposer
+        newProject
+        inputRef={createRef<HTMLTextAreaElement>()}
+        value=""
+        onChange={vi.fn()}
+        onSubmit={vi.fn(async () => true)}
+        mentions={[]}
+        onRemoveMention={vi.fn()}
+        context={[]}
+        onRemoveContext={vi.fn()}
+        readOnly={false}
+        ready
+        runState="idle"
+        onStop={vi.fn()}
+        agents={[]}
+        choice={{ agentId: 'codex', modelId: '', reasoning: '', serviceTier: '' }}
+        onChoiceChange={vi.fn()}
+        renderConnection={() => null}
+      />,
+    );
+
+    fireEvent.focus(screen.getByLabelText('Message Agent'));
+
+    const beamStyles = Array.from(container.querySelectorAll('style')).map((node) => node.textContent ?? '').join('\n');
+    await waitFor(() => expect(container.querySelector('[data-beam][data-active]')).not.toBeNull());
+    expect(beamStyles).toContain('rgb(90, 200, 240)');
+    expect(beamStyles).toContain('rgb(50, 165, 220)');
   });
 });

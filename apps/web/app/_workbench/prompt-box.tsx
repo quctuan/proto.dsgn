@@ -385,7 +385,7 @@ function PromptBox({
         <BorderBeam
             active={focused && !disabled && !reduced}
             size="md"
-            colorVariant="mono"
+            colorVariant={glass ? 'ice' : 'mono'}
             staticColors
             theme="dark"
             borderRadius={17}
