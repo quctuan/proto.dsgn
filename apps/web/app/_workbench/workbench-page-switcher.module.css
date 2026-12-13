@@ -197,21 +197,23 @@
 .panel .pageButton {
   display: flex;
   flex: 1 1 0;
+  align-items: center;
   justify-content: space-between;
   min-inline-size: 0;
-  min-block-size: 36px;
+  min-block-size: 32px;
   block-size: auto;
-  padding: 7px 10px;
+  padding: 6px 10px;
   border: 0;
   background: transparent;
   color: var(--ui-popover-foreground);
+  font-size: 13px;
   font-weight: 400;
-  line-height: inherit;
+  line-height: 1.35;
   text-align: start;
   white-space: normal;
 }
 
-.pageButton[aria-current='page'] { font-weight: 650; }
+.pageButton[aria-current='page'] { font-weight: 600; }
 .pageButton[aria-disabled='true'] { cursor: default; }
 
 /* The row buttons are native <button>s now (no shared Button component), so
@@ -385,7 +387,56 @@
   overflow-y: auto;
   max-block-size: none;
 }
-.root[data-inline=true] .header { border: none; margin: 0; padding: 0 2px 0 8px; }
+.root[data-inline=true] .header { border: none; margin: 0; padding: 0 2px 4px 8px; }
 .root[data-inline=true] h2 { color: var(--ui-muted-foreground); font-size: 12px; font-weight: 500; }
 .root[data-inline=true] .newButton { min-width: 26px; min-height: 26px; padding: 4px; }
-.root[data-inline=true] .row { font-size: 12px; }
+.root[data-inline=true] .row { font-size: 12px; min-block-size: 30px; border-radius: 7px; }
+.root[data-inline=true] .row[data-current],
+.root[data-inline=true] .row[data-editing='true'] { background: var(--ui-secondary); }
+.root[data-inline=true] .pageButton {
+  min-block-size: 30px;
+  padding: 5px 8px;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--ui-muted-foreground);
+}
+.root[data-inline=true] .pageButton[aria-current='page'] {
+  font-weight: 500;
+  color: var(--ui-foreground);
+}
+.root[data-inline=true] .row:hover .pageButton { color: var(--ui-foreground); }
+.root[data-inline=true] .iconButton { min-block-size: 26px; inline-size: 26px; }
+.root[data-inline=true] .grip { flex: 0 0 18px; min-block-size: 30px; }
+
+.row[data-editing='true'] { background: var(--ui-secondary); }
+.inlineEditForm {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 3px 6px;
+}
+.inlineInput {
+  box-sizing: border-box;
+  width: 100%;
+  min-inline-size: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1.5px solid var(--ui-foreground);
+  border-radius: 6px;
+  background: var(--ui-background);
+  color: var(--ui-foreground);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.25;
+  outline: none;
+}
+.inlineInput[aria-invalid='true'] { border-color: var(--ui-destructive-foreground); }
+.inlineError {
+  color: var(--ui-destructive-foreground);
+  font-size: 11px;
+  line-height: 1.3;
+  padding-inline: 2px;
+}

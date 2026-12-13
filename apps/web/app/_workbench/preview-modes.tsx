@@ -1,8 +1,8 @@
 'use client';
 
 import { CursorIcon } from '@phosphor-icons/react/dist/ssr/Cursor';
-import { CursorClickIcon } from '@phosphor-icons/react/dist/ssr/CursorClick';
-import { BoundingBoxIcon } from '@phosphor-icons/react/dist/ssr/BoundingBox';
+import { ScanIcon } from '@phosphor-icons/react/dist/ssr/Scan';
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/ssr/PencilSimple';
 import { ChatTextIcon } from '@phosphor-icons/react/dist/ssr/ChatText';
 import { PlusCircleIcon } from '@phosphor-icons/react/dist/ssr/PlusCircle';
 import { ArrowRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowRight';
@@ -10,8 +10,8 @@ import { useState } from 'react';
 import styles from './preview-modes.module.css';
 
 const modes = [
-  ['Interact', CursorIcon], ['Inspect', CursorClickIcon],
-  ['Edit', BoundingBoxIcon], ['Annotation', ChatTextIcon],
+  ['Interact', CursorIcon], ['Inspect', ScanIcon],
+  ['Edit', PencilSimpleIcon], ['Annotation', ChatTextIcon],
 ] as const;
 export type PreviewMode = typeof modes[number][0];
 
@@ -51,6 +51,6 @@ export function InspectBar({ tag, x, y, onAdd, onEdit, onDismiss }: {
     <button type="submit" aria-label="Add element to prompt" title="Add element to prompt">
       {value.trim() ? <ArrowRightIcon size={17} /> : <PlusCircleIcon size={17} />}
     </button>
-    <button type="button" aria-label="Edit visually" title="Edit visually (E)" onClick={onEdit}><BoundingBoxIcon size={17} /></button>
+    <button type="button" aria-label="Edit visually" title="Edit visually (E)" onClick={onEdit}><PencilSimpleIcon size={16} aria-hidden="true" /></button>
   </form>;
 }

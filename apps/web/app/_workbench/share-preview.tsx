@@ -202,6 +202,7 @@ export function SharePreview({
     if (!dialog.current.open) {
       if (typeof dialog.current.showModal === 'function') dialog.current.showModal();
       else dialog.current.setAttribute('open', '');
+      dialog.current.focus({ preventScroll: true });
     }
     setOpenedRevision(revision);
     setShare(null);
@@ -403,10 +404,11 @@ export function SharePreview({
     )}
     <dialog
       ref={dialog}
+      tabIndex={-1}
       className={styles.dialog}
       aria-labelledby={titleId}
-      onClick={(event) => {
-        if (event.target === dialog.current) dialog.current?.close();
+      onCancel={(event) => {
+        event.preventDefault();
       }}
       onClose={() => {
         clearSelection();

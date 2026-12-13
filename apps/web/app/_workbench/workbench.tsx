@@ -10,10 +10,8 @@ import { EyeIcon as Eye } from '@phosphor-icons/react/dist/ssr/Eye';
 import { FileCodeIcon as FileCode } from '@phosphor-icons/react/dist/ssr/FileCode';
 import { GitBranchIcon as GitBranch } from '@phosphor-icons/react/dist/ssr/GitBranch';
 import { StackIcon as Layers } from '@phosphor-icons/react/dist/ssr/Stack';
-import { ChatCircleIcon as MessageSquare } from '@phosphor-icons/react/dist/ssr/ChatCircle';
-import { ChatTextIcon as MessageSquareCode } from '@phosphor-icons/react/dist/ssr/ChatText';
+import { DotsThreeIcon } from '@phosphor-icons/react/dist/ssr/DotsThree';
 import { SidebarSimpleIcon as PanelRight } from '@phosphor-icons/react/dist/ssr/SidebarSimple';
-import { PencilSimpleIcon as Pencil } from '@phosphor-icons/react/dist/ssr/PencilSimple';
 import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
 import { ArrowClockwiseIcon as RotateCw } from '@phosphor-icons/react/dist/ssr/ArrowClockwise';
 import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
@@ -84,9 +82,9 @@ import { ExportMenu } from './export-menu';
 import { VersionHistoryMenu, type Revision } from './version-history';
 import { WorkbenchPageSwitcher } from './workbench-page-switcher';
 import { PreviewModes, InspectBar, type PreviewMode } from './preview-modes';
+import { DropdownContent, DropdownMenu, menuStyles } from './proto-menu';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
 import { HashIcon } from '@phosphor-icons/react/dist/ssr/Hash';
-import { ArrowLeftIcon } from '@phosphor-icons/react/dist/ssr/ArrowLeft';
 import { ProjectResources } from './project-resources';
 import {
   atlasLegacyInputs, nearestActivePage, renderPageScreen, useLegacyPagePreviewBase, useWorkbenchPageShell, workbenchPageScreens,
@@ -126,12 +124,7 @@ export interface WorkbenchSource {
   cloud?: { aiAvailable: boolean; desktop?: boolean; userId?: string; userEmail?: string; userName?: string; ownerId?: string; workspaceRole?: 'owner' | 'editor' | 'viewer'; canManage?: boolean };
 }
 
-const panelTabs = [
-  { id: 'agent', title: 'Agent', icon: MessageSquare },
-  { id: 'visual-edit', title: 'Visual Edit', icon: Pencil },
-  { id: 'annotations', title: 'Annotations', icon: MessageSquareCode },
-] as const;
-type Panel = typeof panelTabs[number]['title'];
+type Panel = 'Agent' | 'Visual Edit' | 'Annotations';
 
 
 type Turn = Omit<WorkbenchTurnRequest, 'options'> & {
@@ -279,6 +272,9 @@ export function Workbench({
   const [sidebarOpen, setSidebarOpen] = useState<boolean>();
   const [compact, setCompact] = useState(false);
   const [frameSearch, setFrameSearch] = useState('');
+  const [renamingFrame, setRenamingFrame] = useState<Screen | null>(null);
+  const [frameNameDraft, setFrameNameDraft] = useState('');
+  const frameRenameCanceled = useRef(false);
   const [inspectPoint, setInspectPoint] = useState<{ x: number; y: number }>();
   const [chatQuery, setChatQuery] = useState<string | null>(null);
   useEffect(() => {
@@ -1698,19 +1694,25 @@ export function Workbench({
   const tabHasContent = pageShell.ready && !pageShell.notFound && !pageShell.error && !pageShell.archived &&
     ({ Preview: Boolean(currentFile), Screens: screens.length > 0, 'User Flow': Boolean(snapshot?.entryFile), Code: Object.keys(files).length > 0 })[tab];
 
-  const chatFilter = tab === 'Preview' ? chatQuery?.trim().toLowerCase() : '';
+  const chatFilter = chatQuery?.trim().toLowerCase() ?? '';
   const chatTurns = chatFilter ? turns.filter(turn => [turn.message, turn.response, turn.pageName].some(value => value?.toLowerCase().includes(chatFilter))) : turns;
-  const mode: PreviewMode = previewAnnotating || panel === 'Annotations' ? 'Annotation'
+  const mode: PreviewMode = previewAnnotating || (panel === 'Annotations' && !collapsed) ? 'Annotation'
     : pickingForChat ? 'Inspect' : panel === 'Visual Edit' && !collapsed ? 'Edit' : 'Interact';
 
   function changePreviewMode(next: PreviewMode) {
-    if (next === 'Annotation') { if (!previewAnnotating || collapsed) startAnnotating(); return; }
+    if (next === 'Annotation') {
+      if (collapsed || panel !== 'Annotations' || (tab === 'Preview' && !previewAnnotating)) startAnnotating();
+      return;
+    }
     if (next === 'Edit') return openPanel('Visual Edit');
     if (next === 'Inspect') {
       if (!pickingForChat) toggleChatPicker();
       return;
     }
-    afterVisualEdit(() => showPanel('Agent'));
+    afterVisualEdit(() => {
+      showPanel('Agent');
+      if (tab === 'Screens') setAnnotationRequest({ tool: 'select' });
+    });
   }
 
   function changeRevisionPreferences(id: number, change: { label?: string; bookmarked?: boolean }) {
@@ -1748,6 +1750,111 @@ export function Workbench({
 
   async function restorePage(id: string, name?: string) {
     await pageShell.changeIndex({ operation: 'restore', pageId: id, name });
+  }
+
+  async function duplicatePage(sourcePageId: string) {
+    const sourceMeta = pageIndex?.pages.find(item => item.pageId === sourcePageId);
+    if (!sourceMeta || !pageIndex) throw new Error('Page not found.');
+    const activeNames = new Set(
+      pageIndex.pages.filter(item => item.archivedAt === null).map(item => item.name.trim().toLowerCase()),
+    );
+    let copyName = `${sourceMeta.name} Copy`;
+    let suffix = 2;
+    while (activeNames.has(copyName.toLowerCase())) {
+      copyName = `${sourceMeta.name} Copy ${suffix}`;
+      suffix += 1;
+    }
+    const sourceContent = await pageShell.client.readContent(sourcePageId).catch(() => null);
+    const sourceHead = sourceContent?.revisions.find(item => item.id === sourceContent.headRevisionId) ?? null;
+
+    const opened = await navigateWorkbench(async () => {
+      const receipt = await pageShell.changeIndex({ operation: 'create', name: copyName });
+      const createdId = 'indexVersion' in receipt ? receipt.pageId : null;
+      if (!createdId) return null;
+      if (sourceHead?.snapshot) {
+        const createdContent = await pageShell.client.readContent(createdId, true);
+        const clonedSnapshot = JSON.parse(JSON.stringify(sourceHead.snapshot)) as WorkbenchPageSnapshot;
+        await pageShell.client.change({
+          operation: 'commit',
+          pageId: createdId,
+          pageVersion: createdContent.version,
+          baseRevisionId: createdContent.headRevisionId,
+          requestId: crypto.randomUUID(),
+          label: `Duplicated from ${sourceMeta.name}`,
+          snapshot: clonedSnapshot,
+        });
+      }
+      return { pageId: createdId, tab, revisionId: null };
+    });
+    if (!opened) throw new Error('Page duplication was canceled.');
+    setNotice(`Duplicated ${sourceMeta.name}`);
+  }
+
+  function startFrameRename(key: Screen) {
+    if (readOnly || runState !== 'idle') return;
+    frameRenameCanceled.current = false;
+    setRenamingFrame(key);
+    setFrameNameDraft(nameForScreen(key));
+  }
+
+  async function commitFrameRename(key: Screen) {
+    const nextName = frameNameDraft.trim();
+    setRenamingFrame(null);
+    if (!nextName || nextName === nameForScreen(key) || !snapshot || !base || readOnly || runState !== 'idle') return;
+    const currentBoard = isWorkbenchPageDocument(snapshot.board) ? snapshot.board : {};
+    const existingNames = isWorkbenchPageDocument(currentBoard.frameNames) ? currentBoard.frameNames : {};
+    const nextSnapshot: WorkbenchPageSnapshot = {
+      ...snapshot,
+      board: {
+        ...currentBoard,
+        frameNames: { ...existingNames, [key]: nextName },
+      },
+    };
+    try {
+      await savePageRevision(nextSnapshot, `Renamed frame to ${nextName}`, base);
+    } catch (cause) {
+      reportPageError(cause);
+    }
+  }
+
+  async function deleteFrame(key: Screen) {
+    if (!snapshot || !base || readOnly || runState !== 'idle' || screens.length <= 1) return;
+    const target = resolveScreen(key);
+    if (!target) return;
+    const label = nameForScreen(key);
+    const remainingScreens = snapshot.screens.filter(item => item.id !== target.id);
+    if (remainingScreens.length === 0) return;
+    const nextFiles = { ...snapshot.files };
+    if (!remainingScreens.some(item => item.file === target.file)) {
+      delete nextFiles[target.file];
+    }
+    const nextEntryFile = snapshot.entryFile === target.file
+      ? (remainingScreens[0]?.file ?? snapshot.entryFile)
+      : snapshot.entryFile;
+    const currentBoard = isWorkbenchPageDocument(snapshot.board) ? { ...snapshot.board } : null;
+    if (currentBoard && isWorkbenchPageDocument(currentBoard.frameNames)) {
+      const nextFrameNames = { ...currentBoard.frameNames };
+      delete nextFrameNames[key];
+      delete nextFrameNames[target.id];
+      currentBoard.frameNames = nextFrameNames;
+    }
+    const nextSnapshot: WorkbenchPageSnapshot = {
+      ...snapshot,
+      entryFile: nextEntryFile,
+      files: nextFiles,
+      screens: remainingScreens,
+      board: currentBoard,
+    };
+    try {
+      await savePageRevision(nextSnapshot, `Deleted frame ${label}`, base);
+      if (key === screen) {
+        const nextKey = screens.find(item => item !== key);
+        if (nextKey) setCurrentScreen(nextKey);
+      }
+      setNotice(`Deleted ${label}`);
+    } catch (cause) {
+      reportPageError(cause);
+    }
   }
 
   const codeValue = codeDrafts[codeFile] ?? files[codeFile] ?? '';
@@ -1899,6 +2006,7 @@ export function Workbench({
                 onSelect={id => { if (compact) setSidebarOpen(false); void navigateWorkbench({ ...location, pageId: id, revisionId: null }); }}
                 onCreate={createPage}
                 onRename={async (id, name) => { await pageShell.changeIndex({ operation: 'rename', pageId: id, name }); }}
+                onDuplicate={duplicatePage}
                 onReorder={async pageIds => { await pageShell.changeIndex({ operation: 'reorder', pageIds }); }}
                 onArchive={archivePage} onRestore={restorePage} />
           <div className={styles.frames}>
@@ -1906,11 +2014,80 @@ export function Workbench({
               {!files['src/App.tsx'] && tabHasContent && !readOnly && runState === 'idle' &&
                 <IconButton label="Create a React + Tailwind v4 + shadcn/ui screen" onClick={() => void openOrCreateReactScreen()}><Plus /></IconButton>}
             </div>
-            {screens.filter(key => nameForScreen(key).toLowerCase().includes(frameSearch.trim().toLowerCase())).map(key =>
-              <button key={key} type="button" className={styles.frameRow} aria-current={key === screen}
-                onClick={() => { navigate(key); if (compact) setSidebarOpen(false); }}>
-                <HashIcon size={16} /><span>{nameForScreen(key)}</span>
-              </button>)}
+            {screens.filter(key => nameForScreen(key).toLowerCase().includes(frameSearch.trim().toLowerCase())).map(key => {
+              const label = nameForScreen(key);
+              const isRenaming = renamingFrame === key;
+              const canEditFrame = !readOnly && runState === 'idle';
+              return (
+                <div key={key} className={styles.frameItem} data-current={key === screen || undefined} data-editing={isRenaming || undefined}>
+                  {isRenaming ? (
+                    <form className={styles.frameRenameForm} onSubmit={event => {
+                      event.preventDefault();
+                      void commitFrameRename(key);
+                    }}>
+                      <input
+                        autoFocus
+                        type="text"
+                        aria-label={`Rename ${label}`}
+                        className={styles.frameRenameInput}
+                        value={frameNameDraft}
+                        onFocus={event => event.currentTarget.select()}
+                        onChange={event => setFrameNameDraft(event.target.value)}
+                        onKeyDown={event => {
+                          if (event.nativeEvent.isComposing) return;
+                          if (event.key === 'Escape') {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            frameRenameCanceled.current = true;
+                            setRenamingFrame(null);
+                          }
+                        }}
+                        onBlur={() => {
+                          if (frameRenameCanceled.current) {
+                            frameRenameCanceled.current = false;
+                            return;
+                          }
+                          void commitFrameRename(key);
+                        }}
+                      />
+                    </form>
+                  ) : (
+                    <>
+                      <button type="button" className={styles.frameRow} aria-current={key === screen}
+                        onDoubleClick={event => {
+                          if (!canEditFrame) return;
+                          event.preventDefault();
+                          startFrameRename(key);
+                        }}
+                        onClick={() => { navigate(key); if (compact) setSidebarOpen(false); }}>
+                        <HashIcon size={15} aria-hidden="true" /><span>{label}</span>
+                      </button>
+                      <DropdownMenu.Root modal={false}>
+                        <DropdownMenu.Trigger asChild>
+                          <button type="button" className={styles.frameActionButton}
+                            aria-label={`Actions for ${label}`} title={`Actions for ${label}`}>
+                            <DotsThreeIcon size={16} weight="bold" aria-hidden="true" />
+                          </button>
+                        </DropdownMenu.Trigger>
+                        <DropdownContent align="end" aria-label={`Actions for ${label}`}>
+                          <DropdownMenu.Item className={menuStyles.menuItem} onSelect={() => {
+                            navigate(key);
+                            if (compact) setSidebarOpen(false);
+                          }}>Open</DropdownMenu.Item>
+                          <DropdownMenu.Item className={menuStyles.menuItem} disabled={!canEditFrame} onSelect={() => {
+                            startFrameRename(key);
+                          }}>Rename</DropdownMenu.Item>
+                          <DropdownMenu.Separator className={menuStyles.menuSeparator} />
+                          <DropdownMenu.Item className={menuStyles.menuItem} data-variant="destructive"
+                            disabled={!canEditFrame || screens.length <= 1}
+                            onSelect={() => void deleteFrame(key)}>Delete</DropdownMenu.Item>
+                        </DropdownContent>
+                      </DropdownMenu.Root>
+                    </>
+                  )}
+                </div>
+              );
+            })}
             {frameSearch && !screens.some(key => nameForScreen(key).toLowerCase().includes(frameSearch.trim().toLowerCase())) && <p role="status">No matching frames</p>}
           </div>
           {!collapsed && panel === 'Visual Edit' && tabHasContent && <>
@@ -2202,7 +2379,8 @@ export function Workbench({
                 annotations={canvasAnnotations}
                 activeAnnotationId={activeAnnotationId}
                 onSelectAnnotation={setActiveAnnotationId}
-                onCreateAnnotation={createAnnotation} />
+                onCreateAnnotation={createAnnotation}
+                topRightControls={<PreviewModes current={mode} count={openAnnotationsCount} onChange={changePreviewMode} />} />
             </div>}
 
             {tabHasContent && tab === 'Code' && <div className={styles.code}>
@@ -2221,6 +2399,7 @@ export function Workbench({
                 onSelect={id => void navigateWorkbench({ ...location, pageId: id, revisionId: null })}
                 onCreate={createPage}
                 onRename={async (id, name) => { await pageShell.changeIndex({ operation: 'rename', pageId: id, name }); }}
+                onDuplicate={duplicatePage}
                 onReorder={async pageIds => { await pageShell.changeIndex({ operation: 'reorder', pageIds }); }}
                 onArchive={archivePage} onRestore={restorePage} />
             </div>}
@@ -2228,53 +2407,18 @@ export function Workbench({
         </section>
 
         <aside hidden={collapsed} className={styles.panel} aria-label="Right panel" data-picking={pickingForChat}>
-          {tab === 'Preview' ? <div className={styles.panelTitle} id={panelId + '-heading'}>
-            {panel === 'Visual Edit' && <IconButton label="Back to chat" onClick={() => changePreviewMode('Interact')}><ArrowLeftIcon /></IconButton>}
+          <div className={styles.panelTitle} id={panelId + '-heading'}>
             <strong>{panel === 'Agent' ? 'Chats' : panel}</strong>
+            {panel === 'Visual Edit' && <IconButton label="Close visual edit" onClick={() => changePreviewMode('Interact')}><X /></IconButton>}
             {panel === 'Annotations' && <IconButton label="Close annotations" onClick={() => changePreviewMode('Interact')}><X /></IconButton>}
-            {panel === 'Agent' && <IconButton label="Search chats"  active={chatQuery !== null}
+            {panel === 'Agent' && <IconButton label="Search chats" active={chatQuery !== null}
               onClick={() => setChatQuery(value => value === null ? '' : null)}><MagnifyingGlassIcon /></IconButton>}
-          </div> : <div className={styles.panelTabs} role="tablist"  aria-label="Right panel views">
-            {panelTabs.map(({ id, title, icon: Icon }, index) => {
-              const count = title === 'Annotations' ? openAnnotationsCount : 0;
-              return (
-                <button
-                  key={id}
-                  id={`${panelId}-${id}-tab`}
-                  type="button"
-                  role="tab"
-                  aria-selected={panel === title}
-                  aria-controls={`${panelId}-${id}`}
-                  aria-description={count > 0 ? `${count} unresolved ${count === 1 ? 'annotation' : 'annotations'}` : undefined}
-                  tabIndex={panel === title ? 0 : -1}
-                  onClick={event => openPanel(title, event.currentTarget)}
-                  onKeyDown={event => {
-                    // Keep focus movement separate from the switch that can prompt for unsaved edits.
-                    const last = panelTabs.length - 1;
-                    let next: number;
-                    switch (event.key) {
-                      case 'ArrowLeft': next = index === 0 ? last : index - 1; break;
-                      case 'ArrowRight': next = index === last ? 0 : index + 1; break;
-                      case 'Home': next = 0; break;
-                      case 'End': next = last; break;
-                      default: return;
-                    }
-                    event.preventDefault();
-                    document.getElementById(`${panelId}-${panelTabs[next]!.id}-tab`)?.focus();
-                  }}
-                >
-                  <Icon aria-hidden="true" />
-                  <span>{title}</span>
-                  {count > 0 && <span className={styles.annotationBadge} aria-hidden="true">{count > 99 ? '99+' : count}</span>}
-                </button>
-              );
-            })}
-          </div>}
+          </div>
 
-          <div id={`${panelId}-agent`} role={tab === "Preview" ? "region" : "tabpanel"} aria-labelledby={tab === "Preview" ? panelId + "-heading" : `${panelId}-agent-tab`} hidden={panel !== 'Agent'} tabIndex={0} className={styles.panelBody}>
+          <div id={`${panelId}-agent`} role="region" aria-labelledby={panelId + '-heading'} hidden={panel !== 'Agent'} tabIndex={0} className={styles.panelBody}>
             {panel === 'Agent' && (
               <>
-                {tab === 'Preview' && chatQuery !== null && <div className={styles.searchRow}><label><MagnifyingGlassIcon size={14} />
+                {chatQuery !== null && <div className={styles.searchRow}><label><MagnifyingGlassIcon size={14} />
                   <input autoFocus type="search" aria-label="Filter chats" value={chatQuery} placeholder="Search chats"
                     onChange={event => setChatQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') setChatQuery(null); }} />
                 </label></div>}
@@ -2345,7 +2489,7 @@ export function Workbench({
             />
           </div>
 
-          <div id={`${panelId}-visual-edit`} role={tab === "Preview" ? "region" : "tabpanel"} aria-labelledby={tab === "Preview" ? panelId + "-heading" : `${panelId}-visual-edit-tab`} hidden={panel !== 'Visual Edit'} tabIndex={0} className={styles.panelBody} data-visual-edit>
+          <div id={`${panelId}-visual-edit`} role="region" aria-labelledby={panelId + '-heading'} hidden={panel !== 'Visual Edit'} tabIndex={0} className={styles.panelBody} data-visual-edit>
             {panel === 'Visual Edit' && <VisualEditPanel onEditableTarget={setEditableTarget} onAnnotateTarget={annotateVisualTarget} source={files[currentFile] ?? ''} fileName={currentFile}
               themeTokens={reactThemeTokens}
               onOidRemap={(remap) => {
@@ -2385,7 +2529,7 @@ export function Workbench({
               }} />}
           </div>
 
-          <div id={`${panelId}-annotations`} role={tab === "Preview" ? "region" : "tabpanel"} aria-labelledby={tab === "Preview" ? panelId + "-heading" : `${panelId}-annotations-tab`} hidden={panel !== 'Annotations'} tabIndex={0} className={styles.panelBody}>
+          <div id={`${panelId}-annotations`} role="region" aria-labelledby={panelId + '-heading'} hidden={panel !== 'Annotations'} tabIndex={0} className={styles.panelBody}>
             {panel === 'Annotations' && (
               <AnnotationsPanel
                 annotations={annotations}

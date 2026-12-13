@@ -141,6 +141,12 @@ function windowHasLegacyComment() {
 }
 
 export function workbenchPageScreens(snapshot: WorkbenchPageSnapshot | undefined, atlas: boolean) {
+  const rawBoard = snapshot?.board && typeof snapshot.board === 'object' && !Array.isArray(snapshot.board)
+    ? snapshot.board as Record<string, unknown>
+    : undefined;
+  const frameNames = rawBoard?.frameNames && typeof rawBoard.frameNames === 'object' && !Array.isArray(rawBoard.frameNames)
+    ? rawBoard.frameNames as Record<string, unknown>
+    : undefined;
   const screens = snapshot?.screens.map(item => ({
     ...item, key: atlas && item.file === 'index.html' && item.id === 'index.html' ? 'home'
       : atlas && item.file === 'trail.html' && item.id === 'trail.html' ? 'guide' : item.id,
@@ -152,7 +158,11 @@ export function workbenchPageScreens(snapshot: WorkbenchPageSnapshot | undefined
   return {
     screens, entryKey,
     file: (key: Screen) => resolve(key)?.file ?? (key === entryKey ? snapshot?.entryFile ?? '' : ''),
-    name: (key: Screen) => resolve(key)?.route || screenName(atlas ? key : resolve(key)?.file ?? key),
+    name: (key: Screen) => {
+      const custom = frameNames?.[key] ?? (resolve(key)?.id ? frameNames?.[resolve(key)!.id] : undefined);
+      if (typeof custom === 'string' && custom.trim()) return custom.trim();
+      return resolve(key)?.route || screenName(atlas ? key : resolve(key)?.file ?? key);
+    },
     resolve,
   };
 }

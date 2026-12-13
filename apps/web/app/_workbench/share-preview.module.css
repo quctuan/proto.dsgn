@@ -58,6 +58,10 @@
   gap: 14px;
 }
 
+.dialog:focus {
+  outline: none;
+}
+
 .dialogHeader {
   display: flex;
   align-items: center;
@@ -107,23 +111,30 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  flex: none;
+  cursor: pointer;
+}
+
+.dialog .closeButton {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
   border: 1px solid transparent;
+  border-radius: var(--ui-radius);
   background: transparent;
   color: var(--ui-muted-foreground);
-  cursor: pointer;
-  flex: none;
 }
 
 @media (hover: hover) {
-  .closeButton:hover:not(:disabled) {
+  .dialog .closeButton:hover:not(:disabled) {
     background: var(--ui-accent);
     color: var(--ui-foreground);
   }
 }
 
-.closeButton:active:not(:disabled) {
+.dialog .closeButton:active:not(:disabled) {
   background: var(--ui-pressed);
 }
 

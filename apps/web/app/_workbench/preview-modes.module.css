@@ -48,7 +48,15 @@
 .inspect span { padding: 5px 10px; max-width: 28%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 16px; background: #1e4057; color: #92d5ff; font-size: 12px; font-weight: 600; }
 .inspect input { flex: 1; min-width: 0; padding: 4px 7px; border: none; background: none; outline: none; color: inherit; }
 .inspect:focus-within { border-color: var(--ui-ring); }
-.inspect button { border-radius: 50%; }
+.inspect button {
+  flex: none;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 50%;
+}
 @container (max-width: 545px) {
   .modes button[aria-pressed=true] { padding-inline: 5px; }
   .modes span { display: none; }

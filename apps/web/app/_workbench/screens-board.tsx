@@ -217,6 +217,7 @@ type Props = {
     areaRect?: { x: number; y: number; width: number; height: number };
   }) => void;
   pageAdapter?: ScreensBoardPageAdapter;
+  topRightControls?: ReactNode;
 };
 
 function ToolButton({ label, children, pressed, disabled, onClick }: { label: string; children: ReactNode; pressed?: boolean; disabled?: boolean; onClick: () => void }) {
@@ -227,7 +228,7 @@ export function ScreensBoard(props: Props) {
   return <ScreensBoardContent key={props.pageAdapter?.scopeKey} {...props} />;
 }
 
-function ScreensBoardContent({ isolated = false, files, screens, active: boardVisible, projectKey, groupName, baseHref, revision, screen, onSelect, onPreview, annotationRequest, onStorageError, onOpenAnnotations, annotationOutputDetail, visualEdit: editMode, onVisualTool, onVisualToolExit, onVisualPick, onVisualHover, annotations = [], activeAnnotationId = null, onSelectAnnotation, onCreateAnnotation, pageAdapter }: Props) {
+function ScreensBoardContent({ isolated = false, files, screens, active: boardVisible, projectKey, groupName, baseHref, revision, screen, onSelect, onPreview, annotationRequest, onStorageError, onOpenAnnotations, annotationOutputDetail, visualEdit: editMode, onVisualTool, onVisualToolExit, onVisualPick, onVisualHover, annotations = [], activeAnnotationId = null, onSelectAnnotation, onCreateAnnotation, pageAdapter, topRightControls }: Props) {
   const [history, setHistory] = useState(() => ({ past: [] as Board[], board: createBoard(screens, groupName), future: [] as Board[] }));
   const { board } = history;
   const [writer] = useState(() => createLayoutWriter(pageAdapter?.base));
@@ -1512,10 +1513,13 @@ function ScreensBoardContent({ isolated = false, files, screens, active: boardVi
       <button type="submit" disabled={!text.trim()}>Add</button>
       <ToolButton label="Cancel" onClick={() => { chooseTool('select'); focusCanvas(); }}><X /></ToolButton>
     </form>}
-    <div className={styles.fullscreen}><ToolButton label="Toggle fullscreen canvas" onClick={() => {
-      if (document.fullscreenElement === root.current) void document.exitFullscreen();
-      else void root.current?.requestFullscreen?.().catch(() => undefined);
-    }}><ExternalLink /></ToolButton></div>
+    <div className={styles.topRight}>
+      {topRightControls}
+      <div className={styles.fullscreen}><ToolButton label="Toggle fullscreen canvas" onClick={() => {
+        if (document.fullscreenElement === root.current) void document.exitFullscreen();
+        else void root.current?.requestFullscreen?.().catch(() => undefined);
+      }}><ExternalLink /></ToolButton></div>
+    </div>
     <div className={styles.zoom} role="group" aria-label="Zoom controls">
       <ToolButton label="Zoom out" onClick={() => setManualZoom(clamp(zoom / 1.2))}><Minus /></ToolButton><details className={styles.zoomPicker}><summary aria-label="Zoom options">{Math.round(zoom * 100)}%</summary><div>
         <button onClick={event => { fitBoard(); event.currentTarget.closest('details')?.removeAttribute('open'); }}>Fit screens</button>

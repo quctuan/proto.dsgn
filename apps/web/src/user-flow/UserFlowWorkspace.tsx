@@ -402,7 +402,7 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
             minZoom={0.1} maxZoom={2} multiSelectionKeyCode={null} onlyRenderVisibleElements
           >
             <Background gap={20} size={1.2} color="var(--flow-grid)" />
-            <Controls showInteractive={false} position="bottom-left"
+            <Controls showInteractive={false} position="bottom-right"
               onZoomIn={() => { viewportControlUsed.current = true; }}
               onZoomOut={() => { viewportControlUsed.current = true; }}
               onFitView={() => { viewportControlUsed.current = true; }}

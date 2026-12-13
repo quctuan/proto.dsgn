@@ -80,9 +80,9 @@
 .toolbar { position: relative; justify-content: space-between; }
 .tabs, .tools { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .tabs { background: var(--canvas); padding: 3px; border-radius: 999px; flex-shrink: 0; }
-.tabs button { display: flex; align-items: center; gap: 6px; padding: 4px 9px; border: 0; background: transparent; color: var(--muted); border-radius: 999px; }
+.tabs button { display: flex; align-items: center; gap: 6px; padding: 4px 9px; border: 0; background: transparent; color: var(--muted); font-weight: 500; border-radius: 999px; }
 .tabs button:hover { color: var(--text); }
-.tabs button[aria-selected="true"] { background: var(--ui-accent); color: var(--text); box-shadow: inset 0 1px 0 #ffffff13; }
+.tabs button[aria-selected="true"] { background: var(--ui-accent); color: var(--text); font-weight: 600; box-shadow: inset 0 1px 0 #ffffff13; }
 .tabs button[aria-selected="true"] svg { color: var(--text); }
 .tools select, .modePicker { border: 0; background: var(--surface); max-width: 100%; cursor: pointer; border-radius: 4px; }
 .shell .tools select { font-size: 12px; padding: 4px 16px 4px 3px; width: 116px; text-overflow: ellipsis; background-position: right 0 center; }
@@ -259,7 +259,7 @@
    same wrapper inset (12px = workspace gap) and sits on the same bottom rail
    as the Annotations footer actions, so the two controls read as one aligned
    row across the stage edge instead of floating at unrelated offsets. */
-.pageSwitcher { position: absolute; inset-inline-start: 12px; inset-block-end: 30px; z-index: 5; display: flex; align-items: stretch; }
+.pageSwitcher { position: absolute; inset-inline-start: 12px; inset-block-end: 13px; z-index: 5; display: flex; align-items: stretch; }
 .pageSwitcher > * { display: flex; align-items: stretch; }
 .pageState { flex: 1; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
 .pageState p { margin: 0; color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
@@ -276,9 +276,86 @@
 .frames p[role="status"], .conversation p[role="status"] { margin: 8px 0; padding: 4px 8px; color: var(--muted); font-size: 12px; }
 .framesTitle, .panelTitle { display: flex; align-items: center; gap: 8px; }
 .framesTitle { height: 36px; justify-content: space-between; color: var(--muted); font-size: 12px; padding-left: 8px; }
-.frameRow { display: flex; align-items: center; gap: 8px; text-align: left; width: 100%; padding: 6px 8px; background: transparent; border: none; border-radius: 7px; color: var(--muted); font-size: 12px; }
+.frameItem {
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  border-radius: 7px;
+  transition: background-color var(--ui-duration, 120ms) ease-out;
+}
+.frameItem[data-current="true"],
+.frameItem[data-editing="true"] {
+  background: var(--ui-secondary);
+}
+@media (hover: hover) {
+  .frameItem:hover { background: var(--ui-secondary); }
+}
+.frameRow {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 8px;
+  text-align: left;
+  padding: 5px 8px;
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 12.5px;
+  cursor: pointer;
+}
 .frameRow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.frameRow:hover, .frameRow[aria-current=true] { background: var(--ui-secondary); color: var(--text); }
+.frameRow svg { flex: none; }
+.frameItem:hover .frameRow, .frameRow[aria-current=true] { color: var(--text); }
+.frameActionButton {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  margin-inline-end: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity var(--ui-duration, 120ms) ease-out, color var(--ui-duration, 120ms) ease-out;
+}
+.frameItem:hover .frameActionButton,
+.frameItem:focus-within .frameActionButton,
+.frameItem[data-current="true"] .frameActionButton,
+.frameActionButton[aria-expanded="true"] {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .frameActionButton:hover { color: var(--text); }
+}
+.frameActionButton:focus-visible { opacity: 1; outline: 2px solid var(--ui-ring); outline-offset: -2px; }
+.frameRenameForm {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  padding: 2px 6px;
+}
+.frameRenameInput {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1.5px solid var(--ui-foreground);
+  border-radius: 6px;
+  background: var(--ui-background);
+  color: var(--ui-foreground);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.25;
+  outline: none;
+}
 .searchRow { display: flex; padding: 4px 6px 10px; gap: 4px; }
 .searchRow label { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; background: var(--raised); color: var(--muted); border: 1px solid var(--stroke); border-radius: 8px; height: 32px; padding: 0 9px; }
 .searchRow label:focus-within { border-color: var(--ui-ring); }
@@ -327,7 +404,7 @@
   .toolbar .tools [data-placement=below] button { width: 34px; min-width: 34px; padding: 0; }
 }
 
-.shell .frameRow:active, .shell .tabs button:active { background: var(--ui-pressed); }
+.frameItem:has(> .frameRow:active), .shell .tabs button:active { background: var(--ui-pressed); }
 .shell .frameRow, .shell .tabs button { transition: color var(--ui-duration), background-color var(--ui-duration); }
 @media (prefers-reduced-motion: reduce) {
   .shell { --ui-duration: 0ms; }

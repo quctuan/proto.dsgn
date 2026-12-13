@@ -86,6 +86,7 @@
 .workspace :global(.react-flow__handle) { width: 11px; height: 11px; border: 2px solid var(--flow-surface); }
 .workspace :global(.react-flow__edge.selected .react-flow__edge-path) { stroke: var(--flow-accent); stroke-width: 2px; }
 .workspace :global(.react-flow__controls) { border: 1px solid var(--flow-border); border-radius: 8px; overflow: hidden; }
+.workspace :global(.react-flow__panel.bottom) { margin: 13px 12px; }
 .workspace :global(.react-flow__controls-button) { padding: 5px; border-radius: 0; background: var(--flow-surface); color: var(--flow-text); }
 .workspace :global(.react-flow__controls-button:focus-visible) { outline-offset: -2px; }
 

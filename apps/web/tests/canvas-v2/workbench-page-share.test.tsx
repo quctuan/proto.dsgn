@@ -52,6 +52,21 @@ it('publishes and revokes the Page opened in Share when Workbench selection chan
   expect(request).toHaveBeenNthCalledWith(4, 'share', { project: 'project', page: 'onboarding' }, expect.any(Object));
 });
 
+it('stays open on backdrop click and only closes when clicking Close', async () => {
+  const request = vi.mocked(cloudRequest);
+  request.mockResolvedValueOnce(null);
+  render(<SharePreview {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+  const dialog = screen.getByRole('dialog', { name: 'Share preview' }) as HTMLDialogElement;
+  await screen.findByRole('button', { name: 'Publish v7' });
+
+  fireEvent.click(dialog);
+  expect(dialog.open).toBe(true);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(dialog.open).toBe(false);
+});
+
 it('preserves legacy project preview publishing for the Files dashboard', async () => {
   const request = vi.mocked(cloudRequest);
   request.mockResolvedValueOnce(null).mockResolvedValueOnce({ token: 'legacy' });
