@@ -18,6 +18,16 @@ vi.mock('../../app/_workbench/agent-connection', () => ({
   probeCloudLocalBridge: vi.fn(async () => ({ agents: [] })),
   readWorkbenchModel: () => ({ agentId: 'codex' }),
 }));
+vi.mock('../../src/providers/registry', () => ({
+  fetchProjectFiles: vi.fn(async () => [
+    { name: 'index.html', path: 'index.html', kind: 'html', size: 12, mtime: 1, mime: 'text/html' },
+  ]),
+  fetchProjectFileText: vi.fn(async () => '<h1>Checkout</h1>'),
+  projectFileUrl: (id: string, name: string) => `/api/projects/${id}/files/${name}`,
+}));
+vi.mock('../../app/_workbench/project-cover', () => ({
+  captureCoverFromFiles: vi.fn(async () => 'data:image/jpeg;base64,fake-cover'),
+}));
 vi.mock('../../app/_workbench/starfield-button', () => ({
   StarfieldButton: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
     <button type="button" {...props}>{children}</button>
@@ -49,7 +59,35 @@ beforeEach(() => {
 
 afterEach(() => cleanup());
 
+class ImmediateIntersectionObserver {
+  constructor(private callback: IntersectionObserverCallback) {}
+  observe(target: Element) {
+    this.callback([{ isIntersecting: true, target } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+  }
+  unobserve() {}
+  disconnect() {}
+  takeRecords() { return []; }
+  root = null;
+  rootMargin = '';
+  thresholds = [];
+}
+
 describe('LocalDashboard project context menu', () => {
+  it('shows a screenshot thumbnail captured from the project files, not the fallback icon', async () => {
+    vi.stubGlobal('IntersectionObserver', ImmediateIntersectionObserver);
+    try {
+      const { container } = render(<LocalDashboard onOpenAiAccounts={vi.fn()} />);
+      await screen.findByRole('link', { name: 'Checkout flow' });
+      await waitFor(() => {
+        const img = container.querySelector('img[src="data:image/jpeg;base64,fake-cover"]');
+        expect(img).not.toBeNull();
+        expect(img).toHaveAttribute('src', 'data:image/jpeg;base64,fake-cover');
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('right-clicking a project card offers Open / Duplicate / Rename / Move to trash', async () => {
     render(<LocalDashboard onOpenAiAccounts={vi.fn()} />);
     const card = await screen.findByRole('link', { name: 'Checkout flow' });

@@ -13,6 +13,11 @@ let captureQueue = Promise.resolve();
 async function captureCover(project: string, entry: string, signal: AbortSignal) {
   const snapshot = await cloudRequest<{ data: Revision[] | null }>('state', { project, collection: 'revisions' }, { signal });
   const files = snapshot.data?.at(-1)?.files;
+  if (!files) return;
+  return captureCoverFromFiles(files, entry, signal);
+}
+
+export async function captureCoverFromFiles(files: Record<string, string>, entry: string, signal: AbortSignal) {
   const isScreen = (path: string) => /\.(?:html?|[jt]sx)$/i.test(path);
   const screen = files && (files[entry] && isScreen(entry) ? entry : Object.keys(files).find(isScreen));
   if (!files || !screen) return;
@@ -36,6 +41,19 @@ async function captureCover(project: string, entry: string, signal: AbortSignal)
     // Static Workbench Preview disables authored HTML scripts. The export
     // bridge still needs permission to run inside the opaque capture frame.
     const parsed = new DOMParser().parseFromString(html, 'text/html');
+    // The capture frame is opaque, so a linked stylesheet would never load;
+    // inline the project's own CSS (resolved relative to the screen file).
+    const screenDir = screen.includes('/') ? screen.slice(0, screen.lastIndexOf('/') + 1) : '';
+    for (const link of parsed.querySelectorAll('link[rel="stylesheet"][href]')) {
+      const href = link.getAttribute('href') ?? '';
+      if (/^(?:https?:|data:|blob:|\/\/)/i.test(href)) continue;
+      const target = href.startsWith('/') ? href.slice(1) : screenDir + href;
+      const sheet = files[decodeURIComponent(target.split(/[?#]/)[0]!)];
+      if (sheet === undefined) continue;
+      const style = parsed.createElement('style');
+      style.textContent = sheet.replace(/<\/style/gi, '<\\/style');
+      link.replaceWith(style);
+    }
     parsed.querySelectorAll('script, meta[http-equiv="refresh" i]').forEach(node => node.remove());
     for (const element of parsed.querySelectorAll('*')) {
       for (const name of element.getAttributeNames()) {

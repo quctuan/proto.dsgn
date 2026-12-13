@@ -3,12 +3,10 @@
 import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { ClockIcon } from '@phosphor-icons/react/dist/ssr/Clock';
 import { DotsThreeIcon } from '@phosphor-icons/react/dist/ssr/DotsThree';
-import { FileCodeIcon } from '@phosphor-icons/react/dist/ssr/FileCode';
 import { FileIcon } from '@phosphor-icons/react/dist/ssr/File';
 import { FolderIcon } from '@phosphor-icons/react/dist/ssr/Folder';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
 import { PlusIcon } from '@phosphor-icons/react/dist/ssr/Plus';
-import { SparkleIcon } from '@phosphor-icons/react/dist/ssr/Sparkle';
 import { TrashIcon } from '@phosphor-icons/react/dist/ssr/Trash';
 import { XIcon } from '@phosphor-icons/react/dist/ssr/X';
 import type { WorkbenchProjectMutation, WorkbenchProjectSummary } from '@open-design/contracts';
@@ -21,6 +19,7 @@ import { probeCloudLocalBridge, readWorkbenchModel } from './agent-connection';
 import { followCloudLink, navigateCloudLink } from './cloud-navigation';
 import { ProjectMenuItems, type DashboardMenuItem } from './dashboard-menu';
 import { editedTime, projectHref } from './dashboard-project-card';
+import { LocalProjectCover } from './local-project-cover';
 import { ProjectMutationDialog } from './project-mutation-dialog';
 import { readProjectRecents, recordProjectVisit } from './project-recents';
 import { ContextContent, ContextMenu, DropdownContent, DropdownMenu } from './proto-menu';
@@ -36,6 +35,7 @@ interface LocalProjectItem {
   id: string;
   title: string;
   updatedAt: string;
+  entryFile?: string;
   trashedAt?: string;
   isSample?: boolean;
 }
@@ -143,6 +143,7 @@ export function LocalDashboard({
       id: item.id,
       title: item.name || 'Untitled prototype',
       updatedAt: item.updatedAt ? new Date(item.updatedAt).toISOString() : new Date().toISOString(),
+      entryFile: item.metadata?.entryFile,
     }));
     userItems.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return [
@@ -160,6 +161,7 @@ export function LocalDashboard({
     id: item.id,
     title: item.name || 'Untitled prototype',
     updatedAt: item.updatedAt ? new Date(item.updatedAt).toISOString() : new Date().toISOString(),
+    entryFile: item.metadata?.entryFile,
     trashedAt: item.trashedAt ? new Date(item.trashedAt).toISOString() : undefined,
   })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [trashedProjects]);
 
@@ -528,9 +530,13 @@ function LocalProjectCard({
 
   const details = (
     <>
-      <div className={styles.projectCover} aria-hidden="true">
-        {item.isSample ? <SparkleIcon size={28} weight="duotone" /> : <FileCodeIcon size={28} weight="duotone" />}
-      </div>
+      <LocalProjectCover
+        projectId={item.id}
+        entryFile={item.entryFile}
+        updatedAt={item.updatedAt}
+        trashed={trashed}
+        isSample={item.isSample}
+      />
       <span className={styles.projectCardInfo}>
         <span className={styles.projectCardTop}>
           <span className={styles.projectTitle} title={item.title}>{item.title}</span>
