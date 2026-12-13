@@ -25,12 +25,13 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('ProjectResources (Magic Patterns-style linking area)', () => {
-  it('shows the Resources heading, hint, and Add menu with Design System / GitHub / Connector / Skill', async () => {
+  it('shows the Resources heading and Add menu with Design System / GitHub / Connector / Skill', async () => {
     render(<ProjectResources projectId="proj-1" />);
     expect(screen.getByText('Resources')).toBeInTheDocument();
-    expect(screen.getByText('Connect a resource to give the agent additional context.')).toBeInTheDocument();
+    const trigger = screen.getByRole('button', { name: 'Add a resource' });
+    await waitFor(() => expect(trigger).toBeEnabled());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add a resource' }));
+    fireEvent.keyDown(trigger, { key: 'Enter' });
     expect(screen.getByRole('menuitem', { name: /Design System/ })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: /GitHub/ })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: /Connector/ })).toBeInTheDocument();

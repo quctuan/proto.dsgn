@@ -43,3 +43,7 @@
 .wave { position: absolute; top: -5px; left: 0; width: 72px; height: 6px; }
 .icon { position: relative; display: grid; place-items: center; }
 .glyph { grid-area: 1/1; display: block; }
+
+.root .send[data-streaming] { color: white; background: var(--ui-destructive, #b91c1c); }
+.root .send[data-streaming]:hover { background: #a51d1d; }
+.root .send[data-streaming]:active { background: #991b1b; }

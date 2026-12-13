@@ -54,6 +54,7 @@ interface Props {
   // Settings -> External MCP panel. Defaults to 'integrations' so the
   // IntegrationsView call site stays unchanged.
   surface?: 'integrations' | 'settings';
+  startInPicker?: boolean;
 }
 
 // Imperative handle: lets the dialog footer Save button trigger this
@@ -314,7 +315,7 @@ function signature(rows: DraftRow[]): string {
 }
 
 export const McpClientSection = forwardRef<McpClientSectionHandle, Props>(
-  function McpClientSection({ onServersChanged, onDirtyChange, surface = 'integrations', navigationPage }, ref) {
+  function McpClientSection({ onServersChanged, onDirtyChange, surface = 'integrations', startInPicker = false, navigationPage }, ref) {
   const t = useT();
   const analytics = useAnalytics();
   // Single dispatch point for every click in this section: routes to the
@@ -345,7 +346,7 @@ export const McpClientSection = forwardRef<McpClientSectionHandle, Props>(
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(startInPicker);
   // Free-text filter at the top of the picker. Empty string = show all.
   // Lives in the section (not the picker render block) so toggling the
   // picker preserves the user's last query while they scan through it.
@@ -492,7 +493,7 @@ export const McpClientSection = forwardRef<McpClientSectionHandle, Props>(
         </button>
       </div>
 
-      <McpAgentSupportBanner agents={agents} />
+      {startInPicker ? <p className="hint">Saved on this device. Agent support depends on the provider and runtime.</p> : <McpAgentSupportBanner agents={agents} />}
 
       {pickerOpen ? (
         <PickerPanel
@@ -520,6 +521,7 @@ export const McpClientSection = forwardRef<McpClientSectionHandle, Props>(
         <div className="mcp-rows">
           {rows.map((row, idx) => (
             <McpRow
+              initiallyExpanded={startInPicker && row._isNew}
               key={row._localId}
               row={row}
               idx={idx}
@@ -757,6 +759,7 @@ function PickerCard({
 }
 
 interface RowProps {
+  initiallyExpanded?: boolean;
   row: DraftRow;
   idx: number;
   total: number;
@@ -770,11 +773,11 @@ interface RowProps {
   onMoveDown?: () => void;
 }
 
-function McpRow({ row, idx, total, template, onChange, onRemove, onMoveUp, onMoveDown }: RowProps) {
+function McpRow({ initiallyExpanded, row, idx, total, template, onChange, onRemove, onMoveUp, onMoveDown }: RowProps) {
   const t = useT();
   const isHttpLike = row.transport === 'http' || row.transport === 'sse';
   const usesManagedOAuth = isHttpLike && effectiveMcpAuthMode(row) === 'oauth';
-  const [expanded, setExpanded] = useState<boolean>(false);
+  const [expanded, setExpanded] = useState<boolean>(initiallyExpanded ?? false);
   const summaryTitle = row.label?.trim() || row.id || t('mcp.unnamedServer');
   const [showMcpExample, setShowMcpExample] = useState<boolean>(false);
   const helperId = `mcp-json-helper-panel-${row._localId}`;

@@ -26,6 +26,7 @@ import type {
   ImportShadcnDesignSystemResponse,
   OpenDesignGithubLatestReleaseResponse,
   ImportLocalDesignSystemRequest,
+  ImportDesignSystemSourcesRequest,
   ImportLocalDesignSystemResponse,
   ReplaceProjectWorkingDirResponse,
   ProjectFileTextPreviewResponse,
@@ -1243,10 +1244,11 @@ export async function deleteDesignSystemDraft(
 }
 
 export async function importLocalDesignSystem(
-  input: ImportLocalDesignSystemRequest,
+  input: ImportLocalDesignSystemRequest | ImportDesignSystemSourcesRequest,
 ): Promise<ImportLocalDesignSystemResponse | { error: SkillImportError }> {
   try {
-    const resp = await fetch('/api/design-systems/import/local', {
+    const endpoint = 'source' in input ? 'sources' : 'local';
+    const resp = await fetch('/api/design-systems/import/' + endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),

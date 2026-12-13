@@ -23,7 +23,7 @@ import { BYOK_OPENCODE_AGENT_ID } from './runtimes/byok-opencode.js';
 import { redactSecrets } from './connectionTest.js';
 import { SidecarFactory } from '@open-design/sidecar';
 import { APP_KEYS, SIDECAR_MESSAGES } from '@open-design/sidecar-proto';
-import { EXPORT_FORMATS, EXPORT_IMAGE_FORMATS, mediaFailureNextStep, parseApiFailureDetail } from '@open-design/contracts';
+import { parseSkillMarkdown, EXPORT_FORMATS, EXPORT_IMAGE_FORMATS, mediaFailureNextStep, parseApiFailureDetail } from '@open-design/contracts';
 import type { ArtifactLintFinding, LintArtifactCliResultEnvelope, LintArtifactResponse, LintFailOn } from '@open-design/contracts';
 import { buildExportCliRequestBody, buildExportCliResultEnvelope, resolveExportCliDeckMode } from './export-cli-request.js';
 import { exportRoutePath } from './export-cli-routing.js';
@@ -2849,6 +2849,20 @@ Stock search:
 // ---------------------------------------------------------------------------
 
 async function runMcp(args) {
+  if (args[0] === 'servers') {
+    const flags = parseFlags(args.slice(1), { string: new Set([...LIBRARY_STRING_FLAGS, 'file']), boolean: LIBRARY_BOOLEAN_FLAGS });
+    const base = (await libraryDaemonUrl(flags)).replace(/\/$/, '');
+    const config = flags.file ? JSON.parse(readFileSync(flags.file, 'utf8')) : null;
+    if (flags.file && !Array.isArray(config?.servers)) throw new Error('Expected a JSON object with a servers array.');
+    const resp = await fetch(base + '/api/mcp/servers', config ? {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ servers: config.servers }),
+    } : {});
+    if (!resp.ok) return structuredHttpFailure(resp);
+    const { servers } = await resp.json();
+    const summary = servers.map(({ id, label, enabled, transport }) => ({ id, label, enabled, transport }));
+    console.log(flags.json ? JSON.stringify(summary) : summary.map(row => row.label || row.id).join('\n'));
+    return;
+  }
   if (args[0] === 'install') {
     return runMcpInstall(args.slice(1));
   }
@@ -2886,6 +2900,7 @@ async function runMcp(args) {
 
 function printMcpHelp() {
   console.log(`Usage: od mcp [--daemon-url <url>]
+       od mcp servers [--json] [--file <config.json>]  List servers or replace all from a file.
 
 Run a stdio MCP (Model Context Protocol) server that proxies project
 tool calls to a running OpenDesign daemon. Wire it into a coding agent
@@ -10655,12 +10670,20 @@ async function runSkills(args) {
   if (!args[0] || args[0] === 'help' || args.includes('--help') || args.includes('-h')) {
     console.log(`Usage:
   od skill install <https://github.com/owner/repo|github:owner/repo|https://…tar.gz|https://…tgz> [--json]
+  od skill import <SKILL.md> [--json]
   od skill list [--workspace <id> --workspace-member <id>]
   od skill show <id> [--workspace <id> --workspace-member <id>]
   od skill uninstall <id>
 
 \`od skills …\` remains an alias for compatibility.`);
     process.exit(args[0] ? 0 : 2);
+  }
+  if (args[0] === 'import') {
+    const flags = parseFlags(args.slice(1), { string: LIBRARY_STRING_FLAGS, boolean: LIBRARY_BOOLEAN_FLAGS });
+    const file = positionalArgs(args.slice(1), LIBRARY_STRING_FLAGS)[0];
+    if (!file) throw new Error('Usage: od skill import <SKILL.md> [--json]');
+    const input = parseSkillMarkdown(readFileSync(file, 'utf8'), basename(file, '.md'));
+    return postLibraryImport(flags, '/api/skills/import', input);
   }
   if (args[0] === 'install' || args[0] === 'add') return runSkillInstall(args.slice(1));
   if (args[0] === 'uninstall' || args[0] === 'remove') return runSkillUninstall(args.slice(1));
@@ -10738,6 +10761,15 @@ async function runSkillUninstall(rest) {
 async function runCraft(args)         { return runLibraryList('craft', args); }
 
 async function runDesignSystems(args) {
+  if (args[0] === 'import-npm' || args[0] === 'import-files') {
+    const string = new Set([...LIBRARY_STRING_FLAGS, 'name']);
+    const flags = parseFlags(args.slice(1), { string, boolean: LIBRARY_BOOLEAN_FLAGS });
+    const sources = positionalArgs(args.slice(1), string);
+    if (!flags.name || !sources.length) throw new Error('Provide a source and --name <name>.');
+    return postLibraryImport(flags, '/api/design-systems/import/sources', args[0] === 'import-npm'
+      ? { source: 'npm', name: flags.name, packageSpec: sources[0] }
+      : { source: 'upload', name: flags.name, files: sources.map(file => ({ name: basename(file), content: readFileSync(file, 'utf8') })) });
+  }
   if (args[0] === 'rename') return runDesignSystemRename(args.slice(1));
   if (args[0] === 'download') return runDesignSystemDownload(args.slice(1));
   if (args[0] === 'import-local') return runDesignSystemImportLocal(args.slice(1));
@@ -10847,7 +10879,7 @@ Imports a local project directory as an editable OpenDesign design system.
   const body = designSystemImportRequestBody(flags, {
     baseDir: pathModule.resolve(localPath),
   });
-  return postDesignSystemImport(flags, '/api/design-systems/import/local', body);
+  return postLibraryImport(flags, '/api/design-systems/import/local', body);
 }
 
 // od design-systems import-github <url> [--branch <branch>] [--name <name>]
@@ -10879,7 +10911,7 @@ Imports a public GitHub repository as an editable OpenDesign design system.
     url,
     ...(typeof flags.branch === 'string' ? { branch: flags.branch } : {}),
   });
-  return postDesignSystemImport(flags, '/api/design-systems/import/github', body);
+  return postLibraryImport(flags, '/api/design-systems/import/github', body);
 }
 
 function designSystemImportRequestBody(flags, baseBody) {
@@ -10895,7 +10927,7 @@ function designSystemImportRequestBody(flags, baseBody) {
   };
 }
 
-async function postDesignSystemImport(flags, endpoint, body) {
+async function postLibraryImport(flags, endpoint, body) {
   const base = (await libraryDaemonUrl(flags)).replace(/\/$/, '');
   const workspaceHeaders = workspaceHeadersFromExplicitFlags(flags) ?? {};
   const resp = await fetch(`${base}${endpoint}`, {
@@ -10906,7 +10938,7 @@ async function postDesignSystemImport(flags, endpoint, body) {
   if (!resp.ok) return structuredHttpFailure(resp);
   const data = await resp.json();
   if (flags.json) return process.stdout.write(JSON.stringify(data, null, 2) + '\n');
-  const imported = data.designSystem ?? data;
+  const imported = data.designSystem ?? data.skill ?? data;
   console.log(`Imported ${imported.id ?? '(unknown id)'}${imported.title ? ` -> ${imported.title}` : ''}`);
   if (data.tokenContractRebuild?.job) {
     console.log(`Token contract rebuild queued: ${data.tokenContractRebuild.job.id}`);
@@ -10988,7 +11020,7 @@ Imports a shadcn registry item as an OpenDesign design system.
     process.exit(2);
   }
   const body = designSystemImportRequestBody(flags, { reference });
-  return postDesignSystemImport(flags, '/api/design-systems/import/shadcn', body);
+  return postLibraryImport(flags, '/api/design-systems/import/shadcn', body);
 }
 
 // od design-systems rename <id> --title <new-title> [--json]

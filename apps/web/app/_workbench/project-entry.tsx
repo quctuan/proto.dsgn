@@ -25,7 +25,7 @@ export function ProjectWorkbenchEntry({
         const [project, conversations] = await Promise.all([getProject(id), listConversations(id)]);
         if (!project) throw new Error('Could not open this project.');
         if (!abort.signal.aborted) setSource({
-          id, title: project.name, conversationId: conversations[0]?.id,
+          id, title: project.name, designSystemId: project.designSystemId, conversationId: conversations[0]?.id,
         });
       } catch (cause) {
         if (!abort.signal.aborted) setError(cause instanceof Error ? cause.message : 'Could not open the project.');

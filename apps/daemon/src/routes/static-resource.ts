@@ -1,3 +1,4 @@
+import { importDesignSystemSources } from '../design-systems/import-sources.js';
 import { isPrototypeSkill } from '@open-design/contracts';
 import type { Express, Response } from 'express';
 import type Database from 'better-sqlite3';
@@ -1338,6 +1339,27 @@ export function registerStaticResourceRoutes(app: Express, ctx: RegisterStaticRe
         return sendApiError(res, err.code === 'BAD_REQUEST' ? 400 : 500, err.code, err.message);
       }
       sendApiError(res, 500, 'INTERNAL_ERROR', String(err));
+    }
+  });
+
+  app.post('/api/design-systems/import/sources', async (req, res) => {
+    if (!requireLocalOrigin(req, res)) return;
+    try {
+      const workspaceContext = await resolveWorkspaceAuthority(req, res);
+      if (workspaceContext === undefined) return;
+      const before = await listAllDesignSystems();
+      const result = await importDesignSystemSources(req.body, RUNTIME_DATA_DIR_CANONICAL,
+        USER_DESIGN_SYSTEMS_DIR, reservedDesignSystemDirIds(before));
+      await claimImportedDesignSystem(result.id, workspaceContext);
+      const system = findUserDesignSystemInCatalog(await listAllDesignSystems(), result.id);
+      if (!system) return sendApiError(res, 500, 'INTERNAL_ERROR', 'Imported design system is missing from the catalog.');
+      res.status(201).json(await importedDesignSystemResponse(system));
+    } catch (err) {
+      if (sendWorkspaceScopeError(res, err)) return;
+      if (err instanceof LocalDesignSystemImportError) {
+        return sendApiError(res, err.code === 'BAD_REQUEST' ? 400 : 500, err.code, err.message);
+      }
+      sendApiError(res, 500, 'INTERNAL_ERROR', 'Could not import the design system.');
     }
   });
 

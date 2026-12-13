@@ -22,6 +22,8 @@ export interface WorkbenchPageSwitcherPage {
 }
 
 export interface WorkbenchPageSwitcherProps {
+  inline?: boolean;
+  filter?: string;
   pages: readonly WorkbenchPageSwitcherPage[];
   activePageId: string | null;
   canManage: boolean;
@@ -121,7 +123,7 @@ function NameField({ name, error, busy, onChange }: {
 }
 
 export function WorkbenchPageSwitcher({
-  pages, activePageId, canManage, loadState, onSelect, onCreate, onRename, onReorder, onArchive, onRestore,
+  inline = false, filter = "", pages, activePageId, canManage, loadState, onSelect, onCreate, onRename, onReorder, onArchive, onRestore,
 }: WorkbenchPageSwitcherProps) {
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState<NameEdit | null>(null);
@@ -202,7 +204,7 @@ export function WorkbenchPageSwitcher({
     const target = focusAfterSave.current;
     if (!target) return;
     focusAfterSave.current = null;
-    if (!open || !panelRef.current) return;
+    if ((!inline && !open) || !panelRef.current) return;
     if (target === 'action') returnToAction();
     else panelRef.current.focus({ preventScroll: true });
   });
@@ -342,7 +344,7 @@ export function WorkbenchPageSwitcher({
   }
 
   return (
-    <div ref={rootRef} className={styles.root}
+    <div ref={rootRef} className={styles.root} data-inline={inline}
       onBlur={event => {
         const next = event.relatedTarget;
         if (open && !archivePage && next instanceof Node && !event.currentTarget.contains(next)) dismiss();
@@ -354,25 +356,25 @@ export function WorkbenchPageSwitcher({
           dismiss(true);
         }
       }}>
-      <Button ref={triggerRef} className={`${ui.button} ${ui.outline} ${styles.trigger}`}
+      {!inline && <Button ref={triggerRef} className={`${ui.button} ${ui.outline} ${styles.trigger}`}
         aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? panelId : undefined}
         aria-description={activePage ? 'Open Pages' : undefined}
         data-state={open ? 'open' : 'closed'} title={triggerLabel}
         onClick={() => open ? dismiss(true) : setOpen(true)}>
         <bdi className={styles.triggerName}>{triggerLabel}</bdi>
         <CaretDownIcon size={13} weight="fill" aria-hidden="true" />
-      </Button>
+      </Button>}
 
-      {open && <div ref={panelRef} id={panelId} role="dialog" aria-labelledby={headingId}
+      {(inline || open) && <div ref={panelRef} id={panelId} role={inline ? 'region' : 'dialog'} aria-labelledby={headingId}
         tabIndex={-1} className={styles.panel}>
         <header className={styles.header}>
           <h2 id={headingId}>Pages</h2>
-          {canManage && <Button className={`${ui.button} ${ui.ghost} ${styles.newButton}`}
+          {canManage && <Button aria-label={inline ? "New Page" : undefined} className={`${ui.button} ${ui.ghost} ${styles.newButton}`}
             aria-disabled={busy || Boolean(loadState) || undefined}
             onClick={event => {
               if (!busy && !loadState) startEdit({ kind: 'create' }, '', event.currentTarget);
             }}>
-            <PlusIcon size={16} aria-hidden="true" /> New
+            <PlusIcon size={16} aria-hidden="true" />{!inline && " New"}
           </Button>}
         </header>
 
@@ -401,6 +403,7 @@ export function WorkbenchPageSwitcher({
 
         {!loadState && (activePages.length ? <ul className={styles.list} aria-label="Active Pages">
           {activePages.map((page, index) => {
+            if (filter && !page.name.toLowerCase().includes(filter.toLowerCase())) return null;
             const current = page.pageId === activePageId;
             const sortable = canManage && activePages.length > 1;
             const drop = dropTarget?.pageId === page.pageId ? dropTarget.after ? 'after' : 'before' : undefined;

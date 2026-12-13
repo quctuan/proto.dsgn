@@ -20,7 +20,7 @@ import {
 import { SHADCN_UI_PROMPT_GUIDE } from '@open-design/tailwind-ast-engine';
 import { stripInternalControlMarkers } from '../../src/artifacts/internal-markers';
 import { streamViaDaemon } from '../../src/providers/daemon';
-import { fetchProjectFileText, uploadProjectFiles, writeProjectTextFile } from '../../src/providers/registry';
+import { fetchDesignSystem, fetchSkill, fetchProjectFileText, uploadProjectFiles, writeProjectTextFile } from '../../src/providers/registry';
 import { cloudJson, cloudRequest } from '../../src/runtime/workbench-cloud';
 import { createProject } from '../../src/state/projects';
 import type { ComposerOptions, ElementMention } from './agent-composer';
@@ -299,9 +299,10 @@ export type WorkbenchPageAgentRuntime = { kind: 'local' | 'cloud' }
   | { kind: 'bridge'; transport: LocalBridgeTransport };
 
 /** Uses the target captured at Send and returns a candidate for the caller's versioned Page commit. */
-export async function runWorkbenchPageAgent({ target: rawTarget, runtime, turn, history, signal, onDelta, onStage = onDelta }: {
+export async function runWorkbenchPageAgent({ target: rawTarget, runtime, turn, designSystemId, history, signal, onDelta, onStage = onDelta }: {
   target: WorkbenchPageRunTarget;
   runtime: WorkbenchPageAgentRuntime;
+  designSystemId?: string | null;
   turn: WorkbenchTurnRequest;
   history: ChatMessage[];
   signal: AbortSignal;
@@ -342,7 +343,17 @@ export async function runWorkbenchPageAgent({ target: rawTarget, runtime, turn, 
     } else {
       const attachments = await encodeFilesForBridge(options.files);
       signal.throwIfAborted();
-      const prompt = createPrompt();
+      const [skill, design] = runtime.kind === 'local' ? await Promise.all([
+        options.skill ? fetchSkill(options.skill.id) : null,
+        designSystemId ? fetchDesignSystem(designSystemId) : null,
+      ]) : [null, null];
+      signal.throwIfAborted();
+      if (runtime.kind === 'local' && options.skill && !skill?.body) throw new Error('Could not load the selected skill. Select it again or remove it.');
+      if (runtime.kind === 'local' && designSystemId && !design?.body) throw new Error('Could not load the linked design system. Relink it in Resources.');
+      const prompt = createPrompt([
+        skill && 'Selected skill\n' + skill.body.slice(0, 16000),
+        design && 'Design system reference\n' + design.body.slice(0, 16000),
+      ].filter(Boolean).join('\n\n'));
       let leaseId: string | undefined;
       try {
         let baseSnapshot;

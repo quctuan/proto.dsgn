@@ -605,6 +605,7 @@ function PromptBox({
                     <motion.button
                         type="button"
                         data-slot="prompt-box-button"
+                        data-streaming={streaming || undefined}
                         disabled={!ready}
                         aria-label={streaming ? 'Stop' : top ? 'Send, hold to think harder' : 'Send message'}
                         style={{ scale: squeeze }}

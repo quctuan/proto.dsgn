@@ -33,7 +33,7 @@ export type DesignTokenEvidenceCollector = ReturnType<typeof createDesignTokenEv
 const HEX_COLOR_RE = /#[0-9a-fA-F]{3,8}\b/g;
 const RGBA_COLOR_RE = /rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*[\d.]+)?\s*\)/g;
 const HSLA_COLOR_RE = /hsla?\(\s*[\d.]+(?:deg|rad|turn)?\s*,\s*[\d.]+%?\s*,\s*[\d.]+%?(?:\s*,\s*[\d.]+)?\s*\)/g;
-const CUSTOM_PROPERTY_RE = /(--[a-zA-Z0-9-_]+)\s*:\s*([^;{}\n]+);/g;
+const CUSTOM_PROPERTY_RE = /(--[a-zA-Z0-9-_]+)\s*:\s*([^;{}\n]+)(?=;|\s*})/g;
 const FONT_FAMILY_RE = /font-family\s*:\s*([^;\n]+)/g;
 const SPACING_PX_RE = /\b(?:padding|margin|gap|inset|top|left|right|bottom)\s*:\s*(\d+(?:\.\d+)?(?:px|rem|em))/g;
 const RADIUS_RE = /border-radius\s*:\s*([^;\n]+)/g;

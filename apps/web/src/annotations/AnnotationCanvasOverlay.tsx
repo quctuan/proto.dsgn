@@ -70,6 +70,7 @@ export interface AnnotationCanvasOverlayProps {
   active?: boolean;
   /** Called when the user clicks the collapsed bottom-right Agentation FAB. */
   onActivate?: () => void;
+  hideLauncher?: boolean;
   /** Resolves the live preview iframe element (works for both HTML and React+Tailwind previews). */
   getIframe: () => HTMLIFrameElement | null;
   /** Ask the in-frame sensor to hit-test when the iframe DOM is inaccessible (isolated React preview). */
@@ -115,6 +116,7 @@ const DRAG_THRESHOLD_PX = 8;
 export function AnnotationCanvasOverlay({
   active = true,
   onActivate,
+  hideLauncher = false,
   getIframe,
   probeHitTest,
   filePath,
@@ -979,7 +981,7 @@ export function AnnotationCanvasOverlay({
       )}
 
       {/* Collapsed Bottom-Right Agentation FAB vs Expanded Bottom-Right Pill Toolbar */}
-      {!active ? (
+      {!active ? hideLauncher ? null : (
         <button
           ref={activateRef}
           type="button"

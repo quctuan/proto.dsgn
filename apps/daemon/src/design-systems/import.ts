@@ -22,6 +22,7 @@ export type LocalDesignSystemImportOptions = {
   now?: Date;
   name?: string;
   fallbackName?: string;
+  documentation?: string;
   reservedIds?: Iterable<string>;
   source?: DesignSystemProjectSource;
   importMode?: 'normalized' | 'hybrid' | 'verbatim';
@@ -29,6 +30,8 @@ export type LocalDesignSystemImportOptions = {
 };
 
 export type DesignSystemProjectSource =
+  | { type: 'npm'; packageSpec: string; importedAt?: string }
+  | { type: 'upload'; files: string[]; importedAt?: string }
   | {
       type: 'local';
       path: string;
@@ -145,7 +148,7 @@ export async function importLocalDesignSystemProject(
     'components.manifest.json',
     'manifest.json',
   ];
-  const designMd = renderDesignMd(id, displayName, scan);
+  const designMd = [renderDesignMd(id, displayName, scan), options.documentation].filter(Boolean).join('\n\n');
   const tokenContract = buildDesignTokenContract({ sourceTokens: scan.cssVariables, generatedAt: now });
   const tokensCss = tokenContract.tokensCss;
   const componentsHtml = renderComponentsHtml(displayName, tokensCss);

@@ -1,0 +1,70 @@
+.dialog.dialog { width: min(840px, 100vw - 32px); max-height: 88dvh; margin: auto; padding: 0; color-scheme: dark; font-size: 13px; }
+.dialog[data-kind=skill] { width: min(590px, 100vw - 32px); }
+.dialog[open] { display: flex; flex-direction: column; }
+.dialog header, .dialog footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; gap: 10px; }
+.dialog header { border-bottom: 1px solid var(--ui-border); }
+.close.close { width: 32px; min-height: 32px; padding: 0; flex: none; }
+.dialog h2 { font-size: 17px; font-weight: 600; margin: 0; }
+.dialog footer { border-top: 1px solid var(--ui-border); justify-content: flex-end; }
+.dialog form { display: flex; flex-direction: column; min-height: 0; }
+.dialog fieldset { min-width: 0; margin: 0; padding: 0; border: none; overflow: auto; overscroll-behavior: contain; }
+.split { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); min-height: 315px; }
+.column { display: flex; flex-direction: column; gap: 20px; padding: 24px; font-weight: 500; }
+.split .column + .column { background: var(--ui-background); border-left: 1px solid var(--ui-border); }
+.column label { display: grid; gap: 8px; }
+.column input, .column textarea { font-weight: 400; background: var(--ui-secondary); }
+.column textarea { min-height: min(36dvh, 340px); padding: 12px; font: 13px/1.55 ui-monospace, monospace; resize: vertical; }
+.tabs { display: flex; gap: 3px; border-radius: 10px; padding: 3px; background: var(--ui-background); }
+.tabs button { flex: 1; min-height: 32px; font-size: 13px; padding-inline: 6px; color: var(--ui-muted-foreground); }
+.tabs button[aria-pressed=true] { background: var(--ui-accent); color: var(--ui-foreground); }
+.column .file { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px dashed var(--ui-input); padding: 18px; border-radius: 9px; overflow: hidden; }
+.file:focus-within, .file:hover { background: var(--ui-accent); border-color: var(--ui-ring); }
+.file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.summary { list-style: none; padding: 6px 12px; border: 1px dashed var(--ui-border); border-radius: 9px; margin: 8px 0 0; }
+.summary li { display: flex; align-items: center; justify-content: space-between; overflow-wrap: anywhere; gap: 8px; padding: 8px 0; }
+.summary button { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 6px; background: transparent; border: 0; color: var(--ui-muted-foreground); cursor: pointer; }
+@media (hover: hover) {
+  .summary button:hover { background: var(--ui-accent); color: var(--ui-foreground); }
+}
+.summary button:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: 2px; }
+.muted { color: var(--ui-muted-foreground); font-weight: 400; }
+.error { color: var(--ui-destructive-foreground); padding: 10px 22px; margin: 0; overflow-wrap: anywhere; }
+.connectors {
+  padding: 18px 22px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  --bg: var(--ui-background);
+  --bg-subtle: var(--ui-secondary);
+  --bg-panel: var(--ui-secondary);
+  --text: var(--ui-foreground);
+  --text-strong: var(--ui-foreground);
+  --text-muted: var(--ui-muted-foreground);
+  --text-faint: var(--ui-muted-foreground);
+  --border: var(--ui-border);
+  --border-strong: var(--ui-input);
+  --accent: var(--ui-primary);
+  --danger: var(--ui-destructive-foreground);
+  --radius-sm: 8px;
+  --radius-pill: 999px;
+}
+.connectors :global(.section-head) { display: flex; justify-content: flex-end; }
+.connectors :global(.section-head) > div, .connectors :global(.mcp-foot) > :last-child { display: none; }
+.connectors :global(.primary) { background: var(--ui-primary); color: var(--ui-primary-foreground); border: none; border-radius: 8px; padding: 8px 14px; }
+.connectors :global(.mcp-picker-item) { min-width: 0; }
+@media (max-width: 660px) {
+  .split { grid-template-columns: 1fr; }
+  .column { padding: 16px; gap: 14px; }
+}
+.connectors :global(.mcp-picker-item-action) { height: auto; min-height: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; align-items: stretch; }
+.connectors :global(.mcp-picker-item-action):hover { background: transparent; }
+.connectors :global(.mcp-picker-item):hover { background: var(--ui-accent); }
+.connectors :global(.mcp-picker-item-head) { text-align: left; }
+.connectors :global(.mcp-picker-example), .connectors :global(.mcp-picker-homepage), .connectors :global(.mcp-picker-head) :global(.hint) { display: none; }
+.connectors :global(.mcp-picker) { display: flex; flex-direction: column; }
+.connectors :global(.mcp-picker-foot) { order: -1; margin: 0 0 10px; padding: 0; border: none; }
+.connectors :global(.mcp-picker-custom) { background: var(--ui-background); border-radius: 8px; padding: 10px 12px; }
+.connectors :global(.mcp-picker-groups) { max-height: 37dvh; }
+.connectors :global(.mcp-row) input:not([type=checkbox]), .connectors textarea, .connectors select { background: var(--ui-background); color: var(--ui-foreground); border: 1px solid var(--ui-input); min-width: 0; }
+.connectors :global(.mcp-row) button { color: var(--ui-foreground); }
+.connectors :global(.mcp-foot) { position: sticky; bottom: -18px; background: var(--ui-popover); padding: 12px 0; }
+.connectors :global(.mcp-picker-search) { background: var(--ui-background); color: var(--ui-foreground); }

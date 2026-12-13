@@ -6,9 +6,11 @@ import { GithubLogoIcon } from '@phosphor-icons/react/dist/ssr/GithubLogo';
 import { PaletteIcon } from '@phosphor-icons/react/dist/ssr/Palette';
 import { PlusIcon } from '@phosphor-icons/react/dist/ssr/Plus';
 import { PuzzlePieceIcon } from '@phosphor-icons/react/dist/ssr/PuzzlePiece';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchDesignSystemsResult } from '../../src/providers/registry';
 import { getProject, patchProject } from '../../src/state/projects';
+import { ResourceDialog, type Resource } from './resource-dialog';
+import { DropdownMenu, DropdownContent, menuStyles } from './proto-menu';
 import styles from './project-resources.module.css';
 
 interface LinkedDesignSystem {
@@ -16,37 +18,25 @@ interface LinkedDesignSystem {
   title: string;
 }
 
-/**
- * Resources section for the Preview sidebar, modeled on Magic Patterns:
- * the agent's extra context (design system, GitHub repo, connector, skill)
- * pinned under the layer tree. The Design System row is live — it lists the
- * daemon's design systems and persists the pick on the project via PATCH,
- * so the agent run receives it like any other project setting.
- */
-export function ProjectResources({ projectId, readOnly }: { projectId: string; readOnly?: boolean }) {
+export function ProjectResources({ projectId, readOnly, onLink }: { projectId: string; readOnly?: boolean; onLink?: (id: string | null) => void }) {
   const [systems, setSystems] = useState<Array<{ id: string; title: string }> | null>(null);
   const [linked, setLinked] = useState<LinkedDesignSystem | null>(null);
-  const [open, setOpen] = useState(false);
+  const [dialog, setDialog] = useState<Resource | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [status, setStatus] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
-    void fetchDesignSystemsResult(null).then((result) => {
-      if (!cancelled) setSystems(result.ok ? result.designSystems.map((s) => ({ id: s.id, title: s.title })) : []);
+    void Promise.all([fetchDesignSystemsResult(null), projectId === 'atlas' ? null : getProject(projectId)]).then(([result, project]) => {
+      if (cancelled) return;
+      const systems = result.ok ? result.designSystems.map(({ id, title }) => ({ id, title })) : [];
+      setSystems(systems);
+      if (!result.ok) setError('Could not load the design system catalog.');
+      if (project?.designSystemId) setLinked(systems.find(item => item.id === project.designSystemId)
+        ?? { id: project.designSystemId, title: project.designSystemId });
     });
-    if (projectId !== 'atlas') {
-      void getProject(projectId).then((project) => {
-        if (cancelled || !project?.designSystemId) return;
-        setLinked({ id: project.designSystemId, title: project.name });
-        // Resolve the display title from the catalog once it lands.
-        void fetchDesignSystemsResult(null).then((result) => {
-          if (cancelled || !result.ok) return;
-          const match = result.designSystems.find((s) => s.id === project.designSystemId);
-          if (match) setLinked({ id: match.id, title: match.title });
-        });
-      });
-    }
     return () => { cancelled = true; };
   }, [projectId]);
 
@@ -56,7 +46,13 @@ export function ProjectResources({ projectId, readOnly }: { projectId: string; r
   );
 
   async function link(system: { id: string; title: string } | null) {
-    if (readOnly || projectId === 'atlas') {
+    if (projectId === 'atlas' && !readOnly) {
+      setLinked(system);
+      onLink?.(system?.id ?? null);
+      setStatus(system ? 'Linked for this demo session.' : '');
+      return;
+    }
+    if (readOnly) {
       setError('Open a saved project to link a design system.');
       return;
     }
@@ -65,10 +61,11 @@ export function ProjectResources({ projectId, readOnly }: { projectId: string; r
     try {
       const updated = await patchProject(projectId, { designSystemId: system?.id ?? null });
       if (!updated) throw new Error('unavailable');
+      onLink?.(system?.id ?? null);
       setLinked(system);
-      setOpen(false);
+      setStatus('');
     } catch {
-      setError('Could not update the linked design system.');
+      setError('Could not update the link. Select the design system to retry.');
     } finally {
       setSavingId(null);
     }
@@ -78,34 +75,31 @@ export function ProjectResources({ projectId, readOnly }: { projectId: string; r
     <section className={styles.resources} aria-label="Resources">
       <div className={styles.head}>
         <span>Resources</span>
-        <button
-          type="button"
-          className={styles.addButton}
-          aria-label="Add a resource"
-          aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
-        >
-          <PlusIcon size={13} aria-hidden="true" />
-        </button>
+        <DropdownMenu.Root modal={false}>
+          <DropdownMenu.Trigger ref={trigger} className={styles.addButton} aria-label="Add a resource" disabled={readOnly || systems === null}>
+            <PlusIcon size={16} aria-hidden="true" />
+          </DropdownMenu.Trigger>
+          <DropdownContent aria-label="Add a resource" align="end" side="top"
+            onCloseAutoFocus={event => { if (dialog) event.preventDefault(); }}>
+            {([
+              ['design', 'Design System', PaletteIcon], ['github', 'GitHub', GithubLogoIcon],
+              ['connector', 'Connector', PuzzlePieceIcon], ['skill', 'Skill', BookOpenIcon],
+            ] as const).map(([kind, label, Icon]) =>
+              <DropdownMenu.Item key={kind} className={menuStyles.menuItem} onSelect={() => setDialog(kind)}>
+                <Icon size={15} />{label}
+              </DropdownMenu.Item>)}
+          </DropdownContent>
+        </DropdownMenu.Root>
       </div>
-
-      {open && (
-        <div className={styles.menu} role="menu" aria-label="Add a resource">
-          <button type="button" role="menuitem" onClick={() => { setOpen(true); document.getElementById('proto-resources-ds')?.focus(); }}>
-            <PaletteIcon size={14} aria-hidden="true" /> Design System
-          </button>
-          <button type="button" role="menuitem" disabled title="Connect a GitHub repo from the project settings">
-            <GithubLogoIcon size={14} aria-hidden="true" /> GitHub
-          </button>
-          <button type="button" role="menuitem" disabled title="Connectors are managed in AI accounts">
-            <PuzzlePieceIcon size={14} aria-hidden="true" /> Connector
-          </button>
-          <button type="button" role="menuitem" disabled title="Skills are picked per chat from the composer">
-            <BookOpenIcon size={14} aria-hidden="true" /> Skill
-          </button>
-        </div>
-      )}
-
+      {dialog && <ResourceDialog kind={dialog} canLink
+        onClose={() => { setDialog(null); trigger.current?.focus(); }}
+        onSkill={name => { setError(''); setStatus(name + ' added. Type / in chat to choose a skill.'); }}
+        onImported={async system => {
+          setSystems(previous => [system, ...(previous ?? []).filter(item => item.id !== system.id)]);
+          setStatus(system.title + ' imported.');
+          await link(system);
+        }} />}
+      {status && <p role="status" className={styles.hint}>{status}</p>}
       {linked ? (
         <div className={styles.linkedRow}>
           <PaletteIcon size={14} aria-hidden="true" className={styles.linkedIcon} />
@@ -122,14 +116,20 @@ export function ProjectResources({ projectId, readOnly }: { projectId: string; r
             </button>
           )}
         </div>
-      ) : (
-        <p className={styles.hint}>Connect a resource to give the agent additional context.</p>
-      )}
+      ) : !readOnly && <button type="button" className={styles.action} onClick={() => setDialog('design')}>
+        <PaletteIcon size={15} />Import design system
+      </button>}
+      {!readOnly && <button type="button" className={styles.action} onClick={() => setDialog('connector')}>
+        <PuzzlePieceIcon size={15} />MCP connectors
+      </button>}
+      {!readOnly && <button type="button" className={styles.action} onClick={() => setDialog('skill')}>
+        <BookOpenIcon size={15} />Add skill
+      </button>}
 
       {error && <p className={styles.error} role="alert">{error}</p>}
 
-      <div className={styles.dsBlock} id="proto-resources-ds" tabIndex={-1}>
-        <span className={styles.dsLabel}>Design system</span>
+      <details className={styles.dsBlock}>
+        <summary className={styles.dsLabel}>Design systems{systems ? " (" + systems.length + ")" : ""}</summary>
         {systems === null ? (
           <p className={styles.empty}>Loading design systems…</p>
         ) : sorted.length === 0 ? (
@@ -161,7 +161,7 @@ export function ProjectResources({ projectId, readOnly }: { projectId: string; r
             })}
           </ul>
         )}
-      </div>
+      </details>
     </section>
   );
 }

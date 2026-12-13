@@ -1,0 +1,55 @@
+.modes, .inspect { display: flex; align-items: center; flex: none; gap: 2px; }
+.modes { padding: 3px; border-radius: 9px; background: var(--ui-accent); }
+.modes button, .inspect button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  min-width: 30px;
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-muted-foreground);
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: color var(--ui-duration, 120ms) ease-out, background-color var(--ui-duration, 120ms) ease-out;
+}
+@media (hover: hover) {
+  .modes button:hover, .inspect button:hover { color: var(--ui-foreground); background: var(--ui-pressed); }
+}
+.modes button:active, .inspect button:active { background: var(--ui-pressed); }
+.modes button:focus-visible, .inspect button:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .modes button, .inspect button { transition: none; }
+}
+.modes button[aria-pressed=true] {
+  color: var(--ui-foreground);
+  background: var(--ui-popover);
+  padding-inline: 9px;
+  box-shadow: 0 1px 5px #0003;
+}
+.modes b { font-size: 10px; }
+.inspect {
+  color-scheme: dark;
+  position: absolute;
+  z-index: 7;
+  width: min(340px, 100% - 16px);
+  height: 44px;
+  padding: 5px 7px;
+  box-sizing: border-box;
+  color: var(--ui-foreground);
+  background: var(--ui-popover);
+  border-radius: 24px;
+  border: 1px solid var(--ui-border);
+  box-shadow: 0 6px 24px #0004, 0 2px 6px #0002;
+}
+.inspect span { padding: 5px 10px; max-width: 28%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 16px; background: #1e4057; color: #92d5ff; font-size: 12px; font-weight: 600; }
+.inspect input { flex: 1; min-width: 0; padding: 4px 7px; border: none; background: none; outline: none; color: inherit; }
+.inspect:focus-within { border-color: var(--ui-ring); }
+.inspect button { border-radius: 50%; }
+@container (max-width: 545px) {
+  .modes button[aria-pressed=true] { padding-inline: 5px; }
+  .modes span { display: none; }
+}

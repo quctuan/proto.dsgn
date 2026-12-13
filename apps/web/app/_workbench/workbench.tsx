@@ -5,8 +5,6 @@ import { Dialog } from '@open-design/components';
 import { ArrowDownIcon } from '@phosphor-icons/react/dist/ssr/ArrowDown';
 import { ArrowRightIcon as ArrowRight } from '@phosphor-icons/react/dist/ssr/ArrowRight';
 import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
-import { CaretDownIcon as CaretDown } from '@phosphor-icons/react/dist/ssr/CaretDown';
-import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
 import { CodeIcon as Code2 } from '@phosphor-icons/react/dist/ssr/Code';
 import { EyeIcon as Eye } from '@phosphor-icons/react/dist/ssr/Eye';
 import { FileCodeIcon as FileCode } from '@phosphor-icons/react/dist/ssr/FileCode';
@@ -78,13 +76,17 @@ import { AgentActivity, AgentReply } from './agent-reply';
 import { loadWorkbenchBoard, ScreensBoard } from './screens-board';
 import { defaultWorkbenchAgent, defaultWorkbenchModel, workbenchAgents, workbenchAgentStatus, type WorkbenchAgentId, type WorkbenchModelChoice } from './agent-options';
 import { loadWorkbenchAnnotations } from './workbench-annotations';
-import { DropdownContent, DropdownMenu, menuStyles } from './proto-menu';
+import { PreviewRouteMenu } from './preview-route-menu';
 import { ViewportPicker, viewportPreset, type ViewportId } from './viewport-picker';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { SharePreview } from './share-preview';
 import { ExportMenu } from './export-menu';
 import { VersionHistoryMenu, type Revision } from './version-history';
 import { WorkbenchPageSwitcher } from './workbench-page-switcher';
+import { PreviewModes, InspectBar, type PreviewMode } from './preview-modes';
+import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
+import { HashIcon } from '@phosphor-icons/react/dist/ssr/Hash';
+import { ArrowLeftIcon } from '@phosphor-icons/react/dist/ssr/ArrowLeft';
 import { ProjectResources } from './project-resources';
 import {
   atlasLegacyInputs, nearestActivePage, renderPageScreen, useLegacyPagePreviewBase, useWorkbenchPageShell, workbenchPageScreens,
@@ -118,6 +120,7 @@ export type Tab = typeof tabs[number];
 export interface WorkbenchSource {
   id: string;
   title: string;
+  designSystemId?: string | null;
   entry?: string;
   conversationId?: string;
   cloud?: { aiAvailable: boolean; desktop?: boolean; userId?: string; userEmail?: string; userName?: string; ownerId?: string; workspaceRole?: 'owner' | 'editor' | 'viewer'; canManage?: boolean };
@@ -151,32 +154,6 @@ type AgentState = {
 const emptyFiles: Files = {};
 const emptyRevision: Revision = { id: 0, label: '', files: emptyFiles };
 
-function PreviewRouteMenu({ current, screens, onChange, label }: {
-  current: Screen;
-  screens: readonly Screen[];
-  onChange: (screen: Screen) => void;
-  label: (screen: Screen) => string;
-}) {
-  return <DropdownMenu.Root modal={false}>
-    <DropdownMenu.Trigger asChild>
-      <ArcButton type="button" variant="ghost" size="sm" className={styles.routePicker}
-        aria-label="Preview route" aria-description={label(current)} title={label(current)}>
-        <span className={styles.routeLabel}>{label(current)}</span>
-        <CaretDown size={12} aria-hidden="true" />
-      </ArcButton>
-    </DropdownMenu.Trigger>
-    <DropdownContent align="end" aria-label="Preview routes">
-      <DropdownMenu.RadioGroup value={current}>
-        {screens.map(route => <DropdownMenu.RadioItem key={route} value={route} textValue={label(route)}
-          className={`${menuStyles.menuItem} ${styles.routeOption}`} onSelect={() => { if (route !== current) onChange(route); }}>
-          <span>{label(route)}</span>
-          <DropdownMenu.ItemIndicator><Check size={15} aria-hidden="true" /></DropdownMenu.ItemIndicator>
-        </DropdownMenu.RadioItem>)}
-      </DropdownMenu.RadioGroup>
-    </DropdownContent>
-  </DropdownMenu.Root>;
-}
-
 function IconButton({ children, label, active, onClick }: { children: ReactNode; label: string; active?: boolean; onClick: () => void }) {
   return (
     <ArcButton
@@ -208,6 +185,7 @@ export function Workbench({
   onSignOut?: () => void | Promise<void>;
 }) {
   const cloud = source?.cloud;
+  const [designSystemId, setDesignSystemId] = useState(source?.designSystemId);
   const projectKey = source?.id ?? 'atlas';
   const projectTitle = source?.title ?? 'Atlas Field Guide';
   const legacyInputs = useMemo<WorkbenchPageLegacyInputs>(() => ({
@@ -298,7 +276,19 @@ export function Workbench({
   const [scrollTop, setScrollTop] = useState(0);
   const [activeRect, setActiveRect] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const [previewLayers, setPreviewLayers] = useState<VisualLayerNode[]>([]);
-  const [previewLayersOpen, setPreviewLayersOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>();
+  const [compact, setCompact] = useState(false);
+  const [frameSearch, setFrameSearch] = useState('');
+  const [inspectPoint, setInspectPoint] = useState<{ x: number; y: number }>();
+  const [chatQuery, setChatQuery] = useState<string | null>(null);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 1120px)');
+    const sync = () => { setCompact(query.matches); setSidebarOpen(undefined); };
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, []);
+  const showSidebar = tab === 'Preview' && (sidebarOpen ?? !compact);
   const [spacingGuides, setSpacingGuides] = useState<SpacingGuide[]>([]);
   const [inlineEditingId, setInlineEditingId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
@@ -631,6 +621,7 @@ export function Workbench({
   }
 
   function clearSelection() {
+    setInspectPoint(undefined);
     if (visualFrame.current) {
       highlightWorkbenchTarget(visualFrame.current, null, 'selected');
       highlightWorkbenchTarget(visualFrame.current, null, 'hover');
@@ -667,7 +658,7 @@ export function Workbench({
     visualBase.current = undefined;
     visualFrame.current = null;
     setPickingForChat(false);
-    setPreviewAnnotating(false);
+    setPreviewAnnotating(panel === 'Annotations' && tab === 'Preview');
     setAnnotationFrozen(false);
     setActiveAnnotationId(null);
     setPendingAnnotationDraft(null);
@@ -770,6 +761,7 @@ export function Workbench({
       setPreviewAnnotating(false);
       setAnnotationFrozen(false);
       if (tab === 'Screens') setAnnotationRequest({ tool: 'select' });
+      if (next === 'Preview' && panel === 'Annotations') setPreviewAnnotating(true);
     } });
   }
 
@@ -780,8 +772,6 @@ export function Workbench({
 
     if (next !== 'Annotations') {
       setActiveAnnotationId(null);
-    }
-    if (next === 'Visual Edit') {
       setPreviewAnnotating(false);
       setAnnotationFrozen(false);
     }
@@ -806,12 +796,15 @@ export function Workbench({
   function setPreviewAnnotationMode(enabled: boolean) {
     setPreviewAnnotating(enabled);
     setActiveAnnotationId(null);
-    if (!enabled) setAnnotationFrozen(false);
+    if (!enabled) {
+      setAnnotationFrozen(false);
+      if (panel === 'Annotations') showPanel('Agent');
+    }
   }
 
   function startAnnotating() {
     afterVisualEdit(() => {
-      if (panel === 'Visual Edit' && !collapsed) showPanel('Agent');
+      showPanel('Annotations');
       setPickingForChat(false);
       if (tab === 'Screens') setAnnotationRequest({ tool: 'comment' });
       else {
@@ -980,6 +973,7 @@ export function Workbench({
       const key = event.key.toLowerCase();
       if (key === 'escape' && frame.dataset.panel === 'Pick for chat') {
         event.preventDefault();
+        clearSelection();
         setPickingForChat(false);
         promptRef.current?.focus();
         return;
@@ -1026,7 +1020,7 @@ export function Workbench({
     }
     highlightWorkbenchTarget(frame, element, 'selected');
     highlightWorkbenchTarget(frame, null, 'hover');
-    addMention(key, target, false);
+    if (!pickingForChat) addMention(key, target, false);
     setSelection(target);
     setAncestry(parents);
     setCandidates(overlapping.map(workbenchTarget));
@@ -1098,15 +1092,8 @@ export function Workbench({
     }
     if (!element) { clearSelection(); return; }
     if (pickingForChat) {
-      const reactFile = fileForScreen(key);
-      if (isReactScreenFile(reactFile)) {
-        const oid = element.closest('[data-oid]')?.getAttribute('data-oid');
-        const target = oid && jsxNodeToManualEditTarget(files[reactFile] ?? '', oid);
-        if (target) addMention(key, target, true);
-      } else {
-        addMention(key, workbenchTarget(element), true);
-      }
-      return;
+      const bounds = element.getBoundingClientRect();
+      setInspectPoint({ x: bounds.left + bounds.width / 2, y: bounds.bottom });
     }
     const reactFile = fileForScreen(key);
     if (isReactScreenFile(reactFile)) {
@@ -1139,7 +1126,7 @@ export function Workbench({
         selectedStructuralPathRef.current = inspected?.structuralPath ?? null;
         const target = jsxNodeToManualEditTarget(src, oid, summary);
         if (!target) return;
-        addMention(key, target, false);
+        if (!pickingForChat) addMention(key, target, false);
         setSelection(target);
         setAncestry([]);
         setCandidates([]);
@@ -1200,13 +1187,13 @@ export function Workbench({
       selectedStructuralPathRef.current = inspected?.structuralPath ?? null;
       const target = jsxNodeToManualEditTarget(src, oid, reactComputedSummary);
       if (!target) return;
-      addMention(screen, target, false);
+      if (!pickingForChat) addMention(screen, target, false);
       setSelection(target);
       setAncestry([]);
       setCandidates([]);
       setVisualError(null);
     },
-    [files, currentFile, reactComputedSummary, screen],
+    [files, currentFile, reactComputedSummary, screen, pickingForChat],
   );
 
   // Sync live computed CSS summary from React+Tailwind preview into VisualEditPanel
@@ -1329,6 +1316,7 @@ export function Workbench({
 
   function toggleChatPicker() {
     if (pickingForChat) {
+      clearSelection();
       setPickingForChat(false);
       promptRef.current?.focus();
       return;
@@ -1374,6 +1362,7 @@ export function Workbench({
     setRunningPageId(pageId);
     setActiveTurnId(turnId);
     setAgentStage('');
+    setChatQuery(null);
     setTurns(previous => [...previous, savedTurn]);
     setMentions([]);
     setContext([]);
@@ -1396,7 +1385,7 @@ export function Workbench({
         signal.throwIfAborted();
         setRunState('running');
         const result = await runWorkbenchPageAgent({
-          target, runtime, turn, history: chatHistory.current, signal,
+          target, runtime, turn, designSystemId, history: chatHistory.current, signal,
           onDelta: response => updateTurn({ response }), onStage: setAgentStage,
         });
         const reply = result.error?.message || result.text || (result.status === 'canceled' ? 'Stopped.' : 'No response received.');
@@ -1709,6 +1698,21 @@ export function Workbench({
   const tabHasContent = pageShell.ready && !pageShell.notFound && !pageShell.error && !pageShell.archived &&
     ({ Preview: Boolean(currentFile), Screens: screens.length > 0, 'User Flow': Boolean(snapshot?.entryFile), Code: Object.keys(files).length > 0 })[tab];
 
+  const chatFilter = tab === 'Preview' ? chatQuery?.trim().toLowerCase() : '';
+  const chatTurns = chatFilter ? turns.filter(turn => [turn.message, turn.response, turn.pageName].some(value => value?.toLowerCase().includes(chatFilter))) : turns;
+  const mode: PreviewMode = previewAnnotating || panel === 'Annotations' ? 'Annotation'
+    : pickingForChat ? 'Inspect' : panel === 'Visual Edit' && !collapsed ? 'Edit' : 'Interact';
+
+  function changePreviewMode(next: PreviewMode) {
+    if (next === 'Annotation') { if (!previewAnnotating || collapsed) startAnnotating(); return; }
+    if (next === 'Edit') return openPanel('Visual Edit');
+    if (next === 'Inspect') {
+      if (!pickingForChat) toggleChatPicker();
+      return;
+    }
+    afterVisualEdit(() => showPanel('Agent'));
+  }
+
   function changeRevisionPreferences(id: number, change: { label?: string; bookmarked?: boolean }) {
     if (!pageId || !pageShell.canManage) return;
     setRevisionPreferences(previous => ({
@@ -1764,6 +1768,7 @@ export function Workbench({
       if (event.defaultPrevented || event.nativeEvent.isComposing || event.repeat || event.altKey || tab === 'User Flow') return;
       if (event.key === 'Escape' && pickingForChat) {
         event.preventDefault();
+        clearSelection();
         setPickingForChat(false);
         promptRef.current?.focus();
         return;
@@ -1785,7 +1790,7 @@ export function Workbench({
       }
       if (event.key.toLowerCase() === 'e') {
         event.preventDefault();
-        openPanel(panel === 'Visual Edit' && !collapsed ? 'Agent' : 'Visual Edit');
+        changePreviewMode(panel === 'Visual Edit' && !collapsed ? 'Interact' : 'Edit');
       }
       if (tab === 'Preview' && !previewAnnotating && event.key.toLowerCase() === 'c') {
         event.preventDefault();
@@ -1797,6 +1802,18 @@ export function Workbench({
           <a href="/" onClick={followCloudLink} aria-label="Home" className={styles.brand}><ProtoWordmark size={19} fontSize={15} /></a>
           <span className={styles.slash}>/</span><strong>{projectTitle}</strong>
         </div>
+            <div className={styles.tabs} role="tablist" aria-label="Workspace views">
+              {tabs.map((item, index) => {
+                const Icon = [Eye, Layers, GitBranch, Code2][index]!;
+                return <button key={item} role="tab" title={item} aria-label={item} id={`workbench-tab-${item}`} aria-controls="workbench-content" aria-selected={tab === item} tabIndex={tab === item ? 0 : -1} onKeyDown={event => {
+                  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                  event.preventDefault();
+                  const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]!;
+                  changeTab(next);
+                  document.getElementById(`workbench-tab-${next}`)?.focus();
+                }} onClick={() => changeTab(item)}><Icon /><span>{item}</span></button>;
+              })}
+            </div>
         <div className={styles.headerActions}>
           {cloud && teammates.length > 0 && (
             <div className={styles.presenceStrip} aria-label="Online teammates">
@@ -1858,66 +1875,48 @@ export function Workbench({
               bookmarked: !revisions.find(item => item.id === id)?.bookmarked,
             }) : undefined}
           />}
-          <IconButton label={collapsed ? 'Show right panel' : 'Hide right panel'} active={!collapsed} onClick={() => afterVisualEdit(() => { clearSelection(); setCollapsed(!collapsed); })}><PanelRight /></IconButton>
+          {tab !== 'Preview' && <>
+          <IconButton label={collapsed ? 'Show right panel' : 'Hide right panel'} active={!collapsed} onClick={() => afterVisualEdit(() => { if (!collapsed) { clearSelection(); setPickingForChat(false); setPreviewAnnotationMode(false); }
+            setCollapsed(!collapsed); })}><PanelRight /></IconButton>
+          </>}
         </div>
       </header>
 
       {Object.entries(saveErrors).filter(([, message]) => message).map(([area, message]) =>
         <p className={styles.localError} role="alert" key={area}>{area} · {message}</p>)}
-      <div className={styles.workspace} data-collapsed={collapsed} data-flow={tab === 'User Flow'}>
-        <section className={styles.workbench} aria-label="Project workbench">
-          <div className={styles.toolbar}>
-            <div className={styles.tabs} role="tablist" aria-label="Workspace views">
-              {tabs.map((item, index) => {
-                const Icon = [Eye, Layers, GitBranch, Code2][index]!;
-                return <button key={item} role="tab" id={`workbench-tab-${item}`} aria-controls="workbench-content" aria-selected={tab === item} tabIndex={tab === item ? 0 : -1} onKeyDown={event => {
-                  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-                  event.preventDefault();
-                  const next = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]!;
-                  changeTab(next);
-                  document.getElementById(`workbench-tab-${next}`)?.focus();
-                }} onClick={() => changeTab(item)}><Icon /><span>{item}</span></button>;
-              })}
-            </div>
-            <div className={styles.tools}>
-              {tabHasContent && tab === 'Preview' && <>
-                <IconButton label="Refresh preview" onClick={() => afterVisualEdit(() => { setFrameEpoch(frameEpoch + 1); clearSelection(); })}><RotateCw /></IconButton>
-                <PreviewRouteMenu current={screen} screens={screens} label={nameForScreen} onChange={navigate} />
-                {!files['src/App.tsx'] && !readOnly && runState === 'idle' && (
-                  <ArcButton variant="secondary" size="sm" className={styles.button} title="Create a React + Tailwind v4 + shadcn/ui screen" onClick={() => void openOrCreateReactScreen()}>
-                    <Plus size={13} /> <span>React + UI</span>
-                  </ArcButton>
-                )}
-                <ViewportPicker current={nextDevice} label="Preview device" placement="below" onChange={setDevice} />
-              </>}
-              {tabHasContent && tab === 'Preview' && !collapsed && panel === 'Visual Edit' && (
-                <IconButton label={previewLayersOpen ? 'Hide layers' : 'Show layers'} active={previewLayersOpen} onClick={() => setPreviewLayersOpen(v => !v)}><Layers /></IconButton>
-              )}
-            </div>
+      <div className={styles.workspace} data-sidebar={showSidebar} data-collapsed={collapsed} data-flow={tab === 'User Flow'}>
+        {showSidebar && <aside className={styles.previewLayers} aria-label="Project sidebar">
+          <div className={styles.searchRow}>
+            <label><MagnifyingGlassIcon size={15} />
+              <input type="search" placeholder="Search" aria-label="Search pages and frames"
+                value={frameSearch} onChange={event => setFrameSearch(event.target.value)} />
+            </label>
+            {compact && <IconButton label="Close sidebar" onClick={() => setSidebarOpen(false)}><X /></IconButton>}
           </div>
-
-          <div id="workbench-content" role="tabpanel" aria-labelledby={`workbench-tab-${tab}`} className={styles.content}>
-            {!tabHasContent && <div className={styles.pageState}>
-              {pageShell.error ? <>
-                <p role="alert">{pageShell.error instanceof Error ? pageShell.error.message : 'Could not load this Page.'}</p>
-                <ArcButton variant="secondary" onClick={pageShell.retry}>Retry</ArcButton>
-              </> : pageShell.notFound ? <>
-                <p>Page or revision unavailable</p>
-                <ArcButton variant="secondary" onClick={() => void navigateWorkbench({ pageId: pageIndex?.defaultPageId ?? null, revisionId: null, tab: 'Preview' }, { mode: 'replace' })}>Open default Page</ArcButton>
-              </> : pageShell.archived ? <>
-                <p>{pageShell.metadata?.name} is archived</p>
-                {pageShell.canManage && pageId && <ArcButton variant="secondary" onClick={() => void restorePage(pageId).catch(reportPageError)}>Restore</ArcButton>}
-              </> : !pageShell.ready ? <ProtoLoadingOverlay label="Opening Page…" /> : <>
-                <p role="status">{runningPageId === pageId ? 'Building this Page…' : emptyPageLabel[tab]}</p>
-                <ArcButton variant="secondary" onClick={openAgent}>Open Agent</ArcButton>
-              </>}
-            </div>}
-            {tabHasContent && tab === 'Preview' && <div className={styles.previewShell}>
-              {!collapsed && panel === 'Visual Edit' && previewLayersOpen && (
-                <aside className={styles.previewLayers} aria-label="Preview layers">
+              <WorkbenchPageSwitcher inline filter={frameSearch.trim()} pages={pageIndex?.pages ?? []} activePageId={pageId} canManage={pageShell.canManage && Boolean(pageIndex)}
+                loadState={pageShell.indexError ? { status: 'error', message: 'Could not load Pages.', onRetry: pageShell.retry }
+                  : !pageIndex && !pageShell.ready ? { status: 'loading' } : undefined}
+                onSelect={id => { if (compact) setSidebarOpen(false); void navigateWorkbench({ ...location, pageId: id, revisionId: null }); }}
+                onCreate={createPage}
+                onRename={async (id, name) => { await pageShell.changeIndex({ operation: 'rename', pageId: id, name }); }}
+                onReorder={async pageIds => { await pageShell.changeIndex({ operation: 'reorder', pageIds }); }}
+                onArchive={archivePage} onRestore={restorePage} />
+          <div className={styles.frames}>
+            <div className={styles.framesTitle}>Frames
+              {!files['src/App.tsx'] && tabHasContent && !readOnly && runState === 'idle' &&
+                <IconButton label="Create a React + Tailwind v4 + shadcn/ui screen" onClick={() => void openOrCreateReactScreen()}><Plus /></IconButton>}
+            </div>
+            {screens.filter(key => nameForScreen(key).toLowerCase().includes(frameSearch.trim().toLowerCase())).map(key =>
+              <button key={key} type="button" className={styles.frameRow} aria-current={key === screen}
+                onClick={() => { navigate(key); if (compact) setSidebarOpen(false); }}>
+                <HashIcon size={16} /><span>{nameForScreen(key)}</span>
+              </button>)}
+            {frameSearch && !screens.some(key => nameForScreen(key).toLowerCase().includes(frameSearch.trim().toLowerCase())) && <p role="status">No matching frames</p>}
+          </div>
+          {!collapsed && panel === 'Visual Edit' && tabHasContent && <>
                   <div className={styles.previewLayersHead}>
                     <span>Layers</span>
-                    <IconButton label="Hide layers" onClick={() => setPreviewLayersOpen(false)}><X size={13} /></IconButton>
+
                   </div>
                   <div className={styles.previewLayersTree}>
                   <WorkspaceLayerTree
@@ -1974,9 +1973,43 @@ export function Workbench({
                     }}
                   />
                   </div>
-                  <ProjectResources projectId={projectKey} readOnly={readOnly} />
-                </aside>
-              )}
+          </>}
+          {!cloud && <ProjectResources onLink={setDesignSystemId} key={projectKey} projectId={projectKey} readOnly={readOnly} />}
+        </aside>}
+        <section className={styles.workbench} aria-label="Project workbench">
+          {tab === 'Preview' && <div className={styles.toolbar}>
+            <IconButton label={showSidebar ? 'Hide project sidebar' : 'Show project sidebar'} active={showSidebar}
+              onClick={() => setSidebarOpen(!showSidebar)}><PanelRight /></IconButton>
+            <div className={styles.tools}>
+              {tabHasContent && <>
+                <IconButton label="Refresh preview" onClick={() => afterVisualEdit(() => { setFrameEpoch(frameEpoch + 1); clearSelection(); })}><RotateCw /></IconButton>
+                <PreviewRouteMenu start={startScreen} renderFrame={renderBoardFrame} files={files} fileForScreen={fileForScreen}
+                  current={screen} screens={screens} label={nameForScreen} onChange={navigate} />
+                <ViewportPicker current={nextDevice} label="Preview device" placement="below" onChange={setDevice} />
+              </>}
+            </div>
+            {tabHasContent && <PreviewModes current={mode} count={openAnnotationsCount} onChange={changePreviewMode} />}
+          <IconButton label={collapsed ? 'Show right panel' : 'Hide right panel'} active={!collapsed} onClick={() => afterVisualEdit(() => { if (!collapsed) { clearSelection(); setPickingForChat(false); setPreviewAnnotationMode(false); }
+            setCollapsed(!collapsed); })}><PanelRight /></IconButton>
+          </div>}
+
+          <div id="workbench-content" role="tabpanel" aria-labelledby={`workbench-tab-${tab}`} className={styles.content}>
+            {!tabHasContent && <div className={styles.pageState}>
+              {pageShell.error ? <>
+                <p role="alert">{pageShell.error instanceof Error ? pageShell.error.message : 'Could not load this Page.'}</p>
+                <ArcButton variant="secondary" onClick={pageShell.retry}>Retry</ArcButton>
+              </> : pageShell.notFound ? <>
+                <p>Page or revision unavailable</p>
+                <ArcButton variant="secondary" onClick={() => void navigateWorkbench({ pageId: pageIndex?.defaultPageId ?? null, revisionId: null, tab: 'Preview' }, { mode: 'replace' })}>Open default Page</ArcButton>
+              </> : pageShell.archived ? <>
+                <p>{pageShell.metadata?.name} is archived</p>
+                {pageShell.canManage && pageId && <ArcButton variant="secondary" onClick={() => void restorePage(pageId).catch(reportPageError)}>Restore</ArcButton>}
+              </> : !pageShell.ready ? <ProtoLoadingOverlay label="Opening Page…" /> : <>
+                <p role="status">{runningPageId === pageId ? 'Building this Page…' : emptyPageLabel[tab]}</p>
+                <ArcButton variant="secondary" onClick={openAgent}>Open Agent</ArcButton>
+              </>}
+            </div>}
+            {tabHasContent && tab === 'Preview' && <div className={styles.previewShell}>
               <div className={styles.previewArea} data-fixed={fixedViewport || undefined} tabIndex={fixedViewport ? 0 : undefined} role={fixedViewport ? 'region' : undefined} aria-label={fixedViewport ? 'Preview viewport' : undefined}>
               <div className={styles.previewFrame} style={fixedViewport ? { width: nextDevice.w, height: nextDevice.h } : undefined}>
                 {isReactScreen ? (
@@ -1997,9 +2030,8 @@ export function Workbench({
                     title={`Preview · ${nameForScreen(screen)}`}
                     onSelectOid={oid => {
                       if (pickingForChat && oid) {
-                        const target = jsxNodeToManualEditTarget(files[currentFile] ?? '', oid);
-                        if (target) addMention(screen, target, true);
-                        return;
+                        const rect = reactPreviewRef.current?.getSelectedRect();
+                        setInspectPoint({ x: rect ? rect.x + rect.width / 2 : 180, y: rect ? rect.y + rect.height : 12 });
                       }
                       handleReactSelectOid(oid);
                     }}
@@ -2105,11 +2137,19 @@ export function Workbench({
                     const frame = getActivePreviewIframe();
                     if (frame) highlightWorkbenchTarget(frame, null, 'hover');
                   }} />}
+                {pickingForChat && selection && inspectPoint && <InspectBar key={selection.id}
+                  tag={selection.tagName} x={inspectPoint.x} y={inspectPoint.y}
+                  onDismiss={clearSelection} onEdit={() => changePreviewMode('Edit')}
+                  onAdd={value => {
+                    addMention(screen, selection, false);
+                    if (value) setPrompt(previous => [previous.trim(), value].filter(Boolean).join(' '));
+                    openAgent();
+                  }} />}
                 {!pickingForChat && (collapsed || panel !== 'Visual Edit') && (
                   <AnnotationCanvasOverlay
                     key={`${scopeKey}-${screen}-${device}-${frameEpoch}`}
                     active={previewAnnotating}
-                    onActivate={startAnnotating}
+                    hideLauncher
                     getIframe={getActivePreviewIframe}
                     probeHitTest={isReactScreen ? probePreviewHitTest : undefined}
                     canSelectText={!(cloud && isReactScreen)}
@@ -2174,7 +2214,7 @@ export function Workbench({
                 }} />
               </div>
             </div>}
-            <div className={styles.pageSwitcher} style={!collapsed && panel === 'Visual Edit' && previewLayersOpen ? { insetInlineStart: 228 } : undefined}>
+            {tab !== 'Preview' && <div className={styles.pageSwitcher}>
               <WorkbenchPageSwitcher pages={pageIndex?.pages ?? []} activePageId={pageId} canManage={pageShell.canManage && Boolean(pageIndex)}
                 loadState={pageShell.indexError ? { status: 'error', message: 'Could not load Pages.', onRetry: pageShell.retry }
                   : !pageIndex && !pageShell.ready ? { status: 'loading' } : undefined}
@@ -2183,12 +2223,18 @@ export function Workbench({
                 onRename={async (id, name) => { await pageShell.changeIndex({ operation: 'rename', pageId: id, name }); }}
                 onReorder={async pageIds => { await pageShell.changeIndex({ operation: 'reorder', pageIds }); }}
                 onArchive={archivePage} onRestore={restorePage} />
-            </div>
+            </div>}
           </div>
         </section>
 
-        {!collapsed && <aside className={styles.panel} aria-label="Right panel" data-picking={pickingForChat}>
-          <div className={styles.panelTabs} role="tablist" aria-label="Right panel views">
+        <aside hidden={collapsed} className={styles.panel} aria-label="Right panel" data-picking={pickingForChat}>
+          {tab === 'Preview' ? <div className={styles.panelTitle} id={panelId + '-heading'}>
+            {panel === 'Visual Edit' && <IconButton label="Back to chat" onClick={() => changePreviewMode('Interact')}><ArrowLeftIcon /></IconButton>}
+            <strong>{panel === 'Agent' ? 'Chats' : panel}</strong>
+            {panel === 'Annotations' && <IconButton label="Close annotations" onClick={() => changePreviewMode('Interact')}><X /></IconButton>}
+            {panel === 'Agent' && <IconButton label="Search chats"  active={chatQuery !== null}
+              onClick={() => setChatQuery(value => value === null ? '' : null)}><MagnifyingGlassIcon /></IconButton>}
+          </div> : <div className={styles.panelTabs} role="tablist"  aria-label="Right panel views">
             {panelTabs.map(({ id, title, icon: Icon }, index) => {
               const count = title === 'Annotations' ? openAnnotationsCount : 0;
               return (
@@ -2223,11 +2269,15 @@ export function Workbench({
                 </button>
               );
             })}
-          </div>
+          </div>}
 
-          <div id={`${panelId}-agent`} role="tabpanel" aria-labelledby={`${panelId}-agent-tab`} hidden={panel !== 'Agent'} tabIndex={0} className={styles.panelBody}>
+          <div id={`${panelId}-agent`} role={tab === "Preview" ? "region" : "tabpanel"} aria-labelledby={tab === "Preview" ? panelId + "-heading" : `${panelId}-agent-tab`} hidden={panel !== 'Agent'} tabIndex={0} className={styles.panelBody}>
             {panel === 'Agent' && (
               <>
+                {tab === 'Preview' && chatQuery !== null && <div className={styles.searchRow}><label><MagnifyingGlassIcon size={14} />
+                  <input autoFocus type="search" aria-label="Filter chats" value={chatQuery} placeholder="Search chats"
+                    onChange={event => setChatQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') setChatQuery(null); }} />
+                </label></div>}
                 <div className={styles.conversation} ref={conversationRef} role="region" aria-label="Messages" tabIndex={0}
                   onScroll={event => {
                     const viewport = event.currentTarget;
@@ -2236,14 +2286,15 @@ export function Workbench({
                     setShowLatest(!atEnd);
                   }}>
                   <div role="log" aria-busy={runState !== 'idle'}>
-                    {!source && <>
+                    {!chatFilter && !source && <>
                       <div className={styles.userMessage}>Design a field guide for alpine trails. Give it a quiet editorial style and a page for the first trail.</div>
                       <div className={styles.agentMessage}><span className={styles.agentGlyph}>✦</span><div><b>Studio Agent</b><p>Atlas is ready. Open the guide to try the flow, or select an element to make a change.</p></div></div>
                     </>}
-                    {pageRevision && <button className={styles.artifact} onClick={() => void navigateWorkbench({ ...location, tab: 'Preview' }, {
+                    {!chatFilter && pageRevision && <button className={styles.artifact} onClick={() => void navigateWorkbench({ ...location, tab: 'Preview' }, {
                       onCommit: () => setCurrentScreen(startScreen),
                     })}><span className={styles.artifactThumbnail}>{source ? <Layers size={18} /> : <img src="/workbench-demo/atlas-mountains.jpg" alt="" />}</span><span><strong>{pageShell.metadata?.name ?? projectTitle}</strong><small>v{revisionId} · {screens.length} {screens.length === 1 ? 'screen' : 'screens'}</small></span><ArrowUpRight /></button>}
-                    {turns.map(turn => <div key={turn.id} className={styles.turn}><div className={styles.userMessage}>{turn.message}
+                    {chatFilter && !chatTurns.length && <p role="status">No matching chats</p>}
+                    {chatTurns.map(turn => <div key={turn.id} className={styles.turn}><div className={styles.userMessage}>{turn.message}
                       {(turn.pageName || turn.mentions.length > 0 || turn.context.length > 0 || turn.options.files.length > 0 || turn.options.skill || turn.options.model.id || turn.options.mode !== 'Build') &&
                         <div className={styles.turnContext}>
                           {turn.pageName && <span>{turn.pageName}</span>}
@@ -2284,18 +2335,17 @@ export function Workbench({
               </>
             )}
 
-            {panel === 'Agent' && <AgentComposer
-              pageName={pageShell.metadata?.name} pageScope={pageId} canPick={Boolean(snapshot?.entryFile)} inputRef={promptRef} value={prompt} onChange={setPrompt} onSubmit={submitPrompt}
+            <AgentComposer
+              active={!collapsed && panel === 'Agent'} pageScope={pageId} canPick={Boolean(snapshot?.entryFile)} inputRef={promptRef} value={prompt} onChange={setPrompt} onSubmit={submitPrompt}
               mentions={mentions} onRemoveMention={removeMention}
               cloud={Boolean(cloud)} choice={modelChoice} agents={agents} onChoiceChange={changeModel} renderConnection={renderAgentConnection}
               ready={agentConnection === 'ready'} runState={runState} onStop={() => pendingRun.current?.cancel.abort()}
-              picking={pickingForChat} onPick={toggleChatPicker} readOnly={!pageShell.content || pageShell.archived || Boolean(pageShell.error) || !pageShell.canManage}
+              readOnly={!pageShell.content || pageShell.archived || Boolean(pageShell.error) || !pageShell.canManage}
               context={context} onRemoveContext={item => setContext(current => current.filter(entry => entry !== item))}
-              onComment={startAnnotating}
-            />}
+            />
           </div>
 
-          <div id={`${panelId}-visual-edit`} role="tabpanel" aria-labelledby={`${panelId}-visual-edit-tab`} hidden={panel !== 'Visual Edit'} tabIndex={0} className={styles.panelBody} data-visual-edit>
+          <div id={`${panelId}-visual-edit`} role={tab === "Preview" ? "region" : "tabpanel"} aria-labelledby={tab === "Preview" ? panelId + "-heading" : `${panelId}-visual-edit-tab`} hidden={panel !== 'Visual Edit'} tabIndex={0} className={styles.panelBody} data-visual-edit>
             {panel === 'Visual Edit' && <VisualEditPanel onEditableTarget={setEditableTarget} onAnnotateTarget={annotateVisualTarget} source={files[currentFile] ?? ''} fileName={currentFile}
               themeTokens={reactThemeTokens}
               onOidRemap={(remap) => {
@@ -2335,7 +2385,7 @@ export function Workbench({
               }} />}
           </div>
 
-          <div id={`${panelId}-annotations`} role="tabpanel" aria-labelledby={`${panelId}-annotations-tab`} hidden={panel !== 'Annotations'} tabIndex={0} className={styles.panelBody}>
+          <div id={`${panelId}-annotations`} role={tab === "Preview" ? "region" : "tabpanel"} aria-labelledby={tab === "Preview" ? panelId + "-heading" : `${panelId}-annotations-tab`} hidden={panel !== 'Annotations'} tabIndex={0} className={styles.panelBody}>
             {panel === 'Annotations' && (
               <AnnotationsPanel
                 annotations={annotations}
@@ -2351,7 +2401,7 @@ export function Workbench({
               />
             )}
           </div>
-        </aside>}
+        </aside>
       </div>
       {draftDecision && <Dialog role="alertdialog" inertBackground closeOnBackdrop={false} closeOnEscape
         ariaLabelledBy={draftDialogId} ariaDescribedBy={draftDialogId + '-copy'} onClose={() => draftDecision.resolve('cancel')}>

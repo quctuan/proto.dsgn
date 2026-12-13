@@ -1,16 +1,11 @@
 'use client';
 
-import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
-import { CaretDownIcon as ChevronDown } from '@phosphor-icons/react/dist/ssr/CaretDown';
 import { CommandIcon as Command } from '@phosphor-icons/react/dist/ssr/Command';
 import { FileTextIcon as FileText } from '@phosphor-icons/react/dist/ssr/FileText';
 import { ChatCircleIcon as MessageCircle } from '@phosphor-icons/react/dist/ssr/ChatCircle';
-import { ChatTextIcon as MessageSquareCode } from '@phosphor-icons/react/dist/ssr/ChatText';
+import { PaperclipIcon } from '@phosphor-icons/react/dist/ssr/Paperclip';
 import { MicrophoneIcon as Mic } from '@phosphor-icons/react/dist/ssr/Microphone';
-import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
-import { ScanIcon as Scan } from '@phosphor-icons/react/dist/ssr/Scan';
-import { LineSegmentIcon as Slash } from '@phosphor-icons/react/dist/ssr/LineSegment';
 import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { AgentInfo } from '@open-design/contracts';
@@ -48,18 +43,15 @@ const modes = [
 ] as const;
 const slashQuery = /^\/([^\s/]*)$/;
 
-export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, picking, onComment, mentions,
-  onRemoveMention, context, onRemoveContext, readOnly, ready, runState, onStop, agents, choice, onChoiceChange, renderConnection, cloud = false, newProject = false, pageName, pageScope, canPick = true }: {
-  pageName?: string;
+export function AgentComposer({ inputRef, value, onChange, onSubmit, mentions,
+  onRemoveMention, context, onRemoveContext, readOnly, ready, runState, onStop, agents, choice, onChoiceChange, renderConnection, cloud = false, newProject = false, pageScope, canPick = true, active = true }: {
+  active?: boolean;
   pageScope?: string | null;
   canPick?: boolean;
   inputRef: RefObject<HTMLTextAreaElement>;
   value: string;
   onChange: (value: string) => void;
   onSubmit: (message: string, options: ComposerOptions) => Promise<boolean>;
-  onPick?: () => void;
-  picking?: boolean;
-  onComment?: () => void;
   mentions: ElementMention[];
   onRemoveMention: (mention: ElementMention) => void;
   context: string[];
@@ -77,26 +69,21 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
 }) {
   const root = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const slashButton = useRef<HTMLButtonElement>(null);
-  const modelButton = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const voice = useRef<SpeechInput | null>(null);
   const voiceText = useRef('');
   const picks = useRef(0);
   const menuId = useId();
-  const [menu, setMenu] = useState<'actions' | 'models' | null>(null);
+  const [menu, setMenu] = useState<'actions' | null>(null);
   const [skills, setSkills] = useState<Skill[] | null>(null);
   const [mode, setMode] = useState<ComposerMode>('Build');
   const { agentId } = choice;
-  const modelPickerId = useId();
   const options = getWorkbenchModelOptions(agents, choice);
   const model = options.model ? {
     id: options.model.id, label: options.model.label, detail: workbenchAgents[agentId],
   } : autoModel;
   const reasoning = options.reasoning.find(item => item.id === choice.reasoning);
   const serviceTier = options.serviceTiers.find(item => item.id === choice.serviceTier);
-  const modelLabel = [model.id ? model.label : workbenchAgents[agentId] + ' · Auto', reasoning?.label]
-    .filter(Boolean).join(' · ');
   const [skill, setSkill] = useState<Skill | null>(null);
   const [files, setFiles] = useState<{ id: number; file: File }[]>([]);
   const draftScope = useRef(pageScope);
@@ -112,15 +99,16 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
     // Capture the current draft when the destination changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageScope]);
+
   const [listening, setListening] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState('');
 
   useEffect(() => {
-    if (cloud || menu !== 'actions' || skills !== null) return;
+    if (cloud || menu !== 'actions') return;
     let current = true;
     void fetchSkills().then(items => { if (current) setSkills(items); });
     return () => { current = false; };
-  }, [cloud, menu, skills]);
+  }, [cloud, menu]);
 
   useEffect(() => {
     if (menu !== 'actions') return;
@@ -131,11 +119,16 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
     return () => document.removeEventListener('pointerdown', close);
   }, [menu]);
 
-  useEffect(() => () => {
-    const active = voice.current;
-    voice.current = null;
-    active?.abort();
-  }, []);
+  useEffect(() => {
+    setMenu(null);
+    setListening(false);
+    setVoiceStatus('');
+    return () => {
+      const current = voice.current;
+      voice.current = null;
+      current?.abort();
+    };
+  }, [pageScope, active]);
 
   function addPickedFiles(picked: File[]) {
     if (!picked.length) return;
@@ -230,7 +223,7 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
       event.stopPropagation();
       if (menu === 'actions' && slashQuery.test(value.trimStart())) onChange('');
       setMenu(null);
-      slashButton.current?.focus();
+      inputRef.current?.focus();
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       const buttons = Array.from(popup.current?.querySelectorAll('button') ?? []);
       if (!buttons.length) return;
@@ -240,17 +233,6 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
       buttons[index < 0 ? (step > 0 ? 0 : buttons.length - 1) : (index + step + buttons.length) % buttons.length]?.focus();
     }
   }}>
-    {!newProject && <><div className={styles.suggestionLabel}>Suggestion</div>
-    <div className={styles.quickActions}>
-      <button type="button" disabled={!canPick} onClick={onComment}><MessageSquareCode /> Annotate UI</button>
-      <button type="button" disabled={!canPick} aria-pressed={picking} onClick={onPick}><Scan /> {picking ? 'Done selecting' : 'Select elements'}</button>
-      <button type="button" onClick={() => {
-        onChange(mentions.length ? 'Simplify the selected elements and make their spacing more consistent.' : canPick ? 'Improve the spacing and hierarchy of this screen.' : 'Build the first screen for this Page.');
-        setMenu(null);
-        inputRef.current?.focus();
-      }}><ArrowUpRight /> Try a prompt</button>
-    </div></>}
-    {pageName && <p className={styles.composerPage}><bdi>{pageName}</bdi></p>}
     <div className={styles.composerAnchor}>
     {commands}
     <PromptBox inputRef={inputRef} value={value} onValueChange={changeValue}
@@ -300,38 +282,47 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, onPick, pic
         {mode !== 'Build' && <button type="button" aria-label="Reset chat mode" onClick={() => setMode('Build')}><span>{mode}</span><X size={13} /></button>}
       </div> : null}
       actions={<>
-        <button className={styles.iconButton} type="button" disabled={newProject && runState !== 'idle'} aria-label="Attach files" title="Attach files" onClick={() => fileInput.current?.click()}><Plus /></button>
+        <button className={styles.iconButton} type="button" disabled={readOnly || (newProject && runState !== 'idle')} aria-label="Add file" title="Add file" onClick={() => fileInput.current?.click()}><PaperclipIcon size={17} /></button>
         <input ref={fileInput} type="file" hidden multiple onChange={event => {
           addPickedFiles(Array.from(event.target.files ?? []));
           event.target.value = '';
           inputRef.current?.focus();
         }} />
-        {!newProject && <><button ref={slashButton} className={styles.iconButton} type="button" aria-label={cloud ? 'Choose chat mode' : 'Choose a skill'} title={cloud ? 'Choose chat mode' : 'Choose a skill'}
-          aria-expanded={menu === 'actions'} aria-controls={menu === 'actions' ? menuId : undefined}
-          onClick={() => {
-            if (menu === 'actions') { closeCommands(); return; }
-            if (!value.trim()) onChange('/');
-            setMenu('actions');
-            inputRef.current?.focus();
-          }}><Slash /></button>
-        <button className={styles.iconButton} type="button" aria-label={picking ? 'Done selecting elements' : 'Select elements in the preview'} title={picking ? 'Done selecting' : 'Select elements'}
-          aria-pressed={picking} onClick={() => { setMenu(null); onPick?.(); }}><Scan /></button></>}
         <div className={styles.composerEnd}>
-          <button ref={modelButton} className={styles.composerModel} type="button" title={modelLabel} aria-label={'Choose model: ' + modelLabel}
-            disabled={runState !== 'idle'} aria-haspopup="dialog"
-            aria-expanded={menu === 'models'} aria-controls={menu === 'models' ? modelPickerId : undefined}
-            onClick={() => setMenu(current => current === 'models' ? null : 'models')}>
-            <AgentIcon id={agentId} size={14} /><span>{modelLabel}</span><ChevronDown size={13} aria-hidden="true" />
-          </button>
-          {!newProject && <button className={styles.iconButton} type="button" aria-label={listening ? 'Stop voice input' : 'Start voice input'}
-            title={listening ? 'Stop voice input' : 'Voice input'} aria-pressed={listening} onClick={toggleVoice}><Mic /></button>}
+          {active && <AgentModelControl agents={agents} choice={choice} cloud={cloud}
+            onChoiceChange={onChoiceChange} renderConnection={renderConnection} disabled={readOnly || runState !== 'idle'} />}
+          <button className={styles.iconButton} type="button" aria-label={listening ? 'Stop voice input' : 'Start voice input'}
+            disabled={readOnly || runState !== 'idle'} title={listening ? 'Stop voice input' : 'Voice input'}
+            aria-pressed={listening} onClick={toggleVoice}><Mic size={17} /></button>
         </div>
       </>}
     />
     </div>
-    {!ready && !newProject && menu !== 'models' && <p className={styles.voiceStatus} role="status">Open the model picker to check your agent connection.</p>}
-    {menu === 'models' && <WorkbenchModelPicker id={modelPickerId} trigger={modelButton} agents={agents} cloud={cloud} value={choice}
-      onChange={onChoiceChange} onClose={() => setMenu(null)} renderConnection={renderConnection} />}
     {voiceStatus && <p className={styles.voiceStatus} role="status">{voiceStatus}</p>}
   </div>;
+}
+
+function AgentModelControl({ agents, choice, cloud, onChoiceChange, renderConnection, disabled }: {
+  agents: AgentInfo[] | null;
+  cloud?: boolean;
+  choice: WorkbenchModelChoice;
+  onChoiceChange: (choice: WorkbenchModelChoice) => void;
+  renderConnection: (id: WorkbenchAgentId) => ReactNode;
+  disabled: boolean;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const options = getWorkbenchModelOptions(agents, choice);
+  const label = [options.model?.label || workbenchAgents[choice.agentId] + ' · Auto',
+    options.reasoning.find(item => item.id === choice.reasoning)?.label].filter(Boolean).join(' · ');
+  return <>
+    <button ref={trigger} className={styles.composerModel} type="button" title={label} aria-label={'Choose model: ' + label}
+      disabled={disabled} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
+      onClick={() => setOpen(value => !value)}>
+      <AgentIcon id={choice.agentId} size={15} /><span>{label}</span>
+    </button>
+    {open && <WorkbenchModelPicker id={id} trigger={trigger} agents={agents} cloud={cloud} value={choice}
+      onChange={onChoiceChange} onClose={() => setOpen(false)} renderConnection={renderConnection} />}
+  </>;
 }

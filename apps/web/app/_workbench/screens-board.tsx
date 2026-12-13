@@ -38,8 +38,7 @@ import {
 import { Button } from './arc/button';
 import { CanvasLayerTree, type Layer } from './canvas-layer-tree';
 import { CanvasName } from './canvas-name';
-import { bundlePreviewProject } from '@open-design/tailwind-ast-engine';
-import { getBrowserEsbuild } from '../../src/canvas-v2/esbuild-browser';
+import { bundleScreen } from './bundle-screen';
 import { isReactScreenFile } from './react-screen-bridge';
 import { CanvasText, TextControls, type CanvasNote } from './canvas-text';
 import { FigmaMark } from './figma-mark';
@@ -261,18 +260,12 @@ function ScreensBoardContent({ isolated = false, files, screens, active: boardVi
     let cancelled = false;
     void (async () => {
       try {
-        const esbuild = await getBrowserEsbuild();
         const bundled: Record<string, string> = {};
         for (const key of reactKeys) {
           const file = frameFile(key);
-          const entryFile = files['src/main.tsx'] && file === 'src/App.tsx' ? 'src/main.tsx' : file;
-          const result = await bundlePreviewProject({
-            entryFile,
-            files,
-            globalCss: files['src/globals.css'],
-            esbuild,
-          });
-          if (result.ok && result.html) bundled[key] = result.html;
+          if (cancelled) return;
+          const html = await bundleScreen(files, file);
+          if (html) bundled[key] = html;
         }
         if (!cancelled) setReactBoardDocs(bundled);
       } catch {

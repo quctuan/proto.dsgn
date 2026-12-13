@@ -514,3 +514,8 @@
   box-shadow: 0 4px 12px #0006;
 }
 .root .annotationToggle { min-height: 32px; }
+
+@container (max-width: 675px) {
+  .viewportPicker[data-placement='below'] .deviceLabel,
+  .viewportPicker[data-placement='below'] .deviceButton svg:last-child { display: none; }
+}

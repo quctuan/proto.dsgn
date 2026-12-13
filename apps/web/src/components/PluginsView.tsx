@@ -1,3 +1,4 @@
+import { parseSkillMarkdown } from '@open-design/contracts';
 import { readCachedVisiblePlugins } from '../state/projects';
 import { usePageNavigationReady } from '../observability/navigation-timing';
 import {
@@ -2648,51 +2649,6 @@ function deriveSkillFolderName(file: File): string {
   const rel = file.webkitRelativePath;
   if (rel && rel.includes('/')) return rel.split('/')[0] ?? '';
   return file.name.replace(/\.md$/i, '');
-}
-
-function parseSkillMarkdown(
-  content: string,
-  fallbackName: string,
-): { name: string; description: string; body: string } {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
-  if (!match) {
-    return { name: fallbackName, description: '', body: content.trim() };
-  }
-  const block = match[1] ?? '';
-  const body = content.slice(match[0].length).trim();
-  const name = readSkillFrontmatterString(block, 'name') || fallbackName;
-  const description = readSkillFrontmatterString(block, 'description');
-  return { name, description, body };
-}
-
-function readSkillFrontmatterString(block: string, key: string): string {
-  const lines = block.split(/\r?\n/);
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index] ?? '';
-    const match = line.match(new RegExp(`^${key}:\\s*(.*)$`));
-    if (!match) continue;
-    const raw = (match[1] ?? '').trim();
-    if (raw === '|' || raw === '>') {
-      const collected: string[] = [];
-      for (let next = index + 1; next < lines.length; next += 1) {
-        const child = lines[next] ?? '';
-        if (child.trim().length > 0 && !/^\s/.test(child)) break;
-        collected.push(child);
-      }
-      const nonEmpty = collected.filter((child) => child.trim().length > 0);
-      const minIndent = nonEmpty.reduce((min, child) => {
-        const indent = child.match(/^\s*/)?.[0].length ?? 0;
-        return Math.min(min, indent);
-      }, Number.POSITIVE_INFINITY);
-      const normalized = collected
-        .map((child) => child.slice(Number.isFinite(minIndent) ? minIndent : 0))
-        .join('\n')
-        .trim();
-      return raw === '>' ? normalized.replace(/\s*\n\s*/g, ' ').trim() : normalized;
-    }
-    return raw.replace(/^["']|["']$/g, '').trim();
-  }
-  return '';
 }
 
 function pluginKindLabel(kind: 'plugin' | 'skill', t: ReturnType<typeof useI18n>['t']): string {

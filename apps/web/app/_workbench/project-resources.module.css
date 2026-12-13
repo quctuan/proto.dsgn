@@ -4,7 +4,10 @@
   padding: 10px 12px 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 3px;
+  max-height: 48%;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 .head {
   display: flex;
@@ -17,41 +20,36 @@
 .addButton {
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 26px;
+  height: 26px;
   border: 0;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
 }
-.addButton:hover { background: var(--hover); color: var(--text); }
-.menu {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--stroke);
-  border-radius: 9px;
-  background: var(--raised);
-  box-shadow: 0 8px 24px #0006;
-}
-.menu button {
+.action {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 28px;
-  padding: 4px 8px;
+  min-height: 29px;
+  padding: 4px 6px;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--text);
+  color: var(--muted);
   font-size: 12px;
   text-align: left;
   cursor: pointer;
 }
-.menu button:hover:not(:disabled) { background: var(--hover); }
-.menu button:disabled { opacity: .45; cursor: not-allowed; }
+@media (hover: hover) {
+  .addButton:hover:not(:disabled), .action:hover { background: var(--hover); color: var(--text); }
+}
+.addButton:active:not(:disabled), .action:active { background: var(--ui-pressed); }
+.addButton:focus-visible, .action:focus-visible, .unlinkButton:focus-visible, .dsLabel:focus-visible, .dsItem:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 2px;
+}
 .hint {
   margin: 0;
   font-size: 11.5px;
@@ -88,14 +86,8 @@
   border-radius: 4px;
 }
 .unlinkButton:hover:not(:disabled) { color: var(--text); background: var(--hover); }
-.dsBlock { display: flex; flex-direction: column; gap: 5px; outline: none; }
-.dsLabel {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
+.dsLabel { cursor: pointer; padding: 6px 4px; font-size: 12px; color: var(--muted); }
+.dsLabel:hover { color: var(--text); }
 .empty { margin: 0; font-size: 11.5px; color: var(--muted); }
 .dsList {
   list-style: none;
@@ -106,6 +98,7 @@
   gap: 2px;
   max-height: 168px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .dsItem {
   display: flex;
@@ -128,3 +121,5 @@
 .dsName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsState { font-size: 10.5px; color: var(--muted); }
 .dsCheck { color: var(--accent); flex: none; }
+.resources .action, .resources .dsItem { justify-content: flex-start; font-weight: 400; }
+.resources .action { width: 100%; }

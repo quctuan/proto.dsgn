@@ -8,6 +8,8 @@ export const DESIGN_SYSTEMS_USAGE = `Usage:
   od design-systems rename <id> --title <new>  Rename an editable design system.
   od design-systems download <id> [--out <p>]  Download a brand .zip (files + SKILLS.md).
   od design-systems import-local <path>        Import a local project.
+  od design-systems import-npm <package> --name <name> [--json]
+  od design-systems import-files <files...> --name <name> [--json]
   od design-systems import-github <url>        Import a public GitHub repo.
   od design-systems import-shadcn <reference>  Import a shadcn registry item.
   od design-systems rebuild-token-contract <id>  Start a token contract rebuild review.
