@@ -16,6 +16,8 @@ import {
 } from 'motion/react'
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { BorderBeam } from 'border-beam'
+import { Glass } from 'glisse'
+import 'glisse/styles.css'
 
 import styles from './prompt-box.module.css'
 
@@ -94,6 +96,8 @@ export type PromptBoxProps = Omit<React.ComponentProps<'div'>, 'onSubmit' | 'chi
     disabled?: boolean
     sendDisabled?: boolean
     beamStrength?: number
+    /** Render the box surface as glisse glass instead of the solid raised fill. */
+    glass?: boolean
     hasAttachment?: boolean
     inputRef?: React.Ref<HTMLTextAreaElement>
     inputProps?: Omit<React.ComponentProps<'textarea'>, 'ref' | 'value' | 'defaultValue' | 'onChange' | 'disabled' | 'rows'>
@@ -119,6 +123,7 @@ function PromptBox({
     disabled = false,
     sendDisabled = false,
     beamStrength = 0.72,
+    glass = false,
     hasAttachment = false,
     inputRef,
     inputProps,
@@ -374,6 +379,7 @@ function PromptBox({
     const ready = canSend || streaming
 
     const { onFocus: onRootFocus, onBlur: onRootBlur, ...restProps } = props
+    const RootSurface = glass ? Glass : 'div'
 
     return (
         <BorderBeam
@@ -387,8 +393,10 @@ function PromptBox({
             strength={beamStrength}
             className={styles.beamWrap}
         >
-        <div
+        <RootSurface
+            {...(glass ? { variant: 'regular' as const } : {})}
             data-slot="prompt-box"
+            data-glass={glass || undefined}
             data-status={status}
             data-focused={focused || undefined}
             data-charging={charging || undefined}
@@ -718,7 +726,7 @@ function PromptBox({
                     </motion.button>
                 </div>
             </div>
-        </div>
+        </RootSurface>
         </BorderBeam>
     )
 }

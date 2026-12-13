@@ -6,6 +6,9 @@
   .root:focus-within { border-color: var(--ui-ring, #a3a3a3); }
 }
 .root[data-disabled] { opacity: .6; }
+/* Glisse glass surface (creation chat box): let the material show through
+   instead of the solid raised fill; keep the border/radius from .root. */
+.root[data-glass] { background: transparent; border-color: color-mix(in srgb, var(--ui-foreground, #fff) 22%, transparent); --lg-glass: rgb(30 33 40 / .56); --lg-blur: 14px; }
 .field { position: relative; padding: var(--prompt-box-inset, 13px) var(--prompt-box-inset, 12px) 0; }
 .fieldInner { position: relative; overflow: hidden; }
 .placeholder { pointer-events: none; position: absolute; inset: 0 0 auto; display: grid; color: var(--muted); line-height: 24px; }

@@ -1,0 +1,47 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { createRef } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AgentComposer } from '../../app/_workbench/agent-composer';
+
+vi.mock('../../app/_workbench/starfield-button', () => ({}));
+vi.mock('glisse', () => ({
+  Glass: ({ children, variant, ...props }: React.HTMLAttributes<HTMLDivElement> & { variant?: string }) => (
+    <div data-glass-variant={variant} {...props}>{children}</div>
+  ),
+}));
+
+afterEach(() => cleanup());
+
+describe('AgentComposer glass surface', () => {
+  it('renders the new-project chat box as a glisse glass surface', () => {
+    const { container } = render(
+      <AgentComposer
+        newProject
+        inputRef={createRef<HTMLTextAreaElement>()}
+        value=""
+        onChange={vi.fn()}
+        onSubmit={vi.fn(async () => true)}
+        mentions={[]}
+        onRemoveMention={vi.fn()}
+        context={[]}
+        onRemoveContext={vi.fn()}
+        readOnly={false}
+        ready
+        runState="idle"
+        onStop={vi.fn()}
+        agents={[]}
+        choice={{ agentId: 'codex', modelId: '', reasoning: '', serviceTier: '' }}
+        onChoiceChange={vi.fn()}
+        renderConnection={() => null}
+      />,
+    );
+
+    const glass = container.querySelector('[data-glass-variant="regular"]');
+    expect(glass).not.toBeNull();
+    expect(glass).toHaveAttribute('data-slot', 'prompt-box');
+    expect(glass?.querySelector('textarea')).not.toBeNull();
+    expect(screen.getByLabelText('Message Agent')).toBeInTheDocument();
+  });
+});
