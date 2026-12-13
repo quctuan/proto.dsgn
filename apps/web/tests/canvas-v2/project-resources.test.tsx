@@ -25,17 +25,19 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe('ProjectResources (Magic Patterns-style linking area)', () => {
-  it('shows the Resources heading and Add menu with Design System / GitHub / Connector / Skill', async () => {
+  it('collapses and expands the Resources list via its header toggle button', async () => {
     render(<ProjectResources projectId="proj-1" />);
     expect(screen.getByText('Resources')).toBeInTheDocument();
-    const trigger = screen.getByRole('button', { name: 'Add a resource' });
-    await waitFor(() => expect(trigger).toBeEnabled());
+    const toggle = screen.getByRole('button', { name: 'Collapse resources' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /MCP connectors/ })).toBeInTheDocument();
 
-    fireEvent.keyDown(trigger, { key: 'Enter' });
-    expect(screen.getByRole('menuitem', { name: /Design System/ })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: /GitHub/ })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: /Connector/ })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: /Skill/ })).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Expand resources' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: /MCP connectors/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand resources' }));
+    expect(screen.getByRole('button', { name: /MCP connectors/ })).toBeInTheDocument();
   });
 
   it('lists registered design systems and links the picked one to the project', async () => {

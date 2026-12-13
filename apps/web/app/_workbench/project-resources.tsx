@@ -1,16 +1,14 @@
 'use client';
 
 import { BookOpenIcon } from '@phosphor-icons/react/dist/ssr/BookOpen';
+import { CaretDownIcon } from '@phosphor-icons/react/dist/ssr/CaretDown';
 import { CheckIcon } from '@phosphor-icons/react/dist/ssr/Check';
-import { GithubLogoIcon } from '@phosphor-icons/react/dist/ssr/GithubLogo';
 import { PaletteIcon } from '@phosphor-icons/react/dist/ssr/Palette';
-import { PlusIcon } from '@phosphor-icons/react/dist/ssr/Plus';
 import { PuzzlePieceIcon } from '@phosphor-icons/react/dist/ssr/PuzzlePiece';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { fetchDesignSystemsResult } from '../../src/providers/registry';
 import { getProject, patchProject } from '../../src/state/projects';
 import { ResourceDialog, type Resource } from './resource-dialog';
-import { DropdownMenu, DropdownContent, menuStyles } from './proto-menu';
 import styles from './project-resources.module.css';
 
 interface LinkedDesignSystem {
@@ -22,6 +20,8 @@ export function ProjectResources({ projectId, readOnly, onLink }: { projectId: s
   const [systems, setSystems] = useState<Array<{ id: string; title: string }> | null>(null);
   const [linked, setLinked] = useState<LinkedDesignSystem | null>(null);
   const [dialog, setDialog] = useState<Resource | null>(null);
+  const [expanded, setExpanded] = useState(true);
+  const listId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [status, setStatus] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -75,21 +75,22 @@ export function ProjectResources({ projectId, readOnly, onLink }: { projectId: s
     <section className={styles.resources} aria-label="Resources">
       <div className={styles.head}>
         <span>Resources</span>
-        <DropdownMenu.Root modal={false}>
-          <DropdownMenu.Trigger ref={trigger} className={styles.addButton} aria-label="Add a resource" disabled={readOnly || systems === null}>
-            <PlusIcon size={16} aria-hidden="true" />
-          </DropdownMenu.Trigger>
-          <DropdownContent aria-label="Add a resource" align="end" side="top"
-            onCloseAutoFocus={event => { if (dialog) event.preventDefault(); }}>
-            {([
-              ['design', 'Design System', PaletteIcon], ['github', 'GitHub', GithubLogoIcon],
-              ['connector', 'Connector', PuzzlePieceIcon], ['skill', 'Skill', BookOpenIcon],
-            ] as const).map(([kind, label, Icon]) =>
-              <DropdownMenu.Item key={kind} className={menuStyles.menuItem} onSelect={() => setDialog(kind)}>
-                <Icon size={15} />{label}
-              </DropdownMenu.Item>)}
-          </DropdownContent>
-        </DropdownMenu.Root>
+        <button
+          ref={trigger}
+          type="button"
+          className={styles.addButton}
+          aria-expanded={expanded}
+          aria-controls={listId}
+          aria-label={expanded ? 'Collapse resources' : 'Expand resources'}
+          onClick={() => setExpanded((open) => !open)}
+        >
+          <CaretDownIcon
+            size={14}
+            aria-hidden="true"
+            className={styles.caret}
+            data-collapsed={!expanded}
+          />
+        </button>
       </div>
       {dialog && <ResourceDialog kind={dialog} canLink
         onClose={() => { setDialog(null); trigger.current?.focus(); }}
@@ -99,6 +100,7 @@ export function ProjectResources({ projectId, readOnly, onLink }: { projectId: s
           setStatus(system.title + ' imported.');
           await link(system);
         }} />}
+      {expanded && <div id={listId} className={styles.body}>
       {status && <p role="status" className={styles.hint}>{status}</p>}
       {linked ? (
         <div className={styles.linkedRow}>
@@ -162,6 +164,7 @@ export function ProjectResources({ projectId, readOnly, onLink }: { projectId: s
           </ul>
         )}
       </details>
+      </div>}
     </section>
   );
 }

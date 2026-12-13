@@ -452,13 +452,27 @@ export function WorkbenchPageSwitcher({
         tabIndex={-1} className={styles.panel}>
         <header className={styles.header}>
           <h2 id={headingId}>Pages</h2>
-          {canManage && <Button aria-label={inline ? "New Page" : undefined} className={`${ui.button} ${ui.ghost} ${styles.newButton}`}
-            aria-disabled={busy || Boolean(loadState) || undefined}
-            onClick={event => {
-              if (!busy && !loadState) startEdit({ kind: 'create' }, nextDefaultPageName(activePages), event.currentTarget);
-            }}>
-            <PlusIcon size={16} aria-hidden="true" />{!inline && " New"}
-          </Button>}
+          {canManage && (inline ? (
+            <button
+              type="button"
+              aria-label="New Page"
+              className={styles.newButton}
+              aria-disabled={busy || Boolean(loadState) || undefined}
+              onClick={event => {
+                if (!busy && !loadState) startEdit({ kind: 'create' }, nextDefaultPageName(activePages), event.currentTarget);
+              }}
+            >
+              <PlusIcon size={14} aria-hidden="true" />
+            </button>
+          ) : (
+            <Button className={`${ui.button} ${ui.ghost} ${styles.newButton}`}
+              aria-disabled={busy || Boolean(loadState) || undefined}
+              onClick={event => {
+                if (!busy && !loadState) startEdit({ kind: 'create' }, nextDefaultPageName(activePages), event.currentTarget);
+              }}>
+              <PlusIcon size={16} aria-hidden="true" /> New
+            </Button>
+          ))}
         </header>
 
         <VisuallyHidden role="status">{announcement}</VisuallyHidden>

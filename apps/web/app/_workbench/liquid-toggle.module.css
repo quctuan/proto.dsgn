@@ -34,17 +34,22 @@
 
 /* Inline/compact stage for Proto control rows (e.g. Share → Live session):
    preserves the exact 92×46 Bencho geometry and drag coordinate scaling
-   via CSS transform while occupying a 44×22 layout footprint. */
+   via CSS transform while occupying a crisp 44×22 layout footprint with
+   zero overflow or baseline drift. */
 .well[data-size="compact"] {
+  position: relative;
   width: 44px;
   height: 22px;
-  display: inline-grid;
-  place-items: center;
+  display: inline-block;
   flex: none;
+  vertical-align: middle;
 }
 
 .well[data-size="compact"] .sw {
-  transform: scale(0.47826087);
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(0.47826087);
   transform-origin: center;
 }
 

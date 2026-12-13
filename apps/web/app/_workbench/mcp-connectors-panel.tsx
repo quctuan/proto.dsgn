@@ -1,20 +1,17 @@
 'use client';
 
-import { ArrowLeftIcon } from '@phosphor-icons/react/dist/ssr/ArrowLeft';
+import { ArrowSquareOutIcon } from '@phosphor-icons/react/dist/ssr/ArrowSquareOut';
 import { CheckCircleIcon } from '@phosphor-icons/react/dist/ssr/CheckCircle';
 import { CircleNotchIcon } from '@phosphor-icons/react/dist/ssr/CircleNotch';
 import { PlugsConnectedIcon } from '@phosphor-icons/react/dist/ssr/PlugsConnected';
-import { PlusIcon } from '@phosphor-icons/react/dist/ssr/Plus';
-import { TrashIcon } from '@phosphor-icons/react/dist/ssr/Trash';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { McpOAuthPostMessage, McpTransport } from '@open-design/contracts';
+import type { McpOAuthPostMessage } from '@open-design/contracts';
 import {
   disconnectMcpOAuth,
   fetchMcpOAuthStatus,
   fetchMcpServers,
   saveMcpServers,
   startMcpOAuth,
-  suggestMcpServerId,
   type McpServerConfig,
 } from '../../src/state/mcp';
 import ui from './proto-ui.module.css';
@@ -55,14 +52,6 @@ export const FEATURED_CONNECTORS: readonly FeaturedConnector[] = [
     authMode: 'oauth',
   },
   {
-    id: 'miro',
-    label: 'Miro',
-    description: 'Connect to Miro to pull boards, frames, and visual context into your designs.',
-    url: 'https://mcp.miro.com/',
-    transport: 'http',
-    authMode: 'oauth',
-  },
-  {
     id: 'jira',
     label: 'Jira',
     description: 'Connect to Jira to pull project context into your designs.',
@@ -80,57 +69,43 @@ export const FEATURED_CONNECTORS: readonly FeaturedConnector[] = [
   },
 ] as const;
 
-const FEATURED_IDS = new Set(FEATURED_CONNECTORS.map((item) => item.id));
-
 function ConnectorBrandMark({ id }: { id: string }) {
   switch (id) {
     case 'granola':
       return (
-        <span className={styles.brandBadge} style={{ background: '#95d600', color: '#111800' }} aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
-            <path d="M12.5 11.5c0-1.1.9-2 2-2 1.7 0 3 1.4 3 3.2 0 2.6-2.1 4.8-5 4.8-3.5 0-6-2.6-6-6 0-4 3.1-7 7.2-7 3.3 0 5.8 1.9 6.6 4.7" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" />
-          </svg>
+        <span className={styles.brandBadge} style={{ background: '#a4be37' }} aria-hidden="true">
+          <img src="/brand/connectors/granola.png" alt="" className={styles.brandImg} />
         </span>
       );
     case 'notion':
       return (
-        <span className={styles.brandBadge} style={{ background: '#ffffff', color: '#111111' }} aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
-            <rect x="4" y="4" width="16" height="16" rx="3" stroke="currentColor" strokeWidth="2" />
-            <path d="M8.5 16V8h1.7l4.3 5.4V8h1.5v8h-1.7L10 10.6V16H8.5Z" fill="currentColor" />
+        <span className={styles.brandBadge} style={{ background: '#ffffff', color: '#000000' }} aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+            <path d="M4.459 4.208c.746.606 1.026.56 2.428.466l13.215-.793c.28 0 .047-.28-.046-.326L17.86 1.968c-.42-.326-.981-.7-2.055-.607L3.01 2.295c-.466.046-.56.28-.374.466zm.793 3.08v13.904c0 .747.373 1.027 1.214.98l14.523-.84c.841-.046.935-.56.935-1.167V6.354c0-.606-.233-.933-.748-.887l-15.177.887c-.56.047-.747.327-.747.933zm14.337.745c.093.42 0 .84-.42.888l-.7.14v10.264c-.608.327-1.168.514-1.635.514-.748 0-.935-.234-1.495-.933l-4.577-7.186v6.952L12.21 19s0 .84-1.168.84l-3.222.186c-.093-.186 0-.653.327-.746l.84-.233V9.854L7.822 9.76c-.094-.42.14-1.026.793-1.073l3.456-.233 4.764 7.279v-6.44l-1.215-.139c-.093-.514.28-.887.747-.933zM1.936 1.035l13.31-.98c1.634-.14 2.055-.047 3.082.7l4.249 2.986c.7.513.934.653.934 1.213v16.378c0 1.026-.373 1.634-1.68 1.726l-15.458.934c-.98.047-1.448-.093-1.962-.747l-3.129-4.06c-.56-.747-.793-1.306-.793-1.96V2.667c0-.839.374-1.54 1.447-1.632z" />
           </svg>
         </span>
       );
     case 'linear':
       return (
-        <span className={styles.brandBadge} style={{ background: '#1c1d24', color: '#f5f5f5', border: '1px solid #383a47' }} aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
-            <circle cx="12" cy="12" r="8" stroke="currentColor" strokeWidth="1.8" />
-            <path d="M5.5 14.5 9.5 18.5M6.2 10.6 13.4 17.8M9.2 7.6 16.4 14.8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-          </svg>
-        </span>
-      );
-    case 'miro':
-      return (
-        <span className={styles.brandBadge} style={{ background: '#ffd02f', color: '#050038' }} aria-hidden="true">
+        <span className={styles.brandBadge} style={{ background: '#1c1d24', color: '#ffffff', border: '1px solid #323440' }} aria-hidden="true">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-            <path d="M17.5 5H15l2 3.7L12.7 5h-2.5l2 4.3L8.2 5H5.8l2 5.4L5 19h2.5l2.7-7.7L8.5 19H11l3-8.6L12.5 19H15l4-10.3L17.5 5Z" />
+            <path d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z" />
           </svg>
         </span>
       );
     case 'jira':
       return (
         <span className={styles.brandBadge} style={{ background: '#2684ff', color: '#ffffff' }} aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor">
-            <path d="M19.5 4.5h-7.8a3.6 3.6 0 0 0 3.6 3.6h1.5v1.4a3.6 3.6 0 0 0 3.6 3.6V5.4a.9.9 0 0 0-.9-.9ZM15.2 8.8H7.4A3.6 3.6 0 0 0 11 12.4h1.5v1.4a3.6 3.6 0 0 0 3.6 3.6V9.7a.9.9 0 0 0-.9-.9ZM10.9 13.1H3.6a3.6 3.6 0 0 0 3.6 3.6h1.5v1.4a3.6 3.6 0 0 0 3.6 3.6v-7.7a.9.9 0 0 0-.9-.9Z" />
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+            <path d="M11.571 11.513H0a5.218 5.218 0 0 0 5.232 5.215h2.13v2.057A5.215 5.215 0 0 0 12.575 24V12.518a1.005 1.005 0 0 0-1.005-1.005zm5.723-5.756H5.736a5.215 5.215 0 0 0 5.215 5.214h2.129v2.058a5.218 5.218 0 0 0 5.215 5.214V6.758a1.001 1.001 0 0 0-1.001-1.001zM23.013 0H11.455a5.215 5.215 0 0 0 5.215 5.215h2.129v2.057A5.215 5.215 0 0 0 24 12.483V1.005A1.001 1.001 0 0 0 23.013 0Z" />
           </svg>
         </span>
       );
     case 'mobbin':
       return (
-        <span className={styles.brandBadge} style={{ background: '#111111', color: '#ffffff', border: '1px solid #333333' }} aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-            <path d="M4.5 16.5V8.8c0-1.1 1.3-1.7 2.1-.9l3.1 3 3.1-3c.8-.8 2.1-.2 2.1.9v7.7h-2.4v-4.7l-2.8 2.7-2.8-2.7v4.7H4.5Zm11.7 0v-5.2a2.2 2.2 0 1 1 4.4 0v5.2h-4.4Z" />
+        <span className={styles.brandBadge} style={{ background: '#000000', color: '#ffffff', border: '1px solid #303030' }} aria-hidden="true">
+          <svg viewBox="0 0 80 80" width="24" height="24" fill="currentColor">
+            <path d="M46.3034 53.5H30.9461V46.461L24.3242 53.4995L10.5 53.4933V39.1358L22.5165 26.5H39.1273V33.2168L45.5978 26.5H59.9889V37.5478H69.5V53.5H52.5709V46.8378L46.3034 53.5Z" />
           </svg>
         </span>
       );
@@ -151,19 +126,13 @@ export function McpConnectorsPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
-  const [customMode, setCustomMode] = useState(false);
-
-  // Custom MCP server form state
-  const [customLabel, setCustomLabel] = useState('');
-  const [customTransport, setCustomTransport] = useState<McpTransport>('http');
-  const [customUrl, setCustomUrl] = useState('');
-  const [customCommand, setCustomCommand] = useState('');
-  const [customArgs, setCustomArgs] = useState('');
-  const [customAuthMode, setCustomAuthMode] = useState<'oauth' | 'none'>('oauth');
-  const [customToken, setCustomToken] = useState('');
-  const [savingCustom, setSavingCustom] = useState(false);
+  const [pendingAuth, setPendingAuth] = useState<{ label: string; url: string } | null>(null);
 
   const pollTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    onDirtyChange?.(false);
+  }, [onDirtyChange]);
 
   const refreshStatuses = useCallback(async (list: McpServerConfig[]) => {
     const httpServers = list.filter((s) => s.transport === 'http' || s.transport === 'sse');
@@ -201,11 +170,6 @@ export function McpConnectorsPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
   }, [load]);
 
   useEffect(() => {
-    const hasCustomDraft = customMode && Boolean(customLabel.trim() || customUrl.trim() || customCommand.trim());
-    onDirtyChange?.(hasCustomDraft);
-  }, [customMode, customLabel, customUrl, customCommand, onDirtyChange]);
-
-  useEffect(() => {
     return () => {
       if (pollTimer.current !== null) window.clearInterval(pollTimer.current);
     };
@@ -222,10 +186,12 @@ export function McpConnectorsPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
         if (data.ok && data.serverId) {
           setConnectedIds((prev) => ({ ...prev, [data.serverId!]: true }));
           setConnectingId((curr) => (curr === data.serverId ? null : curr));
+          setPendingAuth(null);
           setStatus(`Connected to ${data.serverId}.`);
           setError('');
         } else if (!data.ok && data.message) {
           setConnectingId(null);
+          setPendingAuth(null);
           setError(data.message);
         }
       };
@@ -241,7 +207,16 @@ export function McpConnectorsPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
     if (connectingId || busyId) return;
     setError('');
     setStatus('');
+    setPendingAuth(null);
     setConnectingId(connector.id);
+    // Pre-open a tab synchronously inside the click gesture so Safari/Chrome
+    // popup blockers do not block the OAuth sign-in page after async DCR.
+    let popup: Window | null = null;
+    try {
+      popup = window.open('', '_blank');
+    } catch {
+      popup = null;
+    }
     try {
       const existing = servers.find((s) => s.id === connector.id || s.templateId === connector.id);
       const serverId = existing?.id ?? connector.id;
@@ -273,7 +248,14 @@ export function McpConnectorsPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
         throw new Error(oauth.message || `Could not start ${connector.label} OAuth.`);
       }
       if (oauth.response.authorizeUrl) {
-        window.open(oauth.response.authorizeUrl, '_blank', 'noopener,noreferrer');
+        setPendingAuth({ label: connector.label, url: oauth.response.authorizeUrl });
+        if (popup && !popup.closed) {
+          popup.location.href = oauth.response.authorizeUrl;
+        } else {
+          window.open(oauth.response.authorizeUrl, '_blank', 'noopener,noreferrer');
+        }
+      } else {
+        popup?.close();
       }
       setStatus(`Finish signing in to ${connector.label} in the browser window.`);
 
@@ -290,31 +272,33 @@ export function McpConnectorsPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
             if (pollTimer.current !== null) window.clearInterval(pollTimer.current);
             setConnectedIds((prev) => ({ ...prev, [serverId]: true }));
             setConnectingId(null);
+            setPendingAuth(null);
             setStatus(`Connected to ${connector.label}.`);
             setError('');
           }
         });
       }, 2000);
     } catch (cause) {
+      popup?.close();
       setConnectingId(null);
+      setPendingAuth(null);
       setError(cause instanceof Error ? cause.message : `Could not connect to ${connector.label}.`);
     }
   }
 
-  async function disconnectServer(serverId: string, label: string, removeFromList = false) {
+  async function disconnectServer(serverId: string, label: string) {
     if (busyId) return;
     setBusyId(serverId);
     setError('');
     setStatus('');
+    setPendingAuth(null);
     try {
       await disconnectMcpOAuth(serverId);
-      const nextServers = removeFromList
-        ? servers.filter((s) => s.id !== serverId)
-        : servers.map((s) => (s.id === serverId ? { ...s, enabled: false } : s));
+      const nextServers = servers.map((s) => (s.id === serverId ? { ...s, enabled: false } : s));
       const saved = await saveMcpServers(nextServers);
       if (saved) setServers(saved.servers);
       setConnectedIds((prev) => ({ ...prev, [serverId]: false }));
-      setStatus(removeFromList ? `Removed ${label}.` : `Disconnected ${label}.`);
+      setStatus(`Disconnected ${label}.`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : `Could not disconnect ${label}.`);
     } finally {
@@ -322,286 +306,71 @@ export function McpConnectorsPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
     }
   }
 
-  async function saveCustomServer(event: React.FormEvent) {
-    event.preventDefault();
-    if (savingCustom) return;
-    const label = customLabel.trim();
-    if (!label) {
-      setError('Enter a connector name.');
-      return;
-    }
-    if ((customTransport === 'http' || customTransport === 'sse') && !customUrl.trim()) {
-      setError('Enter the MCP server URL.');
-      return;
-    }
-    if (customTransport === 'stdio' && !customCommand.trim()) {
-      setError('Enter a command to run.');
-      return;
-    }
-    setSavingCustom(true);
-    setError('');
-    setStatus('');
-    try {
-      const taken = new Set(servers.map((s) => s.id));
-      const id = suggestMcpServerId(label, taken);
-      const parsedArgs = customArgs.trim() ? customArgs.trim().split(/\s+/) : undefined;
-      const entry: McpServerConfig =
-        customTransport === 'stdio'
-          ? {
-              id,
-              label,
-              transport: 'stdio',
-              enabled: true,
-              command: customCommand.trim(),
-              ...(parsedArgs ? { args: parsedArgs } : {}),
-            }
-          : {
-              id,
-              label,
-              transport: customTransport,
-              enabled: true,
-              authMode: customToken.trim() ? 'none' : customAuthMode,
-              url: customUrl.trim(),
-              ...(customToken.trim()
-                ? { headers: { Authorization: customToken.trim().startsWith('Bearer ') ? customToken.trim() : `Bearer ${customToken.trim()}` } }
-                : {}),
-            };
-      const saved = await saveMcpServers([...servers, entry]);
-      if (!saved) throw new Error('Could not save custom connector.');
-      setServers(saved.servers);
-      await refreshStatuses(saved.servers);
-      setCustomLabel('');
-      setCustomUrl('');
-      setCustomCommand('');
-      setCustomArgs('');
-      setCustomToken('');
-      setCustomMode(false);
-      setStatus(`Added ${label}.`);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not save custom connector.');
-    } finally {
-      setSavingCustom(false);
-    }
-  }
-
-  const customServers = servers.filter((s) => !FEATURED_IDS.has(s.id) && !FEATURED_IDS.has(s.templateId ?? ''));
-
   return (
     <div className={styles.panel}>
-      <div className={styles.topActions}>
-        {customMode ? (
-          <button
-            type="button"
-            className={`${ui.button} ${ui.ghost} ${styles.backButton}`}
-            onClick={() => {
-              setCustomMode(false);
-              setError('');
-            }}
-          >
-            <ArrowLeftIcon size={15} aria-hidden="true" />
-            <span>Back</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            className={`${ui.button} ${ui.primary} ${styles.addCustomButton}`}
-            onClick={() => {
-              setCustomMode(true);
-              setError('');
-            }}
-          >
-            <PlusIcon size={15} aria-hidden="true" />
-            <span>Add Custom</span>
-          </button>
-        )}
-      </div>
-
       {error && <p className={styles.error} role="alert">{error}</p>}
-      {status && <p className={styles.status} role="status">{status}</p>}
-
-      {customMode ? (
-        <form className={styles.customForm} onSubmit={(e) => void saveCustomServer(e)}>
-          <label className={styles.field}>
-            <span>Name</span>
-            <input
-              type="text"
-              className={ui.input}
-              value={customLabel}
-              onChange={(e) => setCustomLabel(e.target.value)}
-              placeholder="My MCP server"
-              required
-            />
-          </label>
-          <div className={styles.fieldRow}>
-            <label className={styles.field}>
-              <span>Transport</span>
-              <select
-                className={ui.input}
-                value={customTransport}
-                onChange={(e) => setCustomTransport(e.target.value as McpTransport)}
-              >
-                <option value="http">Streamable HTTP</option>
-                <option value="sse">SSE</option>
-                <option value="stdio">Local command (stdio)</option>
-              </select>
-            </label>
-            {customTransport !== 'stdio' && (
-              <label className={styles.field}>
-                <span>Authentication</span>
-                <select
-                  className={ui.input}
-                  value={customAuthMode}
-                  onChange={(e) => setCustomAuthMode(e.target.value as 'oauth' | 'none')}
-                >
-                  <option value="oauth">OAuth</option>
-                  <option value="none">API key / None</option>
-                </select>
-              </label>
-            )}
-          </div>
-          {customTransport === 'stdio' ? (
-            <>
-              <label className={styles.field}>
-                <span>Command</span>
-                <input
-                  type="text"
-                  className={ui.input}
-                  value={customCommand}
-                  onChange={(e) => setCustomCommand(e.target.value)}
-                  placeholder="npx"
-                  required
-                />
-              </label>
-              <label className={styles.field}>
-                <span>Arguments</span>
-                <input
-                  type="text"
-                  className={ui.input}
-                  value={customArgs}
-                  onChange={(e) => setCustomArgs(e.target.value)}
-                  placeholder="-y @scope/mcp-server"
-                />
-              </label>
-            </>
-          ) : (
-            <>
-              <label className={styles.field}>
-                <span>Server URL</span>
-                <input
-                  type="url"
-                  className={ui.input}
-                  value={customUrl}
-                  onChange={(e) => setCustomUrl(e.target.value)}
-                  placeholder="https://mcp.example.com/mcp"
-                  required
-                />
-              </label>
-              <label className={styles.field}>
-                <span>Bearer token (optional)</span>
-                <input
-                  type="password"
-                  className={ui.input}
-                  value={customToken}
-                  onChange={(e) => setCustomToken(e.target.value)}
-                  placeholder="Leave empty for OAuth"
-                />
-              </label>
-            </>
+      {status && (
+        <div className={styles.status} role="status">
+          <span>{status}</span>
+          {pendingAuth && (
+            <a
+              href={pendingAuth.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={styles.authLink}
+            >
+              <span>Open {pendingAuth.label}</span>
+              <ArrowSquareOutIcon size={13} aria-hidden="true" />
+            </a>
           )}
-          <div className={styles.customActions}>
-            <button
-              type="button"
-              className={`${ui.button} ${ui.outline}`}
-              disabled={savingCustom}
-              onClick={() => setCustomMode(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className={`${ui.button} ${ui.primary}`}
-              disabled={savingCustom}
-            >
-              {savingCustom ? 'Adding…' : 'Add connector'}
-            </button>
-          </div>
-        </form>
+        </div>
+      )}
+
+      {loading ? (
+        <p className={styles.loading}>Loading connectors…</p>
       ) : (
         <div className={styles.listCard}>
-          {loading ? (
-            <p className={styles.loading} role="status">Loading connectors…</p>
-          ) : (
-            <>
-              <ul className={styles.connectorList} aria-label="Available MCP connectors">
-                {FEATURED_CONNECTORS.map((connector) => {
-                  const saved = servers.find((s) => s.id === connector.id || s.templateId === connector.id);
-                  const isConnected = Boolean(saved && connectedIds[saved.id]);
-                  const isConnecting = connectingId === connector.id || (saved && connectingId === saved.id);
-                  const isBusy = busyId === saved?.id;
-                  return (
-                    <li key={connector.id} className={styles.connectorRow}>
-                      <ConnectorBrandMark id={connector.id} />
-                      <div className={styles.connectorInfo}>
-                        <strong>{connector.label}</strong>
-                        <p>{connector.description}</p>
-                      </div>
-                      <div className={styles.connectorControl}>
-                        {isConnected && saved ? (
-                          <button
-                            type="button"
-                            className={`${ui.button} ${ui.outline} ${styles.connectedButton}`}
-                            disabled={Boolean(isBusy)}
-                            onClick={() => void disconnectServer(saved.id, connector.label)}
-                          >
-                            <CheckCircleIcon size={14} weight="fill" aria-hidden="true" className={styles.connectedIcon} />
-                            <span>Connected</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className={`${ui.button} ${ui.outline} ${styles.connectButton}`}
-                            disabled={Boolean(connectingId || busyId)}
-                            onClick={() => void connectFeatured(connector)}
-                          >
-                            {isConnecting && <CircleNotchIcon size={14} className={styles.spin} aria-hidden="true" />}
-                            <span>{isConnecting ? 'Connecting…' : 'Connect'}</span>
-                          </button>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-
-              {customServers.length > 0 && (
-                <div className={styles.customSection}>
-                  <div className={styles.customHeading}>Custom connectors</div>
-                  <ul className={styles.connectorList} aria-label="Custom MCP connectors">
-                    {customServers.map((server) => (
-                      <li key={server.id} className={styles.connectorRow}>
-                        <ConnectorBrandMark id={server.id} />
-                        <div className={styles.connectorInfo}>
-                          <strong>{server.label || server.id}</strong>
-                          <p>{server.url || [server.command, ...(server.args ?? [])].join(' ')}</p>
-                        </div>
-                        <div className={styles.connectorControl}>
-                          <button
-                            type="button"
-                            className={`${ui.button} ${ui.ghost} ${styles.removeButton}`}
-                            aria-label={`Remove ${server.label || server.id}`}
-                            disabled={busyId === server.id}
-                            onClick={() => void disconnectServer(server.id, server.label || server.id, true)}
-                          >
-                            <TrashIcon size={15} aria-hidden="true" />
-                          </button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </>
-          )}
+          <ul className={styles.connectorList}>
+            {FEATURED_CONNECTORS.map((connector) => {
+              const existing = servers.find((s) => s.id === connector.id || s.templateId === connector.id);
+              const serverId = existing?.id ?? connector.id;
+              const isConnected = Boolean(connectedIds[serverId] && existing?.enabled !== false);
+              const isConnecting = connectingId === connector.id || connectingId === serverId;
+              const isBusy = busyId === serverId;
+              return (
+                <li key={connector.id} className={styles.connectorRow}>
+                  <ConnectorBrandMark id={connector.id} />
+                  <div className={styles.connectorInfo}>
+                    <strong>{connector.label}</strong>
+                    <p>{connector.description}</p>
+                  </div>
+                  <div className={styles.connectorControl}>
+                    {isConnected ? (
+                      <button
+                        type="button"
+                        className={`${ui.button} ${ui.outline} ${styles.connectedButton}`}
+                        disabled={isBusy}
+                        onClick={() => void disconnectServer(serverId, connector.label)}
+                      >
+                        <CheckCircleIcon size={15} weight="fill" className={styles.connectedIcon} aria-hidden="true" />
+                        <span>{isBusy ? 'Disconnecting…' : 'Connected'}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className={`${ui.button} ${ui.outline} ${styles.connectButton}`}
+                        disabled={Boolean(connectingId) || isBusy}
+                        onClick={() => void connectFeatured(connector)}
+                      >
+                        {isConnecting && <CircleNotchIcon size={14} className={styles.spin} aria-hidden="true" />}
+                        <span>{isConnecting ? 'Connecting…' : 'Connect'}</span>
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       )}
     </div>

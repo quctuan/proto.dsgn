@@ -2446,7 +2446,7 @@ export function Workbench({
                     </>}
                     {!chatFilter && pageRevision && <button className={styles.artifact} onClick={() => void navigateWorkbench({ ...location, tab: 'Preview' }, {
                       onCommit: () => setCurrentScreen(startScreen),
-                    })}><span className={styles.artifactThumbnail}>{source ? <Layers size={18} /> : <img src="/workbench-demo/atlas-mountains.jpg" alt="" />}</span><span><strong>{pageShell.metadata?.name ?? projectTitle}</strong><small>v{revisionId} · {screens.length} {screens.length === 1 ? 'screen' : 'screens'}</small></span><ArrowUpRight /></button>}
+                    })}><span className={styles.artifactThumbnail} data-kind={source ? 'icon' : 'image'}>{source ? <Layers size={16} aria-hidden="true" /> : <img src="/workbench-demo/atlas-mountains.jpg" alt="" />}</span><span className={styles.artifactMeta}><strong>{pageShell.metadata?.name ?? projectTitle}</strong><small>v{revisionId} · {screens.length} {screens.length === 1 ? 'screen' : 'screens'}</small></span><ArrowUpRight className={styles.artifactArrow} aria-hidden="true" /></button>}
                     {chatFilter && !chatTurns.length && <p role="status">No matching chats</p>}
                     {chatTurns.map(turn => <div key={turn.id} className={styles.turn}><div className={styles.userMessage}>{turn.message}
                       {(turn.pageName || turn.mentions.length > 0 || turn.context.length > 0 || turn.options.files.length > 0 || turn.options.skill || turn.options.model.id || turn.options.mode !== 'Build') &&

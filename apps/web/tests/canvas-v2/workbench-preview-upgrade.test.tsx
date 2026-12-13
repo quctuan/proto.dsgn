@@ -185,7 +185,7 @@ describe('AgentComposer toolbar layout', () => {
 });
 
 describe('McpConnectorsPanel', () => {
-  it('lists Granola, Notion, Linear, Miro, Jira, and Mobbin with official remote HTTP endpoints and Add Custom', async () => {
+  it('lists Granola, Notion, Linear, Jira, and Mobbin with official remote HTTP endpoints and omits Miro/Add Custom', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ servers: [], templates: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
     );
@@ -195,8 +195,9 @@ describe('McpConnectorsPanel', () => {
         expect(await screen.findByText(connector.label)).toBeInTheDocument();
         expect(connector.url).toMatch(/^https:\/\//);
       }
-      expect(screen.getByRole('button', { name: 'Add Custom' })).toBeInTheDocument();
-      expect(FEATURED_CONNECTORS.map((c) => c.id)).toEqual(['granola', 'notion', 'linear', 'miro', 'jira', 'mobbin']);
+      expect(screen.queryByRole('button', { name: 'Add Custom' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Miro')).not.toBeInTheDocument();
+      expect(FEATURED_CONNECTORS.map((c) => c.id)).toEqual(['granola', 'notion', 'linear', 'jira', 'mobbin']);
     } finally {
       fetchSpy.mockRestore();
     }

@@ -443,7 +443,31 @@
 }
 .root[data-inline=true] .header { border: none; margin: 0; padding: 0 0 4px 8px; }
 .root[data-inline=true] h2 { color: var(--ui-muted-foreground); font-size: 12px; font-weight: 500; }
-.root[data-inline=true] .newButton { min-width: 26px; min-height: 26px; padding: 4px; }
+.root[data-inline=true] .newButton {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ui-muted-foreground);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .root[data-inline=true] .newButton:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--ui-accent);
+    color: var(--ui-foreground);
+  }
+}
+.root[data-inline=true] .newButton:active:not(:disabled, [aria-disabled='true']) {
+  background: var(--ui-pressed);
+  color: var(--ui-foreground);
+}
 .root[data-inline=true] .row { font-size: 12px; min-block-size: 30px; border-radius: 7px; }
 .root[data-inline=true] .row[data-current],
 .root[data-inline=true] .row[data-editing='true'] { background: var(--ui-secondary); }
