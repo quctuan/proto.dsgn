@@ -179,12 +179,21 @@ export async function discoverLocalBridge(options?: { userInitiated?: boolean })
   return { ...health, reachable: false, reason: 'unresponsive' };
 }
 
+export interface BridgeTraceEvent {
+  id: string;
+  kind: 'thought' | 'explore' | 'edit' | 'write' | 'tool';
+  label: string;
+  detail?: string;
+  file?: string;
+  status: 'running' | 'done';
+}
+
 export async function runLocalBridgePrompt(options: {
   input: BridgePromptRunInput;
   origin?: string;
   transport?: LocalBridgeStatus['transport'];
   signal: AbortSignal;
-  onDelta: (patch: { text?: string; stage?: string }) => void;
+  onDelta: (patch: { text?: string; stage?: string; trace?: BridgeTraceEvent }) => void;
 }): Promise<BridgePromptRunResult> {
   const { input, origin = LOCAL_BRIDGE_ORIGIN, signal, onDelta } = options;
   const body = JSON.stringify(input);
@@ -232,9 +241,25 @@ export async function runLocalBridgePrompt(options: {
           try {
             const frame = JSON.parse(line) as Record<string, unknown>;
             if (frame.type === 'delta') {
+              const rawTrace = frame.trace && typeof frame.trace === 'object' ? (frame.trace as Record<string, unknown>) : null;
+              const trace: BridgeTraceEvent | undefined =
+                rawTrace && typeof rawTrace.id === 'string' && typeof rawTrace.label === 'string' && typeof rawTrace.kind === 'string'
+                  ? {
+                      id: rawTrace.id,
+                      kind:
+                        rawTrace.kind === 'thought' || rawTrace.kind === 'explore' || rawTrace.kind === 'edit' || rawTrace.kind === 'write'
+                          ? rawTrace.kind
+                          : 'tool',
+                      label: rawTrace.label,
+                      ...(typeof rawTrace.detail === 'string' ? { detail: rawTrace.detail } : {}),
+                      ...(typeof rawTrace.file === 'string' ? { file: rawTrace.file } : {}),
+                      status: rawTrace.status === 'done' ? 'done' : 'running',
+                    }
+                  : undefined;
               onDelta({
                 text: typeof frame.text === 'string' ? frame.text : undefined,
                 stage: typeof frame.stage === 'string' ? frame.stage : undefined,
+                ...(trace ? { trace } : {}),
               });
             } else if (frame.type === 'done') {
               finalResult = {

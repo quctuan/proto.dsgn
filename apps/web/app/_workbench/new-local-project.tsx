@@ -16,9 +16,10 @@ import { PredictiveArc } from './predictive-arc';
 import { GlassSurface } from './proto-menu';
 import { buildCloudAgentList, probeCloudLocalBridge, readWorkbenchModel, resolvePreferredModelChoice, storeWorkbenchModel } from './agent-connection';
 import { defaultWorkbenchAgent, workbenchAgents, workbenchAgentStatus } from './agent-options';
-import { runLocalBridgeWorkbenchAgent, type LocalBridgeTransport, type WorkbenchTurnRequest } from './agent-run';
-import { followCloudLink } from './cloud-navigation';
+import { type LocalBridgeTransport, type WorkbenchTurnRequest } from './agent-run';
+import { followCloudLink, navigateCloudLink } from './cloud-navigation';
 import type { Files } from './fixture';
+import { stashInitialProjectPrompt } from './initial-prompt-handoff';
 import { LocalAiOnboarding } from './local-ai-onboarding';
 import { recordProjectVisit } from './project-recents';
 import styles from './cloud-entry.module.css';
@@ -146,15 +147,6 @@ export function NewLocalProject({ onBack }: {
     return created.project.id;
   }
 
-  async function saveBuild(files: Files, signal: AbortSignal) {
-    setPhase('saving');
-    const id = project.current ?? await ensureProject('Untitled project', signal);
-    signal.throwIfAborted();
-    await writeFiles(id, files);
-    signal.throwIfAborted();
-    setSavedProject(id);
-  }
-
   function reportTurnError(id: string, error: unknown, signal: AbortSignal) {
     updateTurn(id, {
       response: signal.aborted ? 'Stopped.' : error instanceof Error ? error.message : 'Could not create the project. Try again.',
@@ -168,32 +160,34 @@ export function NewLocalProject({ onBack }: {
     const signal = controller.signal;
     run.current = controller;
     const title = getProjectTitle(text, options.files);
-    const request: WorkbenchTurnRequest = {
-      id: crypto.randomUUID(), message: text || attachmentPrompt, options,
-      mentions: [], context: [], newProject: true,
-    };
+    const message = text.trim() || attachmentPrompt;
     const turn: Turn = {
-      ...request, options: { ...options, files: options.files.map(file => ({ name: file.name })) }, response: '',
+      id: crypto.randomUUID(),
+      message,
+      options: { ...options, files: options.files.map(file => ({ name: file.name })) },
+      mentions: [],
+      context: [],
+      newProject: true,
+      response: '',
     };
     setTurns(previous => [...previous, turn]);
-    setAgentStage('');
-    setPhase('building');
+    setAgentStage('Creating project & opening workbench…');
+    setPhase('saving');
     try {
-      const local = transport.current;
-      if (!local) throw new Error('Reconnect Proto Local Agent in AI accounts.');
-      const onDelta = (response: string) => updateTurn(turn.id, { response });
-      // The project must exist before the agent runs, so its files land in
-      // the daemon project directory the agent works against.
-      await ensureProject(title, signal);
+      const id = await ensureProject(title, signal);
       signal.throwIfAborted();
-      const result = await runLocalBridgeWorkbenchAgent(local, request, [], starter, signal, onDelta, setAgentStage);
-      signal.throwIfAborted();
-      if (result.status !== 'succeeded') throw result.error ?? new Error('The agent could not build the project. Try again.');
-      if (result.files[entry] === starter[entry]) {
-        throw new Error('The agent did not build the main screen. Try adding more detail to the request.');
-      }
-      updateTurn(turn.id, { response: result.text || 'Your project is ready.', error: false });
-      await saveBuild(result.files, signal);
+      storeWorkbenchModel({
+        agentId: options.agentId,
+        modelId: options.model.id,
+        reasoning: options.reasoning ?? '',
+        serviceTier: options.serviceTier ?? '',
+      });
+      stashInitialProjectPrompt(id, {
+        message,
+        options: { ...options, mode: 'Build' },
+      });
+      setSavedProject(id);
+      navigateCloudLink(`/?project=${encodeURIComponent(id)}`);
       return true;
     } catch (error) {
       reportTurnError(turn.id, error, signal);

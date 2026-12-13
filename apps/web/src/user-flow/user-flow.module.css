@@ -64,16 +64,63 @@
 .empty { display: grid; align-content: center; justify-items: center; gap: 9px; height: 100%; padding: 24px; text-align: center; }
 .empty p { margin: 0; max-width: 260px; color: var(--flow-muted); text-wrap: pretty; }
 
-.step { width: 236px; border: 1px solid var(--flow-border); background: var(--flow-surface); border-radius: 12px; }
-.step[data-selected=true] { border-color: var(--flow-accent); box-shadow: 0 0 0 1px var(--flow-accent); }
-.stepHeader { display: flex; align-items: center; cursor: grab; gap: 9px; min-height: 54px; padding: 8px 11px; }
+.step {
+  width: 244px;
+  border: 1px solid color-mix(in srgb, var(--ui-foreground, #f5f5f5) 12%, transparent);
+  background: var(--ui-popover, #161618);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  transition: border-color 140ms ease-out, box-shadow 140ms ease-out;
+}
+.step[data-selected=true] {
+  border-color: var(--ui-ring, #a3a3a3);
+  box-shadow: 0 0 0 1px var(--ui-ring, #a3a3a3), 0 12px 28px rgba(0, 0, 0, 0.48);
+}
+.stepHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: grab;
+  padding: 11px 13px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
 .stepHeader:active { cursor: grabbing; }
-.stepHeader > svg { color: var(--flow-muted); flex: none; }
-.stepHeader div { display: grid; min-width: 0; gap: 2px; }
-.stepHeader strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
-.stepHeader small { font-size: 11px; color: var(--flow-muted); }
+.stepTitleRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.stepTitleRow > svg { color: var(--flow-muted); flex: none; }
+.stepHeader strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--flow-text);
+}
+.stepHeader small { font-size: 11.5px; color: var(--flow-muted); }
 .stepHeader small[data-status=missing] { color: var(--flow-alert); }
-.thumbnail { position: relative; display: grid; place-items: center; width: 218px; height: 128px; margin: 0 auto 8px; overflow: hidden; border-radius: 6px; background: var(--flow-canvas); color: var(--flow-muted); }
+.stepContent {
+  padding: 10px 13px;
+}
+.stepDescription {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--flow-text) 85%, transparent);
+  text-wrap: pretty;
+}
+.stepFooter {
+  padding: 8px 13px 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 11px;
+  color: var(--flow-muted);
+  font-variant-numeric: tabular-nums;
+}
+.thumbnail { position: relative; display: grid; place-items: center; width: 218px; height: 124px; margin: 0 auto; overflow: hidden; border-radius: 7px; background: var(--flow-canvas); color: var(--flow-muted); border: 1px solid rgba(255, 255, 255, 0.06); }
 .thumbnail iframe { position: absolute; top: 0; left: 50%; translate: -50% 0; transform-origin: center top; border: 0; pointer-events: none; }
 .workspace button.openScreen { position: absolute; inset: 0; min-height: 0; padding: 0; border: 0; background: transparent; align-items: end; justify-content: end; }
 .openScreen svg { box-sizing: content-box; margin: 6px; padding: 4px; border-radius: 5px; background: var(--flow-surface); color: var(--flow-text); }
@@ -82,12 +129,83 @@
   .workspace button.openScreen:not(:disabled):hover { background: #14182338; }
 }
 
-.workspace :global(.react-flow) { --xy-edge-stroke-default: var(--flow-edge); --xy-edge-label-color-default: var(--flow-text); --xy-edge-label-background-color-default: var(--flow-raised); --xy-handle-background-color-default: var(--flow-accent); }
-.workspace :global(.react-flow__handle) { width: 11px; height: 11px; border: 2px solid var(--flow-surface); }
+.workspace button.addNodeButton {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 6;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--flow-border);
+  background: color-mix(in srgb, var(--flow-surface) 92%, transparent);
+  color: var(--flow-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.canvasEdge .edgeHit {
+  stroke: transparent;
+  stroke-width: 18px;
+}
+
+.canvasEdge .edgePath {
+  stroke: rgba(255, 255, 255, 0.28);
+  stroke-width: 1.5px;
+  transition: stroke 140ms ease-out;
+}
+
+.canvasEdge[data-selected='true'] .edgePath {
+  stroke: #f5f5f5;
+  stroke-width: 2px;
+}
+
+.canvasEdge .edgeDot {
+  fill: #f5f5f5;
+}
+
+.edgeLabelBg {
+  fill: var(--flow-raised, #1e1e20);
+  stroke: var(--flow-border, #3a3a3a);
+  stroke-width: 1px;
+}
+
+.edgeLabelText {
+  fill: var(--flow-text, #f5f5f5);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvasEdge .edgeDot { display: none; }
+}
+
+.workspace :global(.react-flow) { --xy-edge-stroke-default: rgba(255, 255, 255, 0.28); --xy-edge-label-color-default: var(--flow-text); --xy-edge-label-background-color-default: var(--flow-raised); --xy-handle-background-color-default: #d4d4d8; }
+.workspace :global(.react-flow__handle) { width: 10px; height: 10px; border: 2px solid var(--flow-canvas); background: #d4d4d8; }
 .workspace :global(.react-flow__edge.selected .react-flow__edge-path) { stroke: var(--flow-accent); stroke-width: 2px; }
-.workspace :global(.react-flow__controls) { border: 1px solid var(--flow-border); border-radius: 8px; overflow: hidden; }
+.workspace :global(.react-flow__controls) {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--flow-border);
+  border-radius: 10px;
+  background: var(--flow-surface);
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
 .workspace :global(.react-flow__panel.bottom) { margin: 13px 12px; }
-.workspace :global(.react-flow__controls-button) { padding: 5px; border-radius: 0; background: var(--flow-surface); color: var(--flow-text); }
+.workspace :global(.react-flow__controls-button) {
+  width: 34px;
+  height: 34px;
+  padding: 6px;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0;
+  background: var(--flow-surface);
+  color: var(--flow-text);
+}
+.workspace :global(.react-flow__controls-button:last-child) { border-bottom: 0; }
+.workspace :global(.react-flow__controls-button:hover) { background: var(--ui-accent, #303030); }
 .workspace :global(.react-flow__controls-button:focus-visible) { outline-offset: -2px; }
 
 .inspector { width: 218px; flex: none; padding: 12px; overflow: auto; overscroll-behavior: contain; border-left: 1px solid var(--flow-border); background: var(--flow-surface); }

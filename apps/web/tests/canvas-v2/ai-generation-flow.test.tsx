@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AgentChainOfThought, AgentCheckpoint, mergeAgentTrace } from '../../app/_workbench/ai-agent-timeline';
+import { DotMatrixLoader } from '../../app/_workbench/dot-matrix-loader';
+import { consumeInitialProjectPrompt, stashInitialProjectPrompt } from '../../app/_workbench/initial-prompt-handoff';
+
+afterEach(() => {
+  cleanup();
+  window.sessionStorage.clear();
+});
+
+describe('Initial prompt handoff', () => {
+  it('stashes and consumes the initial prompt + attachments once', () => {
+    const file = new File(['hello'], 'spec.md', { type: 'text/markdown' });
+    stashInitialProjectPrompt('proj-checkout', {
+      message: 'tạo luồng mua hàng',
+      options: {
+        agentId: 'codex',
+        model: { id: 'gpt-5', label: 'GPT-5', detail: '' },
+        reasoning: 'medium',
+        serviceTier: '',
+        mode: 'Build',
+        skill: null,
+        files: [file],
+      },
+    });
+
+    const consumed = consumeInitialProjectPrompt('proj-checkout');
+    expect(consumed).not.toBeNull();
+    expect(consumed?.message).toBe('tạo luồng mua hàng');
+    expect(consumed?.newProject).toBe(true);
+    expect(consumed?.options.files).toEqual([file]);
+    expect(consumeInitialProjectPrompt('proj-checkout')).toBeNull();
+  });
+});
+
+describe('DotMatrixLoader', () => {
+  it('renders screen label, stage status, and canvas matrix', () => {
+    const { container } = render(<DotMatrixLoader label="Thanh Toán" stage="Writing src/App.tsx" />);
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(screen.getByText('# Thanh Toán')).toBeInTheDocument();
+    expect(screen.getByText('Writing src/App.tsx')).toBeInTheDocument();
+    expect(container.querySelector('canvas')).not.toBeNull();
+  });
+});
+
+describe('AgentChainOfThought & AgentCheckpoint', () => {
+  it('merges trace updates, expands collapsible thought detail, and triggers checkpoint open', () => {
+    let steps = mergeAgentTrace([], {
+      id: 't1',
+      kind: 'thought',
+      label: 'Thinking',
+      status: 'running',
+    });
+    steps = mergeAgentTrace(steps, {
+      id: 't1',
+      kind: 'thought',
+      label: 'Thought',
+      detail: 'Planning cart → shipping → payment → confirmation screens.',
+      status: 'done',
+    });
+    steps = mergeAgentTrace(steps, {
+      id: 'w1',
+      kind: 'write',
+      label: 'Making changes',
+      file: 'src/App.tsx',
+      status: 'running',
+    });
+
+    const onOpen = vi.fn();
+    render(
+      <>
+        <AgentChainOfThought steps={steps} running />
+        <AgentCheckpoint revision={3} filesChanged={2} onOpen={onOpen} />
+      </>,
+    );
+
+    const thoughtBtn = screen.getByRole('button', { name: 'Thought' });
+    expect(thoughtBtn).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(thoughtBtn);
+    expect(thoughtBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText(/Planning cart → shipping/)).toBeInTheDocument();
+    expect(screen.getByText('Writing src/App.tsx')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Checkpoint v3/i }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+});

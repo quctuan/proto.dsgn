@@ -71,6 +71,10 @@ import { MemberAvatar } from './member-avatar';
 import { Button as ArcButton } from './arc/button';
 import { AgentComposer, type ComposerOptions, type ElementMention } from './agent-composer';
 import { AgentActivity, AgentReply } from './agent-reply';
+import { AgentChainOfThought, AgentCheckpoint, mergeAgentTrace, type AgentTraceStep } from './ai-agent-timeline';
+import { DotMatrixLoader } from './dot-matrix-loader';
+import { consumeInitialProjectPrompt } from './initial-prompt-handoff';
+import { renderMarkdown } from '../../src/runtime/markdown';
 import { loadWorkbenchBoard, ScreensBoard } from './screens-board';
 import { defaultWorkbenchAgent, defaultWorkbenchModel, workbenchAgents, workbenchAgentStatus, type WorkbenchAgentId, type WorkbenchModelChoice } from './agent-options';
 import { loadWorkbenchAnnotations } from './workbench-annotations';
@@ -130,6 +134,8 @@ type Panel = 'Agent' | 'Visual Edit' | 'Annotations';
 type Turn = Omit<WorkbenchTurnRequest, 'options'> & {
   options: Omit<ComposerOptions, 'agentId' | 'files'> & { agentId?: WorkbenchAgentId; files: { name: string }[] };
   response: string;
+  steps?: AgentTraceStep[];
+  filesChanged?: number;
   revision?: number;
   pageId?: string;
   pageName?: string;
@@ -1328,7 +1334,7 @@ export function Workbench({
     setMentions(current => current.filter(item => item !== mention));
   }
 
-  async function submitPrompt(message: string, options: ComposerOptions) {
+  async function submitPrompt(message: string, options: ComposerOptions, extra?: { newProject?: boolean }) {
     if (!message || pendingRun.current || !pageId || !pageShell.content || pageShell.archived || pageShell.error) return false;
     if (options.mode === 'Build' && (readOnly || savingRevision.current || latestDrafts.current().some(draft => draft.dirty))) {
       setNotice('Save or discard your changes and open the latest Page revision before Build.');
@@ -1345,14 +1351,24 @@ export function Workbench({
     const target = { projectId: projectKey, pageId, baseRevisionId: fence.baseRevisionId, turnId };
     const active = { cancel: new AbortController(), stream: new AbortController() };
     const signal = AbortSignal.any([active.cancel.signal, active.stream.signal]);
-    const turn: WorkbenchTurnRequest = { id: turnId, message, mentions, context, options };
+    const turn: WorkbenchTurnRequest = {
+      id: turnId,
+      message,
+      mentions,
+      context,
+      options,
+      ...(extra?.newProject ? { newProject: true } : {}),
+    };
     const savedTurn: Turn = {
       ...turn, pageId, pageName: pageShell.metadata?.name, baseRevisionId: fence.baseRevisionId,
       options: { ...options, files: options.files.map(file => ({ name: file.name })) },
+      steps: [{ id: 'thought-start', kind: 'thought', label: 'Thinking', status: 'running' }],
       response: '',
     };
     const updateTurn = (patch: Partial<Turn>) =>
       setTurns(previous => previous.map(item => item.id === turnId ? { ...item, ...patch } : item));
+    const pushTrace = (trace: AgentTraceStep) =>
+      setTurns(previous => previous.map(item => item.id === turnId ? { ...item, steps: mergeAgentTrace(item.steps ?? [], trace) } : item));
     pendingRun.current = active;
     setRunState('preparing');
     setRunningPageId(pageId);
@@ -1382,7 +1398,9 @@ export function Workbench({
         setRunState('running');
         const result = await runWorkbenchPageAgent({
           target, runtime, turn, designSystemId, history: chatHistory.current, signal,
-          onDelta: response => updateTurn({ response }), onStage: setAgentStage,
+          onDelta: response => updateTurn({ response }),
+          onStage: setAgentStage,
+          onTrace: pushTrace,
         });
         const reply = result.error?.message || result.text || (result.status === 'canceled' ? 'Stopped.' : 'No response received.');
         if (result.status !== 'succeeded') {
@@ -1395,8 +1413,8 @@ export function Workbench({
           const saved = await pageShell.client.change({
             operation: 'commit', ...fence, requestId: turnId, label: `${runAgentName} edit`, snapshot: next,
           });
-          if ('headRevisionId' in saved) updateTurn({ revision: saved.headRevisionId });
           const changedFiles = Object.keys(next.files).filter(key => next.files[key] !== files[key]);
+          if ('headRevisionId' in saved) updateTurn({ revision: saved.headRevisionId, filesChanged: changedFiles.length });
           setRecentUpdates(previous => ({ ...previous, [pageId]: changedFiles }));
         }
         chatHistory.current = [...chatHistory.current, { id: turnId, role: 'user', content: message },
@@ -1413,6 +1431,27 @@ export function Workbench({
     })();
     return true;
   }
+
+  const initialPromptFired = useRef<string | null>(null);
+  const submitPromptRef = useRef(submitPrompt);
+  submitPromptRef.current = submitPrompt;
+  useEffect(() => {
+    const projectId = source?.id;
+    if (!projectId || initialPromptFired.current === projectId) return;
+    if (!pageShell.ready || !pageShell.content || !pageId || pageShell.archived || pageShell.error) return;
+    if (agentConnection !== 'ready' || pendingRun.current) return;
+    const stashed = consumeInitialProjectPrompt(projectId);
+    if (!stashed) return;
+    initialPromptFired.current = projectId;
+    const chosenModel = {
+      agentId: stashed.options.agentId,
+      modelId: stashed.options.model.id,
+      reasoning: stashed.options.reasoning ?? '',
+      serviceTier: stashed.options.serviceTier ?? '',
+    };
+    setModelChoice(chosenModel);
+    void submitPromptRef.current(stashed.message, stashed.options, { newProject: true });
+  }, [source?.id, pageShell.ready, pageShell.content, pageId, pageShell.archived, pageShell.error, agentConnection]);
 
   const getActivePreviewIframe = useCallback(
     () => (isReactScreen ? (reactPreviewRef.current?.getIframeElement() ?? null) : iframeRef.current),
@@ -2353,6 +2392,12 @@ export function Workbench({
                     onClose={() => setPreviewAnnotationMode(false)}
                   />
                 )}
+                {runState !== 'idle' && runningPageId === pageId && (
+                  <DotMatrixLoader
+                    label={pageShell.metadata?.name || currentScreen?.id || projectTitle}
+                    stage={agentActivity || 'Generating UI & prototype…'}
+                  />
+                )}
               </div>
               </div>
             </div>}
@@ -2460,8 +2505,15 @@ export function Workbench({
                           {turn.options.mode !== 'Build' && <span>{turn.options.mode}</span>}
                         </div>}
                     </div>
-                      <AgentReply agent={turn.options.agentId ?? defaultWorkbenchAgent} activity={activeTurnId === turn.id ? agentActivity : undefined}>
-                        {turn.response && <p className={styles.agentReplyText}>{turn.response}</p>}
+                      <AgentReply agent={turn.options.agentId ?? defaultWorkbenchAgent} activity={activeTurnId === turn.id && !turn.steps?.length ? agentActivity : undefined}>
+                        {turn.steps && turn.steps.length > 0 && (
+                          <AgentChainOfThought steps={turn.steps} running={activeTurnId === turn.id && runState !== 'idle'} />
+                        )}
+                        {turn.response && (
+                          <div className={styles.agentReplyText}>
+                            {renderMarkdown(turn.response, { syntaxHighlight: activeTurnId !== turn.id || runState === 'idle' })}
+                          </div>
+                        )}
                         {turn.failed && turn.pageId && <button type="button" className={styles.button} onClick={async () => {
                           const targetPage = turn.pageId!;
                           if (!pageIndex?.pages.some(page => page.pageId === targetPage && !page.archivedAt) || !pageShell.canManage) {
@@ -2473,11 +2525,15 @@ export function Workbench({
                             openAgent();
                           }
                         }}>Try again</button>}
-                        {turn.revision && <button className={styles.button} type="button" onClick={() => void navigateWorkbench({
-                          pageId: turn.pageId ?? legacyPageId ?? null, revisionId: turn.revision!, tab: 'Preview',
-                        })}>
-                          Open v{turn.revision} <ArrowRight size={14} />
-                        </button>}
+                        {turn.revision && (
+                          <AgentCheckpoint
+                            revision={turn.revision}
+                            filesChanged={turn.filesChanged}
+                            onOpen={() => void navigateWorkbench({
+                              pageId: turn.pageId ?? legacyPageId ?? null, revisionId: turn.revision!, tab: 'Preview',
+                            })}
+                          />
+                        )}
                       </AgentReply>
                     </div>)}
                   </div>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, createContext, useContext } from 'react';
 import {
   Background, Controls, Handle, MarkerType, Position, ReactFlow,
-  type Connection, type Edge, type Node, type NodeChange, type NodeProps, type NodePositionChange,
+  type Connection, type Edge, type EdgeProps, type Node, type NodeChange, type NodeProps, type NodePositionChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
@@ -86,18 +86,120 @@ function ScreenThumbnail({ screen }: { screen: FlowScreen }) {
 function StepCard({ data: { step }, selected }: NodeProps<StepNode>) {
   const { screens } = useContext(ScreenContext)!;
   const screen = screens.find(item => item.id === step.screenId);
-  const status = step.kind === 'business' ? 'Business step' : screen ? 'Screen' : step.candidates.length > 1 ? 'Choose screen' : 'Needs design';
-  return <article className={styles.step} data-selected={selected}>
-    <Handle type="target" position={Position.Left} />
-    <div className={`${styles.stepHeader} flow-step-drag`}>
-      {step.kind === 'business' ? <GitBranch size={16} aria-hidden="true" /> : <Layers size={16} aria-hidden="true" />}
-      <div><strong>{step.label}</strong><small data-status={!screen && step.kind === 'screen' ? 'missing' : undefined}>{status}</small></div>
-    </div>
-    {screen && <ScreenThumbnail screen={screen} />}
-    <Handle type="source" position={Position.Right} />
-  </article>;
+  const subtitle = step.kind === 'business'
+    ? 'Decision & routing'
+    : screen
+      ? 'Interactive screen'
+      : step.candidates.length > 1
+        ? 'Select matching screen'
+        : 'Unlinked screen';
+  const footerStatus = step.kind === 'business'
+    ? 'Status: Logic branch'
+    : screen
+      ? `Status: Ready · ${screen.width}×${screen.height}`
+      : 'Status: Needs design';
+  return (
+    <article className={styles.step} data-selected={selected} data-kind={step.kind}>
+      <Handle type="target" position={Position.Left} />
+      <header className={`${styles.stepHeader} flow-step-drag`}>
+        <div className={styles.stepTitleRow}>
+          {step.kind === 'business' ? <GitBranch size={14} aria-hidden="true" /> : <Layers size={14} aria-hidden="true" />}
+          <strong>{step.label}</strong>
+        </div>
+        <small data-status={!screen && step.kind === 'screen' ? 'missing' : undefined}>{subtitle}</small>
+      </header>
+      <div className={styles.stepContent}>
+        {screen ? (
+          <ScreenThumbnail screen={screen} />
+        ) : (
+          <p className={styles.stepDescription}>
+            {step.hint && step.hint !== step.label ? step.hint : step.kind === 'business' ? 'Route user based on state or condition' : 'Connect this step to a prototype screen'}
+          </p>
+        )}
+      </div>
+      <footer className={styles.stepFooter}>
+        <span>{footerStatus}</span>
+      </footer>
+      <Handle type="source" position={Position.Right} />
+    </article>
+  );
 }
+
+function FlowCanvasEdge({
+  id,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  label,
+  selected,
+}: EdgeProps) {
+  const dx = Math.max(48, Math.abs(targetX - sourceX) * 0.45);
+  const edgePath = `M ${sourceX} ${sourceY} C ${sourceX + dx} ${sourceY}, ${targetX - dx} ${targetY}, ${targetX} ${targetY}`;
+  const midX = (sourceX + targetX) / 2;
+  const midY = (sourceY + targetY) / 2;
+  const labelText = typeof label === 'string' ? label : '';
+  const secondary = /error|fail|cancel|back|reject|decline|retry|no\b/i.test(labelText);
+
+  return (
+    <g className={styles.canvasEdge} data-selected={selected || undefined} data-secondary={secondary || undefined}>
+      <path
+        id={id}
+        d={edgePath}
+        fill="none"
+        className={styles.edgeHit}
+      />
+      <path
+        d={edgePath}
+        fill="none"
+        className={styles.edgePath}
+        strokeDasharray={secondary ? '5 5' : undefined}
+      />
+      {!secondary && (
+        <circle r="3" className={styles.edgeDot}>
+          <animateMotion dur="2.6s" repeatCount="indefinite" path={edgePath} />
+        </circle>
+      )}
+      {labelText && (
+        <g transform={`translate(${midX}, ${midY})`}>
+          <rect
+            x={-(Math.min(130, labelText.length * 6.5 + 16)) / 2}
+            y={-11}
+            width={Math.min(130, labelText.length * 6.5 + 16)}
+            height={22}
+            rx={6}
+            className={styles.edgeLabelBg}
+          />
+          <text textAnchor="middle" dominantBaseline="central" className={styles.edgeLabelText}>
+            {labelText.length > 20 ? `${labelText.slice(0, 19)}…` : labelText}
+          </text>
+        </g>
+      )}
+    </g>
+  );
+}
+
 const nodeTypes = { step: StepCard };
+const edgeTypes = { canvas: FlowCanvasEdge };
+
+function autoFlowFromScreens(screens: FlowScreen[]): UserFlow {
+  const steps: FlowStep[] = screens.map((screen, index) => ({
+    id: `screen-${index + 1}`,
+    label: screen.label || `Screen ${index + 1}`,
+    hint: screen.id,
+    kind: 'screen',
+    screenId: screen.id,
+    candidates: [screen.id],
+    position: { x: index * 300, y: 0 },
+  }));
+  const branches: FlowBranch[] = steps.slice(1).map((step, index) => ({
+    id: `${steps[index]!.id}:${step.id}:0`,
+    source: steps[index]!.id,
+    target: step.id,
+    label: '',
+  }));
+  return { ...emptyFlow, steps, branches };
+}
 
 export function UserFlowWorkspace(props: Props) {
   return <UserFlowWorkspaceContent key={props.pageAdapter?.scopeKey} {...props} />;
@@ -206,7 +308,7 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
   function edit(change: (previous: UserFlow) => UserFlow) {
     if (readOnly) return;
     editCount.current++;
-    setFlow(change);
+    setFlow(previous => change(previous.steps.length > 0 ? previous : effectiveFlow));
     setDirty(true);
     setNotice('');
   }
@@ -345,18 +447,51 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
     setSpec(source);
   }
 
-  const nodes = useMemo<StepNode[]>(() => flow.steps.map(step => ({
+  const effectiveFlow = useMemo(() => {
+    if (flow.steps.length > 0 || !ready || unreadableFlow || screens.length === 0) return flow;
+    return autoFlowFromScreens(screens);
+  }, [flow, ready, unreadableFlow, screens]);
+
+  const effectiveSelectedStep = selection?.type === 'step'
+    ? effectiveFlow.steps.find(step => step.id === selection.id)
+    : undefined;
+  const effectiveSelectedBranch = selection?.type === 'branch'
+    ? effectiveFlow.branches.find(branch => branch.id === selection.id)
+    : undefined;
+
+  function addManualNode() {
+    if (readOnly) return;
+    const base = flow.steps.length > 0 ? flow : effectiveFlow;
+    const count = base.steps.length + 1;
+    const maxX = base.steps.reduce((acc, s) => Math.max(acc, s.position.x), -300);
+    const id = `step-${crypto.randomUUID().slice(0, 8)}`;
+    const nextStep: FlowStep = {
+      id,
+      label: `Step ${count}`,
+      hint: 'Describe step behavior or link to a screen',
+      kind: 'business',
+      screenId: null,
+      candidates: [],
+      position: { x: maxX + 300, y: 0 },
+    };
+    edit(() => ({
+      ...base,
+      steps: [...base.steps, nextStep],
+    }));
+    setSelection({ type: 'step', id });
+  }
+
+  const nodes = useMemo<StepNode[]>(() => effectiveFlow.steps.map(step => ({
     id: step.id, type: 'step', data: { step }, position: step.position, dragHandle: '.flow-step-drag',
-    selected: selectedStep?.id === step.id, ariaLabel: step.label, measured: measurements[step.id],
-  })), [flow.steps, selectedStep?.id, measurements]);
-  const edges = useMemo<Edge[]>(() => flow.branches.map(branch => ({
-    ...branch, type: 'smoothstep', selected: selectedBranch?.id === branch.id,
+    selected: effectiveSelectedStep?.id === step.id, ariaLabel: step.label, measured: measurements[step.id],
+  })), [effectiveFlow.steps, effectiveSelectedStep?.id, measurements]);
+  const edges = useMemo<Edge[]>(() => effectiveFlow.branches.map(branch => ({
+    ...branch, type: 'canvas', selected: effectiveSelectedBranch?.id === branch.id,
     interactionWidth: 22, markerEnd: { type: MarkerType.ArrowClosed, color: "var(--flow-edge)" },
-    labelShowBg: true, labelBgPadding: [6, 4], labelBgBorderRadius: 4,
     ariaLabel: branch.label,
-  })), [flow.branches, selectedBranch?.id]);
+  })), [effectiveFlow.branches, effectiveSelectedBranch?.id]);
   function validConnection(connection: Pick<Connection, 'source' | 'target'>) {
-    return connection.source !== connection.target && !flow.branches.some(edge => edge.source === connection.source && edge.target === connection.target);
+    return connection.source !== connection.target && !effectiveFlow.branches.some(edge => edge.source === connection.source && edge.target === connection.target);
   }
   return <section id="workspace-user-flow" aria-label="User Flow" hidden={!active} className={styles.workspace} aria-busy={saving || !ready}>
     <header className={styles.toolbar}>
@@ -377,18 +512,24 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
     <div className={styles.body}>
       <div className={styles.canvas}>
         {active && nodes.length > 0 ? <ScreenContext.Provider value={context}>
+          {!readOnly && (
+            <button type="button" className={styles.addNodeButton} onClick={addManualNode}>
+              <Plus size={14} aria-hidden="true" />
+              <span>Add node</span>
+            </button>
+          )}
           <ReactFlow<StepNode>
             key={canvasVersion}
-            nodes={nodes} edges={edges} nodeTypes={nodeTypes} colorMode="dark"
+            nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} colorMode="dark"
             onNodesChange={moveNodes}
             onEdgesChange={changes => {
               for (const change of changes) {
-                if (change.type === 'select' && change.selected && selectedBranch?.id !== change.id) select('branch', change.id);
+                if (change.type === 'select' && change.selected && effectiveSelectedBranch?.id !== change.id) select('branch', change.id);
               }
             }}
             onPaneClick={() => setSelection(undefined)}
             onConnect={({ source, target }) => addBranch(source, target)} isValidConnection={validConnection}
-            onDelete={({ edges: removed }) => { const branch = flow.branches.find(edge => edge.id === removed[0]?.id); if (branch) removeBranch(branch); }}
+            onDelete={({ edges: removed }) => { const branch = effectiveFlow.branches.find(edge => edge.id === removed[0]?.id); if (branch) removeBranch(branch); }}
             onBeforeDelete={async ({ nodes: removed }) => !readOnly && removed.length === 0}
             nodesDraggable={!readOnly} nodesConnectable={!readOnly}
             onMoveEnd={(event, viewport) => {
@@ -396,13 +537,13 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
               viewportControlUsed.current = false;
               if (pageAdapter && !event && !fromControl) return;
               if (flow.viewport?.x === viewport.x && flow.viewport?.y === viewport.y && flow.viewport?.zoom === viewport.zoom) return;
-              edit(previous => ({ ...previous, viewport }));
+              edit(previous => ({ ...(previous.steps.length > 0 ? previous : effectiveFlow), viewport }));
             }}
-            defaultViewport={flow.viewport} fitView={!flow.viewport} fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
+            defaultViewport={flow.viewport} fitView={!flow.viewport} fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
             minZoom={0.1} maxZoom={2} multiSelectionKeyCode={null} onlyRenderVisibleElements
           >
-            <Background gap={20} size={1.2} color="var(--flow-grid)" />
-            <Controls showInteractive={false} position="bottom-right"
+            <Background gap={22} size={1.3} color="var(--flow-grid)" />
+            <Controls showInteractive position="bottom-left"
               onZoomIn={() => { viewportControlUsed.current = true; }}
               onZoomOut={() => { viewportControlUsed.current = true; }}
               onFitView={() => { viewportControlUsed.current = true; }}
@@ -415,39 +556,39 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
           {!pageAdapter && <p>Choose a project spec or paste its steps and decisions. Matched screens appear on the canvas.</p>}
         </div>}
       </div>
-      {!readOnly && (selectedStep || selectedBranch) && <aside className={styles.inspector} aria-label="Flow properties">
-        <div className={styles.inspectorTitle}><h3>{selectedStep ? 'Step' : 'Connection'}</h3><button type="button" onClick={() => setSelection(undefined)}>Close</button></div>
-        {selectedStep && <div className={styles.fields}>
-          <label>Step label<input key={selectedStep.id} defaultValue={selectedStep.label} maxLength={120} onBlur={event => {
-            const label = event.currentTarget.value.trim() || selectedStep.label;
+      {!readOnly && (effectiveSelectedStep || effectiveSelectedBranch) && <aside className={styles.inspector} aria-label="Flow properties">
+        <div className={styles.inspectorTitle}><h3>{effectiveSelectedStep ? 'Step' : 'Connection'}</h3><button type="button" onClick={() => setSelection(undefined)}>Close</button></div>
+        {effectiveSelectedStep && <div className={styles.fields}>
+          <label>Step label<input key={effectiveSelectedStep.id} defaultValue={effectiveSelectedStep.label} maxLength={120} onBlur={event => {
+            const label = event.currentTarget.value.trim() || effectiveSelectedStep.label;
             event.currentTarget.value = label;
-            if (label !== selectedStep.label) updateStep(selectedStep.id, step => ({ ...step, label, manual: { ...step.manual, label: true } }));
+            if (label !== effectiveSelectedStep.label) updateStep(effectiveSelectedStep.id, step => ({ ...step, label, manual: { ...step.manual, label: true } }));
           }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
-          {selectedStep.kind === 'screen' && <label>Screen<select value={screens.some(screen => screen.id === selectedStep.screenId) ? selectedStep.screenId! : ''} onChange={event => {
+          {effectiveSelectedStep.kind === 'screen' && <label>Screen<select value={screens.some(screen => screen.id === effectiveSelectedStep.screenId) ? effectiveSelectedStep.screenId! : ''} onChange={event => {
             const screenId = event.target.value || null;
-            updateStep(selectedStep.id, step => ({ ...step, screenId, manual: { ...step.manual, screen: true } }));
+            updateStep(effectiveSelectedStep.id, step => ({ ...step, screenId, manual: { ...step.manual, screen: true } }));
           }}>
-            <option value="">{selectedStep.candidates.length > 1 ? 'Choose a matching screen' : 'Needs design'}</option>
-            {selectedStep.candidates.length > 1 && <optgroup label="Suggested screens">{screens.filter(screen => selectedStep.candidates.includes(screen.id)).map(screen => <option key={screen.id} value={screen.id}>{screen.id}</option>)}</optgroup>}
-            <optgroup label="Project screens">{screens.filter(screen => selectedStep.candidates.length <= 1 || !selectedStep.candidates.includes(screen.id)).map(screen => <option key={screen.id} value={screen.id}>{screen.id}</option>)}</optgroup>
+            <option value="">{effectiveSelectedStep.candidates.length > 1 ? 'Choose a matching screen' : 'Needs design'}</option>
+            {effectiveSelectedStep.candidates.length > 1 && <optgroup label="Suggested screens">{screens.filter(screen => effectiveSelectedStep.candidates.includes(screen.id)).map(screen => <option key={screen.id} value={screen.id}>{screen.id}</option>)}</optgroup>}
+            <optgroup label="Project screens">{screens.filter(screen => effectiveSelectedStep.candidates.length <= 1 || !effectiveSelectedStep.candidates.includes(screen.id)).map(screen => <option key={screen.id} value={screen.id}>{screen.id}</option>)}</optgroup>
           </select></label>}
-          <form key={selectedStep.id} className={styles.fields} onSubmit={event => {
+          <form key={effectiveSelectedStep.id} className={styles.fields} onSubmit={event => {
             event.preventDefault();
-            addBranch(selectedStep.id, nextTarget, nextLabel.trim() || 'Continue');
+            addBranch(effectiveSelectedStep.id, nextTarget, nextLabel.trim() || 'Continue');
           }}>
-            <label>Connect to<select value={nextTarget} onChange={event => setNextTarget(event.target.value)}><option value="">Choose a step</option>{flow.steps.filter(step => validConnection({ source: selectedStep.id, target: step.id })).map(step => <option key={step.id} value={step.id}>{step.label}</option>)}</select></label>
+            <label>Connect to<select value={nextTarget} onChange={event => setNextTarget(event.target.value)}><option value="">Choose a step</option>{effectiveFlow.steps.filter(step => validConnection({ source: effectiveSelectedStep.id, target: step.id })).map(step => <option key={step.id} value={step.id}>{step.label}</option>)}</select></label>
             {nextTarget && <label>Connection label<input value={nextLabel} maxLength={120} placeholder="Continue" onChange={event => setNextLabel(event.target.value)} /></label>}
             <button type="submit" disabled={!nextTarget}><Plus size={15} aria-hidden="true" /> Add connection</button>
           </form>
         </div>}
-        {selectedBranch && <div className={styles.fields}>
-          <p>{flow.steps.find(step => step.id === selectedBranch.source)?.label} → {flow.steps.find(step => step.id === selectedBranch.target)?.label}</p>
-          <label>Connection label<input key={selectedBranch.id} defaultValue={selectedBranch.label} maxLength={120} onBlur={event => {
-            const label = event.currentTarget.value.trim() || selectedBranch.label;
+        {effectiveSelectedBranch && <div className={styles.fields}>
+          <p>{effectiveFlow.steps.find(step => step.id === effectiveSelectedBranch.source)?.label} → {effectiveFlow.steps.find(step => step.id === effectiveSelectedBranch.target)?.label}</p>
+          <label>Connection label<input key={effectiveSelectedBranch.id} defaultValue={effectiveSelectedBranch.label} maxLength={120} onBlur={event => {
+            const label = event.currentTarget.value.trim() || effectiveSelectedBranch.label;
             event.currentTarget.value = label;
-            if (label !== selectedBranch.label) edit(previous => ({ ...previous, branches: previous.branches.map(edge => edge.id === selectedBranch.id ? { ...edge, label, labelEdited: true } : edge) }));
+            if (label !== effectiveSelectedBranch.label) edit(previous => ({ ...previous, branches: previous.branches.map(edge => edge.id === effectiveSelectedBranch.id ? { ...edge, label, labelEdited: true } : edge) }));
           }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
-          <button type="button" className={styles.danger} onClick={() => removeBranch(selectedBranch)}><Trash2 size={15} aria-hidden="true" /> Remove connection</button>
+          <button type="button" className={styles.danger} onClick={() => removeBranch(effectiveSelectedBranch)}><Trash2 size={15} aria-hidden="true" /> Remove connection</button>
         </div>}
       </aside>}
     </div>

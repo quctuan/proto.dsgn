@@ -593,13 +593,23 @@ export function registerWorkbenchLocalRoutes(
     }
   };
 
+  type BridgeTraceEvent = {
+    id: string;
+    kind: 'thought' | 'explore' | 'edit' | 'write' | 'tool';
+    label: string;
+    detail?: string;
+    file?: string;
+    status: 'running' | 'done';
+  };
+  type BridgeDeltaPatch = { text?: string; stage?: string; trace?: BridgeTraceEvent };
+
   const runCodexExec = async (
     tmpDir: string,
     req: BridgeRunRequest,
     imagePaths: string[],
     overrideModel: string | null,
     state: BridgeRunState,
-    onDelta: (patch: { text?: string; stage?: string }) => void,
+    onDelta: (patch: BridgeDeltaPatch) => void,
   ): Promise<{ ok: boolean; text: string; error?: string; modelNotFound?: boolean }> => {
     const args = [
       'exec',
@@ -661,24 +671,66 @@ export function registerWorkbenchLocalRoutes(
             message?: string;
             error?: { message?: string };
             item?: {
+              id?: string;
               type?: string;
               text?: string;
               command?: string;
-              changes?: Array<{ path?: string }>;
+              changes?: Array<{ path?: string; kind?: string }>;
             };
           };
           if (ev.type === 'turn.started') {
-            onDelta({ stage: 'Thinking…' });
-          } else if (ev.type === 'item.completed' || ev.type === 'item.updated') {
+            onDelta({
+              stage: 'Thinking…',
+              trace: { id: 'codex-thought-0', kind: 'thought', label: 'Thinking', status: 'running' },
+            });
+          } else if (ev.type === 'item.started' || ev.type === 'item.completed' || ev.type === 'item.updated') {
             const item = ev.item;
+            const done = ev.type === 'item.completed';
             if (item?.type === 'agent_message' && typeof item.text === 'string' && item.text.trim()) {
               finalText = item.text.trim();
               onDelta({ text: finalText });
+            } else if (item?.type === 'reasoning') {
+              const summary = typeof item.text === 'string' ? item.text.trim().slice(0, 600) : undefined;
+              onDelta({
+                stage: done ? 'Thought' : 'Thinking…',
+                trace: {
+                  id: item.id || 'codex-thought',
+                  kind: 'thought',
+                  label: done ? 'Thought' : 'Thinking',
+                  ...(summary ? { detail: summary } : {}),
+                  status: done ? 'done' : 'running',
+                },
+              });
             } else if (item?.type === 'file_change' && Array.isArray(item.changes)) {
-              const first = item.changes[0]?.path;
-              onDelta({ stage: first ? `Editing ${path.basename(first)}…` : 'Editing files…' });
+              const files = item.changes
+                .map((c) => (typeof c.path === 'string' ? c.path.replace(tmpDir, '').replace(/^\/+/, '') : ''))
+                .filter(Boolean);
+              const first = files[0];
+              onDelta({
+                stage: first ? `${done ? 'Updated' : 'Writing'} ${path.basename(first)}` : done ? 'Made changes' : 'Making changes…',
+                trace: {
+                  id: item.id || `file-${first || 'change'}`,
+                  kind: 'write',
+                  label: done
+                    ? `Made changes · ${files.length || 1} ${files.length === 1 ? 'file' : 'files'}`
+                    : 'Making changes',
+                  ...(first ? { file: first } : {}),
+                  ...(files.length > 0 ? { detail: files.join(', ') } : {}),
+                  status: done ? 'done' : 'running',
+                },
+              });
             } else if (item?.type === 'command_execution') {
-              onDelta({ stage: 'Inspecting project files…' });
+              const cmd = typeof item.command === 'string' ? item.command.trim().slice(0, 120) : undefined;
+              onDelta({
+                stage: done ? 'Explored project files' : 'Exploring project files…',
+                trace: {
+                  id: item.id || 'codex-explore',
+                  kind: 'explore',
+                  label: done ? 'Explored files' : 'Exploring files',
+                  ...(cmd ? { detail: cmd } : {}),
+                  status: done ? 'done' : 'running',
+                },
+              });
             }
           } else if (ev.type === 'error' && typeof ev.message === 'string') {
             lastError = ev.message;
@@ -723,7 +775,7 @@ export function registerWorkbenchLocalRoutes(
     tmpDir: string,
     req: BridgeRunRequest,
     state: BridgeRunState,
-    onDelta: (patch: { text?: string; stage?: string }) => void,
+    onDelta: (patch: BridgeDeltaPatch) => void,
   ): Promise<{ ok: boolean; text: string; error?: string }> => {
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--setting-sources', ''];
     if (req.mode === 'Build') {
@@ -767,9 +819,52 @@ export function registerWorkbenchLocalRoutes(
             type?: string;
             result?: string;
             is_error?: boolean;
-            message?: { content?: Array<{ type?: string; text?: string; name?: string }> };
+            message?: {
+              content?: Array<{
+                id?: string;
+                type?: string;
+                text?: string;
+                thinking?: string;
+                name?: string;
+                input?: Record<string, unknown>;
+              }>;
+            };
           };
           if (ev.type === 'assistant' && Array.isArray(ev.message?.content)) {
+            for (const block of ev.message.content) {
+              if (block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim()) {
+                onDelta({
+                  stage: 'Thought',
+                  trace: {
+                    id: block.id || `claude-thought-${block.thinking.length}`,
+                    kind: 'thought',
+                    label: 'Thought',
+                    detail: block.thinking.trim().slice(0, 600),
+                    status: 'done',
+                  },
+                });
+              } else if (block.type === 'tool_use') {
+                const name = block.name || 'tool';
+                const rawFile = typeof block.input?.file_path === 'string'
+                  ? block.input.file_path
+                  : typeof block.input?.path === 'string'
+                    ? block.input.path
+                    : undefined;
+                const file = rawFile ? rawFile.replace(tmpDir, '').replace(/^\/+/, '') : undefined;
+                const isWrite = /^(write|edit|multiedit|notebookedit)/i.test(name);
+                const isExplore = /^(read|glob|grep|ls|find|bash)/i.test(name);
+                onDelta({
+                  stage: isWrite && file ? `Writing ${path.basename(file)}…` : isExplore ? 'Exploring files…' : `Running ${name}…`,
+                  trace: {
+                    id: block.id || `claude-tool-${name}-${file || ''}`,
+                    kind: isWrite ? 'write' : isExplore ? 'explore' : 'tool',
+                    label: isWrite ? 'Making changes' : isExplore ? 'Explored files' : name,
+                    ...(file ? { file } : {}),
+                    status: 'done',
+                  },
+                });
+              }
+            }
             const parts = ev.message.content
               .filter((c) => c.type === 'text' && typeof c.text === 'string')
               .map((c) => c.text!)
@@ -777,8 +872,6 @@ export function registerWorkbenchLocalRoutes(
             if (parts.trim()) {
               finalText = parts.trim();
               onDelta({ text: finalText });
-            } else if (ev.message.content.some((c) => c.type === 'tool_use')) {
-              onDelta({ stage: 'Editing files…' });
             }
           } else if (ev.type === 'result' && typeof ev.result === 'string' && ev.result.trim()) {
             finalText = ev.result.trim();
@@ -808,7 +901,7 @@ export function registerWorkbenchLocalRoutes(
     tmpDir: string,
     req: BridgeRunRequest,
     state: BridgeRunState,
-    onDelta: (patch: { text?: string; stage?: string }) => void,
+    onDelta: (patch: BridgeDeltaPatch) => void,
   ): Promise<{ ok: boolean; text: string; error?: string }> => {
     const args = ['--input-format', 'stream-json', '--output-format', 'stream-json'];
 
@@ -884,7 +977,7 @@ export function registerWorkbenchLocalRoutes(
   const runCloudPrompt = async (
     req: PageBridgeRunRequest,
     runState: BridgeRunState,
-    onDelta: (patch: { text?: string; stage?: string }) => void,
+    onDelta: (patch: BridgeDeltaPatch) => void,
   ): Promise<PageBridgeRunResult> => {
     const entries = Object.entries(req.files ?? {});
     if (!req.page && (entries.length === 0 || entries.length > MAX_BRIDGE_FILES)) {
