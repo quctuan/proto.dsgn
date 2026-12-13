@@ -408,21 +408,20 @@ export function WorkbenchModelPicker({
                       type="button"
                       role="option"
                       aria-selected={selected}
+                      title={`${row.label} · ${row.providerLabel}`}
                       className={styles.modelSelect}
                       onClick={() => selectRow(row, true)}
                     >
+                      <span className={styles.modelIcon} aria-hidden="true">
+                        <AgentIcon id={row.agentId} size={16} />
+                      </span>
                       <span className={styles.modelName}>
                         {row.label}
                         {row.duplicateId && <small className={styles.modelIdHint}>{row.modelId}</small>}
                       </span>
-                      <span className={styles.modelMeta}>
-                        <AgentIcon id={row.agentId} size={13} />
-                        <span>{row.providerLabel}</span>
-                      </span>
                     </button>
 
                     <div className={styles.rowTrailing}>
-                      {shortcut && <kbd className={styles.shortcut}>{shortcut}</kbd>}
                       <button
                         type="button"
                         className={styles.starBtn}
@@ -436,9 +435,12 @@ export function WorkbenchModelPicker({
                       >
                         <StarIcon size={14} weight={starred ? 'fill' : 'regular'} aria-hidden="true" />
                       </button>
-                      <span className={styles.checkSlot} aria-hidden="true">
-                        {selected && <CheckIcon size={15} />}
-                      </span>
+                      {shortcut && <kbd className={styles.shortcut}>{shortcut}</kbd>}
+                      {selected && (
+                        <span className={styles.checkSlot} aria-hidden="true">
+                          <CheckIcon size={14} />
+                        </span>
+                      )}
                     </div>
                   </div>
                 );

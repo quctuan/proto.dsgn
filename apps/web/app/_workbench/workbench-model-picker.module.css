@@ -35,12 +35,12 @@
   min-height: min(260px, 52dvh, 100%);
 }
 
-.rail {
+.picker .rail {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 10px 6px;
+  padding: 10px 0;
   border-inline-end: 1px solid rgba(255, 255, 255, 0.08);
   background: #101012;
 }
@@ -52,12 +52,14 @@
   margin: 2px 0;
 }
 
-.railButton {
+.picker .railButton {
   position: relative;
   display: grid;
   place-items: center;
   width: 34px;
   height: 34px;
+  min-width: 34px;
+  min-height: 34px;
   padding: 0;
   border: 0;
   border-radius: 8px;
@@ -67,25 +69,25 @@
   transition: background 120ms ease-out, color 120ms ease-out;
 }
 
-.railButton:hover {
+.picker .railButton:hover {
   background: rgba(255, 255, 255, 0.07);
   color: #ffffff;
 }
 
-.railButton[aria-selected="true"] {
+.picker .railButton[aria-selected="true"] {
   color: #ffffff;
   background: rgba(255, 255, 255, 0.08);
 }
 
-.railButton[aria-selected="true"]::after {
+.picker .railButton[aria-selected="true"]::after {
   content: '';
   position: absolute;
-  right: -6px;
-  top: 7px;
-  bottom: 7px;
+  right: -7px;
+  top: 6px;
+  bottom: 6px;
   width: 2.5px;
   border-radius: 99px;
-  background: var(--ui-ring);
+  background: var(--ui-foreground, #f5f5f5);
 }
 
 .railButton img {
@@ -162,46 +164,62 @@
   gap: 2px;
 }
 
-.modelRow {
+.picker .modelRow {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-height: 36px;
   border-radius: 8px;
   padding-inline-end: 8px;
   transition: background 100ms ease-out;
 }
 
-.modelRow[data-highlighted="true"],
-.modelRow:hover {
+.picker .modelRow[data-highlighted="true"],
+.picker .modelRow:hover {
   background: rgba(255, 255, 255, 0.06);
 }
 
-.modelRow[data-selected="true"] {
+.picker .modelRow[data-selected="true"] {
   background: rgba(255, 255, 255, 0.08);
 }
 
-.modelSelect {
+.picker .modelSelect {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  padding: 8px 10px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  height: auto;
+  min-height: 36px;
+  padding: 7px 10px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: inherit;
-  text-align: start;
+  text-align: left;
   cursor: pointer;
 }
 
+.modelIcon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
 .modelName {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 13.5px;
   font-weight: 500;
-  line-height: 1.25;
+  line-height: 1.3;
   color: #f4f4f5;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .modelIdHint {
@@ -209,15 +227,6 @@
   font-size: 11px;
   font-weight: 400;
   color: rgba(255, 255, 255, 0.45);
-}
-
-.modelMeta {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  line-height: 1.2;
-  color: rgba(255, 255, 255, 0.48);
 }
 
 .rowTrailing {
@@ -243,33 +252,35 @@
   font-weight: 500;
 }
 
-.starBtn {
+.picker .starBtn {
   display: grid;
   place-items: center;
   width: 24px;
   height: 24px;
+  min-width: 24px;
+  min-height: 24px;
   padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.25);
+  color: rgba(255, 255, 255, 0.35);
   cursor: pointer;
   opacity: 0;
   transition: opacity 100ms ease-out, color 120ms ease-out, background 120ms ease-out;
 }
 
-.modelRow:hover .starBtn,
-.modelRow:focus-within .starBtn,
-.starBtn[data-starred="true"] {
+.picker .modelRow:hover .starBtn,
+.picker .modelRow:focus-within .starBtn,
+.picker .starBtn[data-starred="true"] {
   opacity: 1;
 }
 
-.starBtn:hover {
+.picker .starBtn:hover {
   background: rgba(255, 255, 255, 0.08);
   color: #f59e0b;
 }
 
-.starBtn[data-starred="true"] {
+.picker .starBtn[data-starred="true"] {
   color: #f59e0b;
 }
 
@@ -332,8 +343,9 @@
 .optionHeader {
   display: flex;
   align-items: baseline;
+  justify-content: space-between;
   gap: 8px;
-  padding: 11px 6px 9px;
+  padding: 11px 8px 9px;
   margin-bottom: 4px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   color: var(--proto-neutral-400, #a3a3a3);
@@ -341,29 +353,31 @@
 }
 
 .optionHeader h3 { flex: none; margin: 0; font: inherit; font-weight: 500; }
-.optionHeader span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.optionHeader span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
 
-.optionGroup button {
+.picker .optionGroup button {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   width: 100%;
+  height: auto;
   min-height: 32px;
   border: 0;
   border-radius: 6px;
-  padding: 5px 6px;
+  padding: 6px 8px;
   background: transparent;
-  color: inherit;
+  color: #f4f4f5;
   font: inherit;
-  text-align: start;
+  font-size: 13px;
+  text-align: left;
   cursor: pointer;
 }
-.optionGroup button span { overflow-wrap: anywhere; }
-.optionGroup button svg { flex: none; }
+.picker .optionGroup button span { overflow-wrap: anywhere; }
+.picker .optionGroup button svg { flex: none; color: rgba(255, 255, 255, 0.85); }
 
 @media (hover: hover) {
-  .optionGroup button:hover { background: rgba(255, 255, 255, 0.07); }
+  .picker .optionGroup button:hover { background: rgba(255, 255, 255, 0.07); }
 }
 
 @media (max-width: 560px) {
