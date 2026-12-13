@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState, createContext, useContext } from 'react';
 import {
-  Background, Controls, Handle, MarkerType, Position, ReactFlow,
-  type Connection, type Edge, type EdgeProps, type Node, type NodeChange, type NodeProps, type NodePositionChange,
+  Background, Handle, MarkerType, Position, ReactFlow,
+  type Connection, type Edge, type EdgeProps, type Node, type NodeChange, type NodeProps, type NodePositionChange, type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
+import { CornersOutIcon as ScanLine } from '@phosphor-icons/react/dist/ssr/CornersOut';
 import { GitBranchIcon as GitBranch } from '@phosphor-icons/react/dist/ssr/GitBranch';
+import { MinusIcon as Minus } from '@phosphor-icons/react/dist/ssr/Minus';
 import { StackIcon as Layers } from '@phosphor-icons/react/dist/ssr/Stack';
 import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
 import { SparkleIcon as Sparkles } from '@phosphor-icons/react/dist/ssr/Sparkle';
@@ -233,6 +235,8 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
   const storedFile = files.some(file => file.name === USER_FLOW_FILE);
   const [unreadableFlow, setUnreadableFlow] = useState(false);
   const [canvasVersion, setCanvasVersion] = useState(0);
+  const [zoomLevel, setZoomLevel] = useState(1);
+  const flowInstance = useRef<ReactFlowInstance<StepNode> | null>(null);
   const viewportControlUsed = useRef(false);
   const readOnly = pageAdapter !== undefined && (!pageAdapter.save || !pageAdapter.base);
   const context = useMemo(() => ({ screens, openScreen, renderThumbnail }), [screens, openScreen, renderThumbnail]);
@@ -521,6 +525,12 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
           <ReactFlow<StepNode>
             key={canvasVersion}
             nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} colorMode="dark"
+            proOptions={{ hideAttribution: true }}
+            onInit={(instance) => {
+              flowInstance.current = instance;
+              setZoomLevel(instance.getViewport().zoom);
+            }}
+            onMove={(_, viewport) => setZoomLevel(viewport.zoom)}
             onNodesChange={moveNodes}
             onEdgesChange={changes => {
               for (const change of changes) {
@@ -533,6 +543,7 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
             onBeforeDelete={async ({ nodes: removed }) => !readOnly && removed.length === 0}
             nodesDraggable={!readOnly} nodesConnectable={!readOnly}
             onMoveEnd={(event, viewport) => {
+              setZoomLevel(viewport.zoom);
               const fromControl = viewportControlUsed.current;
               viewportControlUsed.current = false;
               if (pageAdapter && !event && !fromControl) return;
@@ -543,12 +554,72 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
             minZoom={0.1} maxZoom={2} multiSelectionKeyCode={null} onlyRenderVisibleElements
           >
             <Background gap={22} size={1.3} color="var(--flow-grid)" />
-            <Controls showInteractive position="bottom-left"
-              onZoomIn={() => { viewportControlUsed.current = true; }}
-              onZoomOut={() => { viewportControlUsed.current = true; }}
-              onFitView={() => { viewportControlUsed.current = true; }}
-            />
           </ReactFlow>
+          <div className={styles.zoom} role="group" aria-label="Zoom controls">
+            <button
+              type="button"
+              className={styles.zoomTool}
+              aria-label="Zoom out"
+              title="Zoom out"
+              disabled={zoomLevel <= 0.11}
+              onClick={() => {
+                viewportControlUsed.current = true;
+                void flowInstance.current?.zoomOut();
+              }}
+            >
+              <Minus size={15} aria-hidden="true" />
+            </button>
+            <details className={styles.zoomPicker}>
+              <summary aria-label="Zoom options">{Math.round(zoomLevel * 100)}%</summary>
+              <div className={styles.zoomMenu}>
+                <button
+                  type="button"
+                  onClick={event => {
+                    viewportControlUsed.current = true;
+                    void flowInstance.current?.fitView({ padding: 0.2, maxZoom: 1 });
+                    event.currentTarget.closest('details')?.removeAttribute('open');
+                  }}
+                >
+                  Fit flow
+                </button>
+                <button
+                  type="button"
+                  onClick={event => {
+                    viewportControlUsed.current = true;
+                    void flowInstance.current?.zoomTo(1);
+                    event.currentTarget.closest('details')?.removeAttribute('open');
+                  }}
+                >
+                  100%
+                </button>
+              </div>
+            </details>
+            <button
+              type="button"
+              className={styles.zoomTool}
+              aria-label="Zoom in"
+              title="Zoom in"
+              disabled={zoomLevel >= 1.99}
+              onClick={() => {
+                viewportControlUsed.current = true;
+                void flowInstance.current?.zoomIn();
+              }}
+            >
+              <Plus size={15} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={styles.zoomTool}
+              aria-label="Fit flow"
+              title="Fit flow"
+              onClick={() => {
+                viewportControlUsed.current = true;
+                void flowInstance.current?.fitView({ padding: 0.2, maxZoom: 1 });
+              }}
+            >
+              <ScanLine size={15} aria-hidden="true" />
+            </button>
+          </div>
         </ScreenContext.Provider> : ready && !unreadableFlow && <div className={styles.empty}>
           <GitBranch size={25} aria-hidden="true" />
           <h3>{pageAdapter ? 'No flow yet' : 'Build a flow from a spec'}</h3>

@@ -2021,10 +2021,8 @@ export function Workbench({
               bookmarked: !revisions.find(item => item.id === id)?.bookmarked,
             }) : undefined}
           />}
-          {tab !== 'Preview' && <>
           <IconButton label={collapsed ? 'Show right panel' : 'Hide right panel'} active={!collapsed} onClick={() => afterVisualEdit(() => { if (!collapsed) { clearSelection(); setPickingForChat(false); setPreviewAnnotationMode(false); }
             setCollapsed(!collapsed); })}><PanelRight /></IconButton>
-          </>}
         </div>
       </header>
 
@@ -2205,8 +2203,6 @@ export function Workbench({
               </>}
             </div>
             {tabHasContent && <PreviewModes current={mode} count={openAnnotationsCount} onChange={changePreviewMode} />}
-          <IconButton label={collapsed ? 'Show right panel' : 'Hide right panel'} active={!collapsed} onClick={() => afterVisualEdit(() => { if (!collapsed) { clearSelection(); setPickingForChat(false); setPreviewAnnotationMode(false); }
-            setCollapsed(!collapsed); })}><PanelRight /></IconButton>
           </div>}
 
           <div id="workbench-content" role="tabpanel" aria-labelledby={`workbench-tab-${tab}`} className={styles.content}>

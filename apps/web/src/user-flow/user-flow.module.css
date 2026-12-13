@@ -184,29 +184,97 @@
 .workspace :global(.react-flow) { --xy-edge-stroke-default: rgba(255, 255, 255, 0.28); --xy-edge-label-color-default: var(--flow-text); --xy-edge-label-background-color-default: var(--flow-raised); --xy-handle-background-color-default: #d4d4d8; }
 .workspace :global(.react-flow__handle) { width: 10px; height: 10px; border: 2px solid var(--flow-canvas); background: #d4d4d8; }
 .workspace :global(.react-flow__edge.selected .react-flow__edge-path) { stroke: var(--flow-accent); stroke-width: 2px; }
-.workspace :global(.react-flow__controls) {
+.workspace :global(.react-flow__attribution) { display: none; }
+
+.zoom {
+  position: absolute;
+  right: 12px;
+  bottom: 13px;
+  z-index: 6;
   display: flex;
-  flex-direction: column;
-  border: 1px solid var(--flow-border);
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
   border-radius: 10px;
-  background: var(--flow-surface);
-  overflow: hidden;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  border: 1px solid var(--ui-border, #3a3a3a);
+  background: var(--ui-popover, #1d1d1d);
+  box-shadow: 0 4px 16px #0006;
 }
-.workspace :global(.react-flow__panel.bottom) { margin: 13px 12px; }
-.workspace :global(.react-flow__controls-button) {
-  width: 34px;
-  height: 34px;
-  padding: 6px;
+
+.workspace button.zoomTool {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
   border: 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 0;
-  background: var(--flow-surface);
+  border-radius: 6px;
+  background: transparent;
   color: var(--flow-text);
 }
-.workspace :global(.react-flow__controls-button:last-child) { border-bottom: 0; }
-.workspace :global(.react-flow__controls-button:hover) { background: var(--ui-accent, #303030); }
-.workspace :global(.react-flow__controls-button:focus-visible) { outline-offset: -2px; }
+
+@media (hover: hover) {
+  .workspace button.zoomTool:not(:disabled):hover {
+    background: var(--ui-accent, #303030);
+  }
+}
+
+.workspace button.zoomTool:disabled {
+  opacity: 0.45;
+  background: transparent;
+}
+
+.zoomPicker {
+  position: relative;
+}
+
+.zoomPicker summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--flow-text);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  user-select: none;
+}
+
+.zoomPicker summary::-webkit-details-marker { display: none; }
+
+@media (hover: hover) {
+  .zoomPicker summary:hover { background: var(--ui-accent, #303030); }
+}
+
+.zoomMenu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  display: grid;
+  gap: 2px;
+  min-width: 112px;
+  padding: 4px;
+  border-radius: 9px;
+  border: 1px solid var(--ui-border, #3a3a3a);
+  background: var(--ui-popover, #1d1d1d);
+  box-shadow: 0 8px 24px #0008;
+}
+
+.workspace .zoomMenu button {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 12.5px;
+}
 
 .inspector { width: 218px; flex: none; padding: 12px; overflow: auto; overscroll-behavior: contain; border-left: 1px solid var(--flow-border); background: var(--flow-surface); }
 .inspectorTitle { justify-content: space-between; margin-bottom: 12px; }
