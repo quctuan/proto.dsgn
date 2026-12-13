@@ -15,6 +15,7 @@
   --accent-ink: var(--ui-primary-foreground);
   --accent-surface: var(--ui-accent);
   --background: var(--shell);
+  --bg-subtle: var(--ui-accent);
   --foreground: var(--text);
   --border: var(--stroke);
   --surface-muted: var(--hover);
@@ -160,7 +161,37 @@
 }
 .conversation:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: -2px; }
 .shell .latestReply { align-self: center; z-index: 2; margin-block: -16px 0; border-color: var(--ui-border); background: var(--ui-popover); }
-.agentReplyText { white-space: pre-wrap; text-wrap: pretty; }
+.agentReplyText {
+  color: var(--ui-foreground, #f5f5f5);
+  font-size: 13px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.agentReplyText :is(p, ul, ol) { margin: 0 0 8px; }
+.agentReplyText :is(p, ul, ol):last-child { margin-bottom: 0; }
+.agentReplyText code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--ui-accent, #27272a);
+  color: var(--ui-foreground, #f5f5f5);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+}
+.agentReplyText pre {
+  margin: 6px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ui-border, #3a3a3a);
+  background: var(--ui-background, #0a0a0a);
+  color: var(--ui-foreground, #f5f5f5);
+  overflow-x: auto;
+}
+.agentReplyText pre code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
 .agentMessage { display: grid; grid-template-columns: 24px 1fr; gap: 8px; margin: 0 0 12px; }
 .agentMessage b { font-size: 12px; }
 .agentMessage p { color: var(--muted); margin: 3px 0 0; }

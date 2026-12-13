@@ -136,12 +136,31 @@ function FlowCanvasEdge({
   label,
   selected,
 }: EdgeProps) {
-  const dx = Math.max(48, Math.abs(targetX - sourceX) * 0.45);
-  const edgePath = `M ${sourceX} ${sourceY} C ${sourceX + dx} ${sourceY}, ${targetX - dx} ${targetY}, ${targetX} ${targetY}`;
-  const midX = (sourceX + targetX) / 2;
-  const midY = (sourceY + targetY) / 2;
-  const labelText = typeof label === 'string' ? label : '';
-  const secondary = /error|fail|cancel|back|reject|decline|retry|no\b/i.test(labelText);
+  const labelText = typeof label === 'string' ? label.trim() : '';
+  const isReturn = sourceX > targetX - 16;
+  const secondary = isReturn || /error|fail|cancel|back|reject|decline|retry|no\b/i.test(labelText);
+
+  let edgePath: string;
+  let labelX: number;
+  let labelY: number;
+
+  if (isReturn) {
+    const dropY = Math.max(sourceY, targetY) + 155;
+    const outX = sourceX + 36;
+    const inX = targetX - 36;
+    edgePath = `M ${sourceX} ${sourceY} C ${outX} ${sourceY}, ${outX} ${dropY}, ${sourceX - 24} ${dropY} L ${targetX + 24} ${dropY} C ${inX} ${dropY}, ${inX} ${targetY}, ${targetX} ${targetY}`;
+    labelX = (sourceX + targetX) / 2;
+    labelY = dropY;
+  } else {
+    const span = Math.max(24, targetX - sourceX);
+    const dx = Math.min(84, Math.max(28, span * 0.45));
+    edgePath = `M ${sourceX} ${sourceY} C ${sourceX + dx} ${sourceY}, ${targetX - dx} ${targetY}, ${targetX} ${targetY}`;
+    labelX = (sourceX + targetX) / 2;
+    labelY = (sourceY + targetY) / 2 - (span < 110 ? 16 : 0);
+  }
+
+  const displayLabel = labelText.length > 22 ? `${labelText.slice(0, 21)}…` : labelText;
+  const pillWidth = Math.min(156, Math.max(46, displayLabel.length * 6.4 + 18));
 
   return (
     <g className={styles.canvasEdge} data-selected={selected || undefined} data-secondary={secondary || undefined}>
@@ -162,18 +181,18 @@ function FlowCanvasEdge({
           <animateMotion dur="2.6s" repeatCount="indefinite" path={edgePath} />
         </circle>
       )}
-      {labelText && (
-        <g transform={`translate(${midX}, ${midY})`}>
+      {displayLabel && (
+        <g transform={`translate(${labelX}, ${labelY})`}>
           <rect
-            x={-(Math.min(130, labelText.length * 6.5 + 16)) / 2}
+            x={-pillWidth / 2}
             y={-11}
-            width={Math.min(130, labelText.length * 6.5 + 16)}
+            width={pillWidth}
             height={22}
             rx={6}
             className={styles.edgeLabelBg}
           />
           <text textAnchor="middle" dominantBaseline="central" className={styles.edgeLabelText}>
-            {labelText.length > 20 ? `${labelText.slice(0, 19)}…` : labelText}
+            {displayLabel}
           </text>
         </g>
       )}
@@ -192,7 +211,7 @@ function autoFlowFromScreens(screens: FlowScreen[]): UserFlow {
     kind: 'screen',
     screenId: screen.id,
     candidates: [screen.id],
-    position: { x: index * 300, y: 0 },
+    position: { x: index * 360, y: 0 },
   }));
   const branches: FlowBranch[] = steps.slice(1).map((step, index) => ({
     id: `${steps[index]!.id}:${step.id}:0`,

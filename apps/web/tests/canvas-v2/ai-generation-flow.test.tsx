@@ -49,13 +49,20 @@ describe('DotMatrixLoader', () => {
 describe('AgentChainOfThought & AgentCheckpoint', () => {
   it('merges trace updates, expands collapsible thought detail, and triggers checkpoint open', () => {
     let steps = mergeAgentTrace([], {
-      id: 't1',
+      id: 'thought-start',
       kind: 'thought',
       label: 'Thinking',
       status: 'running',
     });
     steps = mergeAgentTrace(steps, {
-      id: 't1',
+      id: 'codex-thought-0',
+      kind: 'thought',
+      label: 'Thinking',
+      status: 'running',
+    });
+    expect(steps).toHaveLength(1);
+    steps = mergeAgentTrace(steps, {
+      id: 'codex-thought-0',
       kind: 'thought',
       label: 'Thought',
       detail: 'Planning cart → shipping → payment → confirmation screens.',

@@ -316,7 +316,9 @@ export function Workbench({
   const revision = revisions.find(item => item.id === pageRevision?.id) ?? emptyRevision;
   const revisionId = revision.id;
   const base = pageShell.base;
-  const readOnly = !localLoaded || !base || location.revisionId !== null || Boolean(pageShell.error);
+  const headRevisionId = pageShell.content?.headRevisionId ?? pageHistory?.at(-1)?.id ?? null;
+  const isHistoricalRevision = location.revisionId !== null && location.revisionId !== headRevisionId;
+  const readOnly = !localLoaded || !base || isHistoricalRevision || Boolean(pageShell.error);
   const files = snapshot?.files ?? emptyFiles;
   const isAtlasPage = projectKey === 'atlas' && (pageId === pageIndex?.legacyPageId || pageShell.legacy);
   const screenModel = useMemo(() => workbenchPageScreens(snapshot, isAtlasPage), [snapshot, isAtlasPage]);
@@ -2490,14 +2492,12 @@ export function Workbench({
                     })}><span className={styles.artifactThumbnail} data-kind={source ? 'icon' : 'image'}>{source ? <Layers size={16} aria-hidden="true" /> : <img src="/workbench-demo/atlas-mountains.jpg" alt="" />}</span><span className={styles.artifactMeta}><strong>{pageShell.metadata?.name ?? projectTitle}</strong><small>v{revisionId} · {screens.length} {screens.length === 1 ? 'screen' : 'screens'}</small></span><ArrowUpRight className={styles.artifactArrow} aria-hidden="true" /></button>}
                     {chatFilter && !chatTurns.length && <p role="status">No matching chats</p>}
                     {chatTurns.map(turn => <div key={turn.id} className={styles.turn}><div className={styles.userMessage}>{turn.message}
-                      {(turn.pageName || turn.mentions.length > 0 || turn.context.length > 0 || turn.options.files.length > 0 || turn.options.skill || turn.options.model.id || turn.options.mode !== 'Build') &&
+                      {(turn.mentions.length > 0 || turn.context.length > 0 || turn.options.files.length > 0 || turn.options.skill || turn.options.mode !== 'Build') &&
                         <div className={styles.turnContext}>
-                          {turn.pageName && <span>{turn.pageName}</span>}
                           {turn.mentions.map(mention => <span key={mention.file + ':' + mention.id}>@{mention.file} · {mention.tag}</span>)}
                           {turn.context.map(item => <span key={item}>{item}</span>)}
                           {turn.options.files.map((file, index) => <span key={index}>{file.name}</span>)}
                           {turn.options.skill && <span>/{turn.options.skill.displayName?.en || turn.options.skill.name}</span>}
-                          {turn.options.model.id && <span>{turn.options.model.label}</span>}
                           {turn.options.mode !== 'Build' && <span>{turn.options.mode}</span>}
                         </div>}
                     </div>
@@ -2525,9 +2525,14 @@ export function Workbench({
                           <AgentCheckpoint
                             revision={turn.revision}
                             filesChanged={turn.filesChanged}
-                            onOpen={() => void navigateWorkbench({
-                              pageId: turn.pageId ?? legacyPageId ?? null, revisionId: turn.revision!, tab: 'Preview',
-                            })}
+                            onOpen={() => {
+                              const pinnedId = turn.revision === headRevisionId ? null : turn.revision!;
+                              void navigateWorkbench({
+                                pageId: turn.pageId ?? legacyPageId ?? null,
+                                revisionId: pinnedId,
+                                tab: 'Preview',
+                              });
+                            }}
                           />
                         )}
                       </AgentReply>

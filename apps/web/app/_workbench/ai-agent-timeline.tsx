@@ -18,14 +18,20 @@ export type AgentTraceStep = BridgeTraceEvent;
 
 export function mergeAgentTrace(steps: readonly AgentTraceStep[], next: AgentTraceStep): AgentTraceStep[] {
   const index = steps.findIndex((item) => item.id === next.id);
-  if (index === -1) {
-    // Mark previous running steps as done once a new phase begins
-    const settled = steps.map((item) =>
-      item.status === 'running' && item.kind === next.kind ? { ...item, status: 'done' as const } : item,
-    );
-    return [...settled, next];
+  if (index !== -1) {
+    return steps.map((item, i) => (i === index ? { ...item, ...next } : item));
   }
-  return steps.map((item, i) => (i === index ? { ...item, ...next } : item));
+  // Avoid duplicate placeholder "Thinking" rows when local seed and stream start both fire
+  if (next.kind === 'thought' && !next.detail) {
+    const existingThought = steps.findIndex((item) => item.kind === 'thought' && !item.detail);
+    if (existingThought !== -1) {
+      return steps.map((item, i) => (i === existingThought ? { ...item, ...next } : item));
+    }
+  }
+  const settled = steps.map((item) =>
+    item.status === 'running' && item.kind === next.kind ? { ...item, status: 'done' as const } : item,
+  );
+  return [...settled, next];
 }
 
 function StepIcon({ step }: { step: AgentTraceStep }) {
