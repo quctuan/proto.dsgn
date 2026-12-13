@@ -85,6 +85,7 @@ import { SharePreview } from './share-preview';
 import { ExportMenu } from './export-menu';
 import { VersionHistoryMenu, type Revision } from './version-history';
 import { WorkbenchPageSwitcher } from './workbench-page-switcher';
+import { ProjectResources } from './project-resources';
 import {
   atlasLegacyInputs, nearestActivePage, renderPageScreen, useLegacyPagePreviewBase, useWorkbenchPageShell, workbenchPageScreens,
 } from './workbench-page-shell';
@@ -1918,6 +1919,7 @@ export function Workbench({
                     <span>Layers</span>
                     <IconButton label="Hide layers" onClick={() => setPreviewLayersOpen(false)}><X size={13} /></IconButton>
                   </div>
+                  <div className={styles.previewLayersTree}>
                   <WorkspaceLayerTree
                     tree={activePreviewLayers}
                     selectedId={selection?.id ?? null}
@@ -1971,6 +1973,8 @@ export function Workbench({
                       void applyPreviewLayerPatch({ id, kind: 'remove-element' });
                     }}
                   />
+                  </div>
+                  <ProjectResources projectId={projectKey} readOnly={readOnly} />
                 </aside>
               )}
               <div className={styles.previewArea} data-fixed={fixedViewport || undefined} tabIndex={fixedViewport ? 0 : undefined} role={fixedViewport ? 'region' : undefined} aria-label={fixedViewport ? 'Preview viewport' : undefined}>
@@ -2170,7 +2174,7 @@ export function Workbench({
                 }} />
               </div>
             </div>}
-            <div className={styles.pageSwitcher}>
+            <div className={styles.pageSwitcher} style={!collapsed && panel === 'Visual Edit' && previewLayersOpen ? { insetInlineStart: 228 } : undefined}>
               <WorkbenchPageSwitcher pages={pageIndex?.pages ?? []} activePageId={pageId} canManage={pageShell.canManage && Boolean(pageIndex)}
                 loadState={pageShell.indexError ? { status: 'error', message: 'Could not load Pages.', onRetry: pageShell.retry }
                   : !pageIndex && !pageShell.ready ? { status: 'loading' } : undefined}

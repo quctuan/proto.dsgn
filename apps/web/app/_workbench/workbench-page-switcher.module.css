@@ -6,11 +6,12 @@
 }
 
 .root .trigger {
-  /* Same 36px height + 12px font as the Annotations footer actions so the
-     Pages trigger and the footer buttons align on one baseline/rail.
-     Pin a solid elevated dark pill so the label stays legible over light previews. */
-  block-size: 36px;
-  min-block-size: 36px;
+  /* Same 40px height as the annotation dock pill (30px buttons + 4px padding
+     + border) so the Pages trigger and the dock share one bottom baseline
+     over the preview. Pin a solid elevated dark pill so the label stays
+     legible over light previews. */
+  block-size: 40px;
+  min-block-size: 40px;
   max-inline-size: min(14rem, 100%);
   padding: 0 10px 0 12px;
   border: 1px solid var(--ui-border);
