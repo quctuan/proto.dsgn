@@ -93,6 +93,14 @@ describe('Pages switcher row hover + popup + primary label', () => {
     expect(switcherCss.replace(/\/\*[\s\S]*?\*\//g, '')).toMatch(
       /\.panel \.pageButton:active:not\(:disabled, \[aria-disabled='true'\]\)\s*\{[^}]*background:\s*transparent/,
     );
+    // Root-cause lock: row controls must be native buttons. The shared
+    // components <Button> paints its own light hover background, which is
+    // what produced the white box over just the Page name.
+    const switcherTsx = read('../../app/_workbench/workbench-page-switcher.tsx');
+    expect(switcherTsx).toContain('<button type="button" className={`${ui.control} ${styles.pageButton}`}');
+    expect(switcherTsx).not.toContain('<Button className={`${ui.control} ${styles.pageButton}`}');
+    expect(switcherTsx).not.toContain('styles.iconButton}`\n          aria-label={`Actions for');
+    expect(switcherTsx).toContain('<button ref={triggerRef} type="button" className={`${ui.button} ${styles.iconButton}`}');
   });
 
   it('sizes the panel to content and only scrolls the list', () => {

@@ -60,14 +60,14 @@ function PageActions({ page, busy, canMoveUp, canMoveDown, canArchive, onMove, o
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger asChild>
-        <Button ref={triggerRef} className={`${ui.button} ${ui.ghost} ${styles.iconButton}`}
+        <button ref={triggerRef} type="button" className={`${ui.button} ${styles.iconButton}`}
           aria-label={`Actions for ${page.name}`} title={`Actions for ${page.name}`} aria-disabled={busy || undefined}
           onPointerDown={event => { if (busy) event.preventDefault(); }}
           onKeyDown={event => {
             if (busy && ['Enter', ' ', 'ArrowDown'].includes(event.key)) event.preventDefault();
           }}>
           <DotsThreeIcon size={18} weight="bold" aria-hidden="true" />
-        </Button>
+        </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Content className={`${menuStyles.menu} ${styles.actionsMenu}`} align="end"
         sideOffset={4} collisionPadding={8} loop
@@ -427,7 +427,11 @@ export function WorkbenchPageSwitcher({
                   onDragStart={event => startDrag(event, page.pageId)} onDragEnd={endDrag}>
                   <DotsSixVerticalIcon size={18} aria-hidden="true" />
                 </span>}
-                <Button className={`${ui.control} ${styles.pageButton}`} aria-current={current ? 'page' : undefined}
+                {/* Native button on purpose: the shared components Button paints
+                    its own light hover background on this element, which broke
+                    the whole-row hover. The row owns every fill; this button
+                    only carries layout/typography via .pageButton. */}
+                <button type="button" className={`${ui.control} ${styles.pageButton}`} aria-current={current ? 'page' : undefined}
                   aria-disabled={busy || undefined} title={page.name} onClick={() => {
                     if (saving.current) return;
                     dismiss(true);
@@ -435,7 +439,7 @@ export function WorkbenchPageSwitcher({
                   }}>
                   <bdi className={styles.pageName}>{page.name}</bdi>
                   {current && <CheckIcon size={14} weight="bold" aria-hidden="true" />}
-                </Button>
+                </button>
                 {canManage && <PageActions page={page} busy={busy} canMoveUp={index > 0}
                   canMoveDown={index < activePages.length - 1} canArchive={activePages.length > 1}
                   onMove={offset => reorder(page.pageId, index + offset)}
