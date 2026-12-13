@@ -3359,7 +3359,7 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
     }
   });
 
-  app.get('/api/projects', async (_req, res) => {
+  app.get('/api/projects', async (req, res) => {
     try {
       const locations = await configuredProjectLocations();
       const latestRunStatuses = listLatestProjectRunStatuses(db);
@@ -3394,7 +3394,7 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
       // ever resolve to misses).
       /** @type {import('@open-design/contracts').ProjectsResponse} */
       const body = {
-        projects: listUnboundProjects(db)
+        projects: listUnboundProjects(db, { trash: req.query.trash === '1' })
           .filter((project: any) => projectVisibleForLocations(project, locations))
           .map((project: any) => ({
             ...project,
@@ -5240,6 +5240,9 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
       }
       if ('lastUserQueryAt' in patch) {
         return sendApiError(res, 400, 'BAD_REQUEST', 'recency is owned by accepted submissions');
+      }
+      if ('trashedAt' in patch && patch.trashedAt !== null && !(typeof patch.trashedAt === 'number' && Number.isFinite(patch.trashedAt) && patch.trashedAt > 0)) {
+        return sendApiError(res, 400, 'BAD_REQUEST', 'trashedAt must be a positive timestamp or null');
       }
       let patchProject = getProject(db, req.params.id);
       if (

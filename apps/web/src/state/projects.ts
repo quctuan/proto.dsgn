@@ -280,6 +280,7 @@ export async function listProjects(options?: {
   throwOnError?: boolean;
   workspaceContext?: WorkspaceCollabContext | null;
   workspaceView?: WorkspaceProjectListView;
+  trash?: boolean;
 }): Promise<Project[]> {
   const context = options?.workspaceContext ?? null;
   if (context) {
@@ -317,8 +318,9 @@ export async function listProjects(options?: {
   // `listWorkspaceProjectSummaries` below and carries the full wire identity
   // plus the requested view.
   try {
-    return await coalescedGet('local-projects', async () => {
-      const resp = await fetch('/api/projects');
+    const trashKey = options?.trash ? 'local-trash-projects' : 'local-projects';
+    return await coalescedGet(trashKey, async () => {
+      const resp = await fetch(options?.trash ? '/api/projects?trash=1' : '/api/projects');
       // Throw inside the coalesced run so a failed read is not cached — the next
       // caller/poll retries immediately (see coalesced-get.ts).
       if (!resp.ok) throw new Error(`projects ${resp.status}`);
@@ -1161,11 +1163,30 @@ export async function patchProject(
       );
     } else {
       evictCoalescedGet('local-projects');
+      evictCoalescedGet('local-trash-projects');
     }
     return json.project;
   } catch {
     return null;
   }
+}
+
+export async function trashProject(
+  id: string,
+  workspaceContext?: WorkspaceCollabContext | null,
+): Promise<Project> {
+  const trashed = await patchProject(id, { trashedAt: Date.now() }, workspaceContext);
+  if (!trashed) throw new Error('Could not move this project to Trash.');
+  return trashed;
+}
+
+export async function restoreProject(
+  id: string,
+  workspaceContext?: WorkspaceCollabContext | null,
+): Promise<Project> {
+  const restored = await patchProject(id, { trashedAt: null }, workspaceContext);
+  if (!restored) throw new Error('Could not restore this project.');
+  return restored;
 }
 
 /**

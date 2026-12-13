@@ -424,6 +424,9 @@ function migrate(db: SqliteDb): void {
   if (!cols.some((c: DbRow) => c.name === 'custom_instructions')) {
     db.exec(`ALTER TABLE projects ADD COLUMN custom_instructions TEXT`);
   }
+  if (!cols.some((c: DbRow) => c.name === 'trashed_at')) {
+    db.exec(`ALTER TABLE projects ADD COLUMN trashed_at INTEGER`);
+  }
   const needsRecencyColumn = !cols.some((c: DbRow) => c.name === 'last_user_query_at');
   const hasSubmissions = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='project_user_submissions'").get();
   if (needsRecencyColumn || !hasSubmissions) {
@@ -1176,6 +1179,7 @@ const PROJECT_COLS = `id, name, skill_id AS skillId,
   applied_plugin_snapshot_id AS appliedPluginSnapshotId,
   custom_instructions AS customInstructions,
   last_user_query_at AS lastUserQueryAt,
+  trashed_at AS trashedAt,
   created_at AS createdAt,
   updated_at AS updatedAt`;
 
@@ -1199,7 +1203,7 @@ export function listProjects(db: SqliteDb) {
  * needs the join. A project bound to ANY workspace — personal or team — is
  * someone's claimed resource and must not leak into a headerless read.
  */
-export function listUnboundProjects(db: SqliteDb) {
+export function listUnboundProjects(db: SqliteDb, options?: { trash?: boolean }) {
   const rows = db
     .prepare(
       `SELECT p.id, p.name, p.skill_id AS skillId,
@@ -1209,11 +1213,13 @@ export function listUnboundProjects(db: SqliteDb) {
               p.applied_plugin_snapshot_id AS appliedPluginSnapshotId,
               p.custom_instructions AS customInstructions,
               p.last_user_query_at AS lastUserQueryAt,
+              p.trashed_at AS trashedAt,
               p.created_at AS createdAt,
               p.updated_at AS updatedAt
          FROM projects p
          LEFT JOIN workspace_projects wp ON wp.project_id = p.id
         WHERE wp.project_id IS NULL
+          AND ${options?.trash ? 'p.trashed_at IS NOT NULL' : 'p.trashed_at IS NULL'}
         ORDER BY p.updated_at DESC`,
     )
     .all() as DbRow[];
@@ -2200,6 +2206,7 @@ export function updateProject(db: SqliteDb, id: string, patch: DbRow) {
             pending_prompt = ?,
             metadata_json = ?,
             custom_instructions = ?,
+            trashed_at = ?,
             updated_at = ?
       WHERE id = ?`,
   ).run(
@@ -2209,6 +2216,7 @@ export function updateProject(db: SqliteDb, id: string, patch: DbRow) {
     merged.pendingPrompt ?? null,
     merged.metadata ? JSON.stringify(merged.metadata) : null,
     merged.customInstructions ?? null,
+    merged.trashedAt ?? null,
     merged.updatedAt,
     id,
   );
@@ -2239,6 +2247,7 @@ function normalizeProject(row: DbRow) {
     customInstructions: row.customInstructions ?? undefined,
     createdAt: Number(row.createdAt),
     updatedAt: Number(row.updatedAt),
+    trashedAt: row.trashedAt == null ? null : Number(row.trashedAt),
     lastUserQueryAt: row.lastUserQueryAt == null ? null : Number(row.lastUserQueryAt),
   };
 }

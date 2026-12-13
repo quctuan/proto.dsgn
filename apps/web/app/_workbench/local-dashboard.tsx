@@ -9,11 +9,12 @@ import { FolderIcon } from '@phosphor-icons/react/dist/ssr/Folder';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
 import { PlusIcon } from '@phosphor-icons/react/dist/ssr/Plus';
 import { SparkleIcon } from '@phosphor-icons/react/dist/ssr/Sparkle';
+import { TrashIcon } from '@phosphor-icons/react/dist/ssr/Trash';
 import { XIcon } from '@phosphor-icons/react/dist/ssr/X';
 import type { WorkbenchProjectMutation, WorkbenchProjectSummary } from '@open-design/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ProtoWordmark } from '../../src/components/ProtoBrand';
-import { createProject, deleteProject, duplicateProject, listProjects, patchProject } from '../../src/state/projects';
+import { createProject, deleteProject, duplicateProject, listProjects, patchProject, restoreProject, trashProject } from '../../src/state/projects';
 import type { Project } from '../../src/types';
 import { AccountMenu } from './account-menu';
 import { probeCloudLocalBridge, readWorkbenchModel } from './agent-connection';
@@ -26,7 +27,7 @@ import { ContextContent, ContextMenu, DropdownContent, DropdownMenu } from './pr
 import { StarfieldButton } from './starfield-button';
 import styles from './cloud-entry.module.css';
 
-type LocalDashboardView = 'files' | 'recents';
+type LocalDashboardView = 'files' | 'recents' | 'trash';
 
 const LOCAL_USER_KEY = 'local';
 const ATLAS_ID = 'atlas';
@@ -35,6 +36,7 @@ interface LocalProjectItem {
   id: string;
   title: string;
   updatedAt: string;
+  trashedAt?: string;
   isSample?: boolean;
 }
 
@@ -44,6 +46,7 @@ function toSummary(item: LocalProjectItem): WorkbenchProjectSummary {
     title: item.title,
     entry_file: 'index.html',
     updated_at: item.updatedAt,
+    trashed_at: item.trashedAt ?? null,
   };
 }
 
@@ -57,6 +60,8 @@ export function LocalDashboard({
   onOpenAiAccounts: () => void;
 }) {
   const [projects, setProjects] = useState<Project[]>();
+  const [trashedProjects, setTrashedProjects] = useState<Project[]>();
+  const [trashLoad, setTrashLoad] = useState(0);
   const [view, setView] = useState<LocalDashboardView>('files');
   const [searchText, setSearchText] = useState('');
   const [selected, setSelected] = useState<string>();
@@ -119,6 +124,20 @@ export function LocalDashboard({
     void loadProjects();
   }, [loadProjects]);
 
+  const loadTrashProjects = useCallback(async () => {
+    try {
+      setTrashedProjects(await listProjects({ trash: true }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load Trash.');
+      setTrashedProjects([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (view !== 'trash') return;
+    void loadTrashProjects();
+  }, [view, trashLoad, loadTrashProjects]);
+
   const allItems = useMemo<LocalProjectItem[]>(() => {
     const userItems: LocalProjectItem[] = (projects ?? []).map((item) => ({
       id: item.id,
@@ -137,10 +156,22 @@ export function LocalDashboard({
     ];
   }, [projects, now]);
 
+  const trashItems = useMemo<LocalProjectItem[]>(() => (trashedProjects ?? []).map((item) => ({
+    id: item.id,
+    title: item.name || 'Untitled prototype',
+    updatedAt: item.updatedAt ? new Date(item.updatedAt).toISOString() : new Date().toISOString(),
+    trashedAt: item.trashedAt ? new Date(item.trashedAt).toISOString() : undefined,
+  })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [trashedProjects]);
+
   const recentIds = useMemo(() => readProjectRecents(LOCAL_USER_KEY), [projects]);
 
   const visibleItems = useMemo(() => {
     const query = searchText.trim();
+    if (view === 'trash') {
+      if (!query) return trashItems;
+      const needle = normalizeSearch(query);
+      return trashItems.filter((item) => normalizeSearch(item.title).includes(needle));
+    }
     if (query) {
       const needle = normalizeSearch(query);
       return allItems.filter((item) => normalizeSearch(item.title).includes(needle));
@@ -153,7 +184,7 @@ export function LocalDashboard({
       return ordered;
     }
     return allItems;
-  }, [allItems, searchText, view, recentIds]);
+  }, [allItems, trashItems, searchText, view, recentIds]);
 
   function openItem(item: LocalProjectItem) {
     recordProjectVisit(LOCAL_USER_KEY, item.id);
@@ -213,8 +244,32 @@ export function LocalDashboard({
     if (mutation.operation === 'delete') {
       await deleteProject(item.id);
       await loadProjects();
+      setTrashLoad((value) => value + 1);
       setSelected(undefined);
       setStatus('Project deleted.');
+      return;
+    }
+    if (mutation.operation === 'trash') {
+      await trashProject(item.id);
+      await loadProjects();
+      setSelected(undefined);
+      setStatus('Project moved to trash.');
+      return;
+    }
+    if (mutation.operation === 'restore') {
+      await restoreProject(item.id);
+      await loadProjects();
+      setTrashLoad((value) => value + 1);
+      setSelected(undefined);
+      setStatus('Project restored.');
+    }
+  }
+
+  async function runMutation(item: LocalProjectItem, mutation: WorkbenchProjectMutation) {
+    try {
+      await handleMutate(item, mutation);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not update this project.');
     }
   }
 
@@ -222,21 +277,29 @@ export function LocalDashboard({
     if (item.isSample) {
       return [[{ label: 'Open', action: () => openItem(item) }]];
     }
+    if (view === 'trash' || item.trashedAt) {
+      return [
+        [{ label: 'Restore', action: () => void runMutation(item, { operation: 'restore' }) }],
+        [{ label: 'Permanently delete', action: (anchor) => setMutationDialog({ item, operation: 'delete', anchor }), danger: true }],
+      ];
+    }
     return [
       [{ label: 'Open', action: () => openItem(item) }],
       [
         { label: 'Duplicate', action: () => void handleDuplicate(item) },
         { label: 'Rename', action: (anchor) => setMutationDialog({ item, operation: 'rename', anchor }) },
-        { label: 'Delete', action: (anchor) => setMutationDialog({ item, operation: 'delete', anchor }), danger: true },
+        { label: 'Move to trash', action: () => void runMutation(item, { operation: 'trash' }), danger: true },
       ],
     ];
   }
 
-  const heading = searchText.trim()
-    ? 'Search results'
-    : view === 'recents'
-      ? 'Recently viewed'
-      : 'Projects';
+  const heading = view === 'trash'
+    ? 'Trash'
+    : searchText.trim()
+      ? 'Search results'
+      : view === 'recents'
+        ? 'Recently viewed'
+        : 'Projects';
 
   return (
     <div className={`${styles.workspace} ${styles.dashboardTheme} ${styles.dashboard}`}>
@@ -311,6 +374,19 @@ export function LocalDashboard({
             <ClockIcon size={17} aria-hidden="true" />
             <span>Recents</span>
           </button>
+
+          <button
+            type="button"
+            className={styles.navItem}
+            aria-current={!searchText.trim() && view === 'trash' ? 'page' : undefined}
+            onClick={() => {
+              setSearchText('');
+              setView('trash');
+            }}
+          >
+            <TrashIcon size={17} aria-hidden="true" />
+            <span>Trash</span>
+          </button>
         </nav>
 
         <div className={styles.sidebarAccount}>
@@ -377,7 +453,7 @@ export function LocalDashboard({
           {status && <p className={styles.statusBox} role="status">{status}</p>}
           {error && <p className={styles.alertBox} role="alert">{error}</p>}
 
-          {!projects ? (
+          {!projects || (view === 'trash' && !trashedProjects) ? (
             <div className={styles.projectsGrid} role="status" aria-label="Loading projects">
               {[0, 1, 2].map((key) => (
                 <div key={key} className={styles.projectCard} aria-hidden="true">
@@ -390,7 +466,9 @@ export function LocalDashboard({
             <div className={styles.emptyCard} role="status">
               {searchText.trim()
                 ? 'No matching projects.'
-                : 'No recently viewed projects.'}
+                : view === 'trash'
+                  ? 'Trash is empty.'
+                  : 'No recently viewed projects.'}
             </div>
           ) : (
             <ul className={styles.projectsGrid} aria-label={heading}>
@@ -442,39 +520,82 @@ function LocalProjectCard({
 }) {
   const tile = useRef<HTMLLIElement>(null);
   const actionTrigger = useRef<HTMLButtonElement>(null);
+  const interactedOutside = useRef(false);
   const href = projectHref(item.id);
+  const trashed = Boolean(item.trashedAt);
   const actionLabel = `Actions for ${item.title}`;
+  const getCard = () => tile.current?.querySelector<HTMLElement>('[data-project-card]') ?? null;
+
+  const details = (
+    <>
+      <div className={styles.projectCover} aria-hidden="true">
+        {item.isSample ? <SparkleIcon size={28} weight="duotone" /> : <FileCodeIcon size={28} weight="duotone" />}
+      </div>
+      <span className={styles.projectCardInfo}>
+        <span className={styles.projectCardTop}>
+          <span className={styles.projectTitle} title={item.title}>{item.title}</span>
+          {!trashed && <ArrowUpRightIcon size={15} aria-hidden="true" className={styles.projectArrow} />}
+        </span>
+        <span className={styles.projectMeta}>
+          {item.isSample ? 'Sample prototype' : editedTime(item.updatedAt, now)}
+        </span>
+      </span>
+    </>
+  );
+
+  function keyboardMenu(event: React.KeyboardEvent<HTMLElement>) {
+    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+    event.preventDefault();
+    const { left, bottom } = event.currentTarget.getBoundingClientRect();
+    event.currentTarget.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true, cancelable: true, clientX: left, clientY: bottom,
+    }));
+  }
 
   return (
     <li ref={tile} className={styles.projectTile} data-selected={selected || undefined}>
       <ContextMenu.Root modal={false} onOpenChange={(open) => { if (open) onSelect(); }}>
         <ContextMenu.Trigger asChild>
-          <a
-            href={href}
-            data-project-card=""
-            className={styles.projectCard}
-            aria-label={item.title}
-            onClick={(event) => {
-              if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-              event.preventDefault();
-              onOpen();
-            }}
-          >
-            <div className={styles.projectCover} aria-hidden="true">
-              {item.isSample ? <SparkleIcon size={28} weight="duotone" /> : <FileCodeIcon size={28} weight="duotone" />}
-            </div>
-            <span className={styles.projectCardInfo}>
-              <span className={styles.projectCardTop}>
-                <span className={styles.projectTitle} title={item.title}>{item.title}</span>
-                <ArrowUpRightIcon size={15} aria-hidden="true" className={styles.projectArrow} />
-              </span>
-              <span className={styles.projectMeta}>
-                {item.isSample ? 'Sample prototype' : editedTime(item.updatedAt, now)}
-              </span>
-            </span>
-          </a>
+          {trashed ? (
+            <button
+              type="button"
+              data-project-card=""
+              className={styles.projectCard}
+              aria-pressed={selected}
+              aria-label={selected ? `${item.title}, selected` : item.title}
+              onClick={onSelect}
+              onKeyDown={keyboardMenu}
+            >
+              {details}
+            </button>
+          ) : (
+            <a
+              href={href}
+              data-project-card=""
+              className={styles.projectCard}
+              aria-label={selected ? `${item.title}, selected` : item.title}
+              onClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                event.preventDefault();
+                onOpen();
+              }}
+              onKeyDown={keyboardMenu}
+            >
+              {details}
+            </a>
+          )}
         </ContextMenu.Trigger>
-        <ContextContent aria-label={actionLabel}>
+        <ContextContent
+          aria-label={actionLabel}
+          onInteractOutside={() => { interactedOutside.current = true; }}
+          onCloseAutoFocus={(event) => {
+            if (!interactedOutside.current && document.activeElement === document.body) {
+              event.preventDefault();
+              getCard()?.focus({ preventScroll: true });
+            }
+            interactedOutside.current = false;
+          }}
+        >
           <ProjectMenuItems
             sections={sections}
             getAnchor={() => tile.current?.querySelector<HTMLElement>('[data-project-card]') ?? null}

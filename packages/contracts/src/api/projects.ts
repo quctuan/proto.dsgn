@@ -351,6 +351,8 @@ export interface Project {
   designSystemId: string | null;
   createdAt: number;
   updatedAt: number;
+  /** Epoch ms when the project was moved to Trash, or null when active. Trashed projects are excluded from the default project list and are only served by the trash view until restored or permanently deleted. */
+  trashedAt?: number | null;
   /** Latest accepted user send (including queued sends); independent of content activity. */
   lastUserQueryAt?: number | null;
   status?: ProjectStatusInfo;
