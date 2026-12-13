@@ -10,7 +10,7 @@ import { PlusIcon } from '@phosphor-icons/react/dist/ssr/Plus';
 import { TrashIcon } from '@phosphor-icons/react/dist/ssr/Trash';
 import { XIcon } from '@phosphor-icons/react/dist/ssr/X';
 import type { WorkbenchProjectMutation, WorkbenchProjectSummary } from '@open-design/contracts';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ProtoWordmark } from '../../src/components/ProtoBrand';
 import { createProject, deleteProject, duplicateProject, listProjects, patchProject, restoreProject, trashProject } from '../../src/state/projects';
 import type { Project } from '../../src/types';
@@ -21,6 +21,7 @@ import { ProjectMenuItems, type DashboardMenuItem } from './dashboard-menu';
 import { editedTime, projectHref } from './dashboard-project-card';
 import { initialFiles } from './fixture';
 import { LocalProjectCover, loadLocalFiles } from './local-project-cover';
+import { NewLocalProject } from './new-local-project';
 import { ProjectMutationDialog } from './project-mutation-dialog';
 import { fetchProjectFiles, writeProjectTextFile } from '../../src/providers/registry';
 import { SharePreview } from './share-preview';
@@ -68,8 +69,7 @@ export function LocalDashboard({
   const [view, setView] = useState<LocalDashboardView>('files');
   const [searchText, setSearchText] = useState('');
   const [selected, setSelected] = useState<string>();
-  const [creating, setCreating] = useState(false);
-  const [newName, setNewName] = useState('');
+  const [creatingProject, setCreatingProject] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
@@ -79,6 +79,15 @@ export function LocalDashboard({
   const [localAgentReady, setLocalAgentReady] = useState(false);
 
   const searchInput = useRef<HTMLInputElement>(null);
+  const newProjectButton = useRef<HTMLButtonElement>(null);
+  const restoreNewProjectFocus = useRef(false);
+
+  useEffect(() => {
+    if (!creatingProject && restoreNewProjectFocus.current) {
+      restoreNewProjectFocus.current = false;
+      newProjectButton.current?.focus();
+    }
+  }, [creatingProject]);
   const activeAgentId = readWorkbenchModel(false).agentId;
 
   useEffect(() => {
@@ -195,30 +204,6 @@ export function LocalDashboard({
   function openItem(item: LocalProjectItem) {
     recordProjectVisit(LOCAL_USER_KEY, item.id);
     navigateCloudLink(projectHref(item.id));
-  }
-
-  async function handleCreate(event: FormEvent) {
-    event.preventDefault();
-    const trimmed = newName.trim();
-    if (!trimmed || busy) return;
-    setBusy(true);
-    setError('');
-    setStatus('');
-    try {
-      const created = await createProject({
-        name: trimmed,
-        skillId: null,
-        designSystemId: null,
-      });
-      setNewName('');
-      setCreating(false);
-      recordProjectVisit(LOCAL_USER_KEY, created.project.id);
-      navigateCloudLink(projectHref(created.project.id));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not create project.');
-    } finally {
-      setBusy(false);
-    }
   }
 
   // The Atlas sample is fixture content, not a daemon project. Menu actions
@@ -388,6 +373,16 @@ export function LocalDashboard({
         ? 'Recently viewed'
         : 'Projects';
 
+  if (creatingProject) {
+    return <NewLocalProject
+      onBack={created => {
+        restoreNewProjectFocus.current = true;
+        setCreatingProject(false);
+        if (created) void loadProjects();
+      }}
+    />;
+  }
+
   return (
     <div className={`${styles.workspace} ${styles.dashboardTheme} ${styles.dashboard}`}>
       <aside className={styles.sidebar} aria-label="Project sidebar">
@@ -494,8 +489,9 @@ export function LocalDashboard({
             <span>Local workspace</span>
           </span>
           <StarfieldButton
+            ref={newProjectButton}
             disabled={busy}
-            onClick={() => setCreating((open) => !open)}
+            onClick={() => setCreatingProject(true)}
           >
             <PlusIcon size={17} aria-hidden="true" />
             <span>New project</span>
@@ -504,38 +500,6 @@ export function LocalDashboard({
 
         <div className={styles.dashboardBody}>
           <h1 id="local-dashboard-heading" className={styles.headingTitle}>{heading}</h1>
-
-          {creating && (
-            <form className={styles.createCard} onSubmit={(event) => void handleCreate(event)}>
-              <label htmlFor="local-project-name" className={styles.fieldLabel}>Project name</label>
-              <div className={styles.createRow}>
-                <input
-                  id="local-project-name"
-                  className={styles.input}
-                  placeholder="Checkout flow"
-                  required
-                  autoFocus
-                  maxLength={100}
-                  value={newName}
-                  onChange={(event) => setNewName(event.target.value)}
-                />
-                <button type="submit" className={styles.primaryCta} disabled={busy || !newName.trim()}>
-                  {busy ? 'Creating…' : 'Create'}
-                </button>
-                <button
-                  type="button"
-                  className={styles.ghostCta}
-                  disabled={busy}
-                  onClick={() => {
-                    setCreating(false);
-                    setNewName('');
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          )}
 
           {status && <p className={styles.statusBox} role="status">{status}</p>}
           {error && <p className={styles.alertBox} role="alert">{error}</p>}

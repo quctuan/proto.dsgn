@@ -27,6 +27,14 @@ vi.mock('../../src/providers/registry', () => ({
   ...registryApi,
   projectFileUrl: (id: string, name: string) => `/api/projects/${id}/files/${name}`,
 }));
+vi.mock('../../app/_workbench/new-local-project', () => ({
+  NewLocalProject: ({ onBack }: { onBack: (created: boolean) => void }) => (
+    <main aria-label="New project">
+      <h1>What do you want to build?</h1>
+      <button type="button" onClick={() => onBack(true)}>creation-back</button>
+    </main>
+  ),
+}));
 vi.mock('../../app/_workbench/share-preview', () => ({
   SharePreview: ({ project }: { project: string }) => (
     <div data-testid="share-dialog" data-project={project} role="dialog" aria-label="Share" />
@@ -86,6 +94,19 @@ class ImmediateIntersectionObserver {
 }
 
 describe('LocalDashboard project context menu', () => {
+  it('New project opens the agent creation page, not an inline name form', async () => {
+    render(<LocalDashboard onOpenAiAccounts={vi.fn()} />);
+    await screen.findByRole('link', { name: 'Checkout flow' });
+
+    fireEvent.click(screen.getByRole('button', { name: /New project/ }));
+    expect(await screen.findByRole('heading', { name: 'What do you want to build?' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Project name')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'creation-back' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Projects' })).toBeInTheDocument());
+  });
+
   it('shows a screenshot thumbnail captured from the project files, not the fallback icon', async () => {
     vi.stubGlobal('IntersectionObserver', ImmediateIntersectionObserver);
     try {
