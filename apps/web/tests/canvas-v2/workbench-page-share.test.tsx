@@ -62,3 +62,93 @@ it('preserves legacy project preview publishing for the Files dashboard', async 
   })));
   await screen.findByText('Preview link is ready.');
 });
+
+it('publishes, toggles live session, and revokes in local-first mode', async () => {
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const method = init?.method ?? 'GET';
+    if (url.startsWith('/api/workbench/share') && method === 'GET') {
+      return new Response(JSON.stringify({ session: null }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url === '/api/workbench/share' && method === 'POST') {
+      return new Response(JSON.stringify({
+        session: {
+          projectId: 'atlas',
+          pageId: null,
+          token: '11111111-1111-4111-8111-111111111111',
+          title: 'Atlas Field Guide',
+          entry: 'index.html',
+          revisionId: 4,
+          react: false,
+          liveEnabled: true,
+          relayState: 'live',
+          viewerCount: 2,
+          shareUrl: 'https://proto-dsgn-cloud.vercel.app/#share=11111111-1111-4111-8111-111111111111',
+          localUrl: '/#share=11111111-1111-4111-8111-111111111111',
+          cloudSyncState: 'synced',
+          cloudSnapshotUpdatedAt: '2026-12-13T10:20:00.000Z',
+          cloudSnapshotHash: 'abc',
+          cloudSyncError: null,
+          updatedAt: '2026-12-13T10:20:00.000Z',
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url === '/api/workbench/share' && method === 'PATCH') {
+      return new Response(JSON.stringify({
+        session: {
+          projectId: 'atlas',
+          pageId: null,
+          token: '11111111-1111-4111-8111-111111111111',
+          title: 'Atlas Field Guide',
+          entry: 'index.html',
+          revisionId: 4,
+          react: false,
+          liveEnabled: false,
+          relayState: 'offline',
+          viewerCount: 0,
+          shareUrl: 'https://proto-dsgn-cloud.vercel.app/#share=11111111-1111-4111-8111-111111111111',
+          localUrl: '/#share=11111111-1111-4111-8111-111111111111',
+          cloudSyncState: 'synced',
+          cloudSnapshotUpdatedAt: '2026-12-13T10:20:00.000Z',
+          cloudSnapshotHash: 'abc',
+          cloudSyncError: null,
+          updatedAt: '2026-12-13T10:20:00.000Z',
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.startsWith('/api/workbench/share') && method === 'DELETE') {
+      return new Response(JSON.stringify({ revoked: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ error: 'unexpected' }), { status: 404 });
+  });
+
+  try {
+    render(
+      <SharePreview
+        mode="local"
+        project="atlas"
+        projectTitle="Atlas Field Guide"
+        revision={4}
+        entry="index.html"
+        disabled={false}
+        files={{ 'index.html': '<html><body>Local v4</body></html>' }}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Publish v4' }));
+    await screen.findByText('Live link and cloud snapshot updated.');
+    expect(screen.getByText('Live · 2')).toBeInTheDocument();
+
+    const liveSwitch = screen.getByRole('switch', { name: 'Live session' });
+    expect(liveSwitch).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(liveSwitch);
+    await screen.findByText('Live session paused. Cloud snapshot stays available.');
+    expect(screen.getByRole('switch', { name: 'Live session' })).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke link' }));
+    await screen.findByText('Preview link revoked.');
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});

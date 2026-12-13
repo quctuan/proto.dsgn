@@ -27,6 +27,7 @@ const usage = `Usage:
   od page build <projectId> <pageId> (--prompt <text> | --prompt-file <path|->)
       [--agent <codex|claude|antigravity>] [--model <id>] [--reasoning <level>]
       [--service-tier <tier>]
+  od page share <projectId> [status|pause|resume|revoke] [--page <pageId>]
 
   --json                  Write JSON results and structured errors.
   --daemon-url <url>       Override the discovered daemon URL.
@@ -211,7 +212,7 @@ export async function runPage(argv: string[]) {
   const invalidArgs = (message: string) => new PageCliError('INVALID_PAGE_ARGS', message);
   try {
     if (action !== 'list' && action !== 'migrate' && action !== 'create' && action !== 'rename' && action !== 'reorder'
-      && action !== 'archive' && action !== 'restore' && action !== 'build') {
+      && action !== 'archive' && action !== 'restore' && action !== 'build' && action !== 'share') {
       throw invalidArgs(`Unknown Page subcommand: ${action}.`);
     }
     const string = { type: 'string' } as const;
@@ -224,6 +225,7 @@ export async function runPage(argv: string[]) {
         workspace: string,
         'workspace-member': string,
         name: string,
+        page: string,
         agent: string,
         prompt: string,
         'prompt-file': string,
@@ -235,6 +237,50 @@ export async function runPage(argv: string[]) {
     const [projectId, ...pageIds] = positionals;
     const [pageId] = pageIds;
     if (projectId !== 'atlas' && !isWorkbenchPageId(projectId)) throw invalidArgs('Pass a valid projectId.');
+    if (action === 'share') {
+      const shareOp = (pageIds[0] ?? 'status').trim();
+      if (shareOp !== 'status' && shareOp !== 'pause' && shareOp !== 'resume' && shareOp !== 'revoke') {
+        throw invalidArgs('Use status, pause, resume, or revoke for od page share.');
+      }
+      if (values.page !== undefined && !isWorkbenchPageId(values.page)) {
+        throw invalidArgs('Pass a valid --page UUID.');
+      }
+      const base = (await resolveDaemonUrl({ flagUrl: values['daemon-url'] ?? null })).replace(/\/$/, '');
+      const query = new URLSearchParams({ project: projectId, ...(values.page ? { page: values.page } : {}) });
+      const url = `${base}/api/workbench/share?${query}`;
+      let response: Response;
+      if (shareOp === 'status') {
+        response = await fetch(url, { redirect: 'error' });
+      } else if (shareOp === 'revoke') {
+        response = await fetch(url, { method: 'DELETE', redirect: 'error' });
+      } else {
+        response = await fetch(`${base}/api/workbench/share`, {
+          method: 'PATCH',
+          redirect: 'error',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            projectId,
+            pageId: values.page ?? null,
+            liveEnabled: shareOp === 'resume',
+          }),
+        });
+      }
+      if (!response.ok) throw await daemonError(response);
+      const data = await response.json() as {
+        revoked?: boolean;
+        session?: { shareUrl: string; relayState: string; cloudSyncState: string } | null;
+      };
+      const summary = shareOp === 'revoke'
+        ? (data.revoked ? 'Share link revoked.' : 'No active share link.')
+        : data.session
+          ? `${data.session.shareUrl}\t${data.session.relayState}\t${data.session.cloudSyncState}`
+          : 'Not shared.';
+      await new Promise<void>((resolve, reject) => process.stdout.write(
+        `${json ? JSON.stringify(data) : summary}\n`,
+        error => error ? reject(error) : resolve(),
+      ));
+      return;
+    }
     const expectedIds = action === 'list' || action === 'migrate' || action === 'create' ? 0 : 1;
     if (!pageIds.every(isWorkbenchPageId) || (action === 'reorder' ? pageIds.length === 0 : pageIds.length !== expectedIds)) {
       throw invalidArgs('Pass the required Page IDs.');

@@ -3,11 +3,13 @@ import {
   WORKBENCH_PAGE_LEGACY_COLLECTIONS,
   WORKBENCH_PAGE_REQUEST_BYTES,
   WORKBENCH_PROJECT_ARCHIVE_COLLECTIONS,
+  WORKBENCH_SHARE_MAX_HTML_BYTES,
   WorkbenchPageError,
   buildWorkbenchPageRunResult,
   isWorkbenchPageDocument,
   isWorkbenchPageId,
   isWorkbenchPageRunFile,
+  isWorkbenchShareToken,
   parseWorkbenchPageCommand,
   parseWorkbenchPageRunBase,
   parseWorkbenchPageRunTarget,
@@ -18,6 +20,8 @@ import {
   type WorkbenchPageRunResult,
   type WorkbenchPageRunTarget,
   type WorkbenchPageSnapshot,
+  type WorkbenchSharePublishRequest,
+  type WorkbenchShareToggleRequest,
   type WorkbenchSubscriptionAction,
 } from '@open-design/contracts';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
@@ -41,6 +45,7 @@ import {
 } from '../storage/workbench-pages.js';
 import { sendWorkbenchLocalConnection } from './workbench-local-connection.js';
 import { createWorkbenchSubscriptions, workbenchSubscriptionEnv } from './workbench-subscriptions.js';
+import { WorkbenchShareRelay } from '../workbench/share-relay.js';
 import {
   isValidBridgeChannel,
   WorkbenchCloudBridge,
@@ -147,7 +152,7 @@ export function requireWorkbenchBridgeRequest(req: Request, res: Response, next:
   if (trustedOrigin) {
     res.setHeader('Access-Control-Allow-Origin', trustedOrigin);
   }
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   res.setHeader('Access-Control-Allow-Private-Network', 'true');
   res.setHeader('Access-Control-Max-Age', '600');
@@ -1320,6 +1325,105 @@ export function registerWorkbenchLocalRoutes(
       return res.status(500).json({ error: 'Could not access local Workbench Pages.' });
     }
   }
+
+  const shareRelay = new WorkbenchShareRelay(dataDir);
+  void shareRelay.start();
+  const closeShareRelay = () => shareRelay.close();
+  process.once('exit', closeShareRelay);
+
+  app.get('/api/workbench/share', requireWorkbenchStateRequest, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to manage shares.' });
+    const projectId = typeof req.query.project === 'string' ? req.query.project.trim() : '';
+    const pageId = typeof req.query.page === 'string' && req.query.page.trim() ? req.query.page.trim() : null;
+    if (!projectId) {
+      return res.json({ sessions: await shareRelay.listSessions() });
+    }
+    if (!/^[a-z0-9_-]{1,128}$/i.test(projectId) || (pageId !== null && !isWorkbenchPageId(pageId))) {
+      return res.status(400).json({ error: 'Invalid share target.' });
+    }
+    const session = await shareRelay.getSession(projectId, pageId);
+    return res.json({ session });
+  });
+
+  app.post('/api/workbench/share', requireWorkbenchStateRequest, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to share previews.' });
+    const body = (req.body ?? {}) as Partial<WorkbenchSharePublishRequest>;
+    const projectId = typeof body.projectId === 'string' ? body.projectId.trim() : '';
+    const pageId = typeof body.pageId === 'string' && body.pageId.trim() ? body.pageId.trim() : null;
+    if (!/^[a-z0-9_-]{1,128}$/i.test(projectId) || (pageId !== null && !isWorkbenchPageId(pageId))) {
+      return res.status(400).json({ error: 'Invalid share target.' });
+    }
+    if (
+      typeof body.title !== 'string' ||
+      !body.title.trim() ||
+      typeof body.entry !== 'string' ||
+      !body.entry.trim() ||
+      typeof body.revisionId !== 'number' ||
+      !Number.isInteger(body.revisionId) ||
+      body.revisionId < 0 ||
+      typeof body.react !== 'boolean' ||
+      typeof body.html !== 'string' ||
+      !body.html.length
+    ) {
+      return res.status(400).json({ error: 'Invalid share snapshot payload.' });
+    }
+    if (Buffer.byteLength(body.html) > WORKBENCH_SHARE_MAX_HTML_BYTES) {
+      return res.status(413).json({ error: 'Published preview exceeds the 1.7 MB limit.' });
+    }
+    try {
+      const session = await shareRelay.publish({
+        projectId,
+        pageId,
+        title: body.title.trim(),
+        entry: body.entry.trim(),
+        revisionId: body.revisionId,
+        html: body.html,
+        react: body.react,
+        ...(typeof body.liveEnabled === 'boolean' ? { liveEnabled: body.liveEnabled } : {}),
+        ...(typeof body.cloudOrigin === 'string' ? { cloudOrigin: body.cloudOrigin } : {}),
+      });
+      return res.json({ session });
+    } catch (error) {
+      return res.status(500).json({ error: error instanceof Error ? error.message : 'Could not publish share preview.' });
+    }
+  });
+
+  app.patch('/api/workbench/share', requireWorkbenchStateRequest, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to update share status.' });
+    const body = (req.body ?? {}) as Partial<WorkbenchShareToggleRequest>;
+    const projectId = typeof body.projectId === 'string' ? body.projectId.trim() : '';
+    const pageId = typeof body.pageId === 'string' && body.pageId.trim() ? body.pageId.trim() : null;
+    if (!/^[a-z0-9_-]{1,128}$/i.test(projectId) || (pageId !== null && !isWorkbenchPageId(pageId)) || typeof body.liveEnabled !== 'boolean') {
+      return res.status(400).json({ error: 'Invalid live share toggle request.' });
+    }
+    const session = await shareRelay.toggleLive(projectId, pageId, body.liveEnabled);
+    if (!session) return res.status(404).json({ error: 'No active share link found for this project.' });
+    return res.json({ session });
+  });
+
+  app.delete('/api/workbench/share', requireWorkbenchStateRequest, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to revoke share links.' });
+    const projectId = typeof req.query.project === 'string' ? req.query.project.trim() : '';
+    const pageId = typeof req.query.page === 'string' && req.query.page.trim() ? req.query.page.trim() : null;
+    if (!/^[a-z0-9_-]{1,128}$/i.test(projectId) || (pageId !== null && !isWorkbenchPageId(pageId))) {
+      return res.status(400).json({ error: 'Invalid share target.' });
+    }
+    const result = await shareRelay.revoke(projectId, pageId);
+    return res.json(result);
+  });
+
+  app.get('/api/workbench/share-preview/:token', requireWorkbenchStateRequest, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const token = String(req.params.token ?? '').trim();
+    if (!isWorkbenchShareToken(token)) return res.status(404).json({ error: 'Preview not found.' });
+    const preview = await shareRelay.readLocalPreview(token);
+    if (!preview) return res.status(404).json({ error: 'Preview not found.' });
+    return res.json(preview);
+  });
 
   app.get('/api/workbench/pages', requireWorkbenchStateRequest, handlePages);
   app.post('/api/workbench/pages', requireWorkbenchStateRequest, handlePages);

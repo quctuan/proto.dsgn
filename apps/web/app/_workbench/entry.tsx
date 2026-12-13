@@ -13,6 +13,7 @@ import { Workbench, type Tab } from './workbench';
 const ProjectsApp = dynamic(() => import('../[[...slug]]/client-app').then(module => module.ClientApp), { ssr: false });
 
 const CloudEntry = dynamic(() => import('./cloud-entry').then(module => module.CloudWorkbenchEntry), { ssr: false });
+const SharedPreviewViewer = dynamic(() => import('./shared-preview-viewer').then(module => module.SharedPreviewViewer), { ssr: false });
 
 export function WorkbenchEntry() {
   const [route, setRoute] = useState<{ project: string | null; share: string | null; invite: string | null; projects: boolean; showFiles: boolean; tab: Tab; signin: boolean; localAgent: WorkbenchSubscriptionProvider | null }>();
@@ -41,19 +42,17 @@ export function WorkbenchEntry() {
         signin,
         localAgent: signin ? WORKBENCH_SUBSCRIPTION_PROVIDERS.find(id => id === params.get('agent')) ?? null : null,
       });
-      if (!cloudWorkbenchEnabled && !isDesktopWorkbench() && (signin || !alreadyOnboarded)) {
+      if (!cloudWorkbenchEnabled && !isDesktopWorkbench() && !new URLSearchParams(hash.slice(1)).get('share') && (signin || !alreadyOnboarded)) {
         setShowAiOnboarding(true);
       }
     }
     readRoute();
-    if (cloudWorkbenchEnabled || isDesktopWorkbench()) {
-      window.addEventListener('hashchange', readRoute);
-      window.addEventListener('popstate', readRoute);
-      return () => {
-        window.removeEventListener('hashchange', readRoute);
-        window.removeEventListener('popstate', readRoute);
-      };
-    }
+    window.addEventListener('hashchange', readRoute);
+    window.addEventListener('popstate', readRoute);
+    return () => {
+      window.removeEventListener('hashchange', readRoute);
+      window.removeEventListener('popstate', readRoute);
+    };
   }, []);
 
   function finishLocalOnboarding(preferredAgent: WorkbenchAgentId | null) {
@@ -84,6 +83,7 @@ export function WorkbenchEntry() {
     return <CloudEntry project={route.project} share={route.share} invite={route.invite} signin={route.signin}
       showFiles={route.showFiles} desktop={desktop} initialProvider={route.localAgent} />;
   }
+  if (route.share) return <SharedPreviewViewer token={route.share} />;
   if (route.projects) return <ProjectsApp />;
   if (showAiOnboarding) {
     return (

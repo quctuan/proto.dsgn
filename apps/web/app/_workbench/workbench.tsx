@@ -1822,8 +1822,17 @@ export function Workbench({
               } : undefined)}
             />
           )}
-          {cloud && <SharePreview project={projectKey} revision={revisionId} entry={currentFile} files={revision.files} pageId={pageIndex ? pageId ?? undefined : undefined}
-            disabled={!localLoaded || !snapshot?.entryFile || !currentFile || pageShell.archived} />}
+          <SharePreview
+            mode={cloud ? 'cloud' : 'local'}
+            project={projectKey}
+            projectTitle={pageShell.metadata?.name ?? projectTitle}
+            revision={revisionId}
+            entry={currentFile}
+            files={revision.files}
+            previewHtml={doc}
+            pageId={pageIndex ? pageId ?? undefined : undefined}
+            disabled={!localLoaded || !snapshot?.entryFile || !currentFile || pageShell.archived}
+          />
           {Object.keys(files).length > 0 && !pageShell.archived && <ExportMenu
             canExportFigma={true}
             projectTitle={pageShell.metadata?.name ?? projectTitle}

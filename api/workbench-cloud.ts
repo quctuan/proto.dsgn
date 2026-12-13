@@ -1,6 +1,12 @@
 import { bundlePreviewProject } from '@open-design/tailwind-ast-engine';
 import { getVercelOidcTokenSync } from '@vercel/oidc';
+import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  WORKBENCH_SHARE_MAX_HTML_BYTES,
+  isWorkbenchShareSecret,
+  isWorkbenchShareToken,
+} from '../packages/contracts/src/api/workbench-share.js';
 import {
   WORKBENCH_PAGE_ERRORS,
   WORKBENCH_PAGE_REQUEST_BYTES,
@@ -355,6 +361,43 @@ export default async function handler(req: Request, res: ServerResponse) {
       const preview = await rpc(env, 'proto_read_preview', { p_token: token });
       requireValue(preview, 'Preview not found.', 404);
       res.end(JSON.stringify(preview));
+      return;
+    }
+    if (action === 'live-share' && (method === 'POST' || method === 'DELETE')) {
+      const body = await readBody(req);
+      const { token, secret } = body;
+      requireValue(isWorkbenchShareToken(token) && isWorkbenchShareSecret(secret), 'Invalid live share credentials.');
+      const secretHash = createHash('sha256').update(secret).digest('hex');
+      if (method === 'DELETE') {
+        const revoked = await rpc<boolean>(env, 'proto_revoke_live_share', {
+          p_token: token,
+          p_secret_hash: secretHash,
+        });
+        res.end(JSON.stringify({ revoked: Boolean(revoked) }));
+        return;
+      }
+      const { title, entry, revisionId, html, react, hash, updatedAt } = body;
+      requireValue(typeof title === 'string' && title.trim().length > 0 && title.length <= 160, 'Invalid share title.');
+      requireValue(typeof entry === 'string' && entry.length > 0 && entry.length <= 160, 'Invalid share entry.');
+      requireValue(typeof revisionId === 'number' && Number.isInteger(revisionId) && revisionId >= 0, 'Invalid share revision.');
+      requireValue(typeof react === 'boolean', 'Invalid share mode.');
+      requireValue(typeof html === 'string' && html.length > 0 && Buffer.byteLength(html) <= WORKBENCH_SHARE_MAX_HTML_BYTES,
+        'Published preview exceeds the 1.7 MB limit.', 413);
+      const savedAt = await rpc<string>(env, 'proto_upsert_live_share', {
+        p_token: token,
+        p_secret_hash: secretHash,
+        p_snapshot: {
+          title: title.trim(),
+          entry,
+          revisionId,
+          html,
+          react,
+          hash: typeof hash === 'string' && hash.length <= 128 ? hash : createHash('sha256').update(html).digest('hex'),
+          updatedAt: typeof updatedAt === 'string' ? updatedAt : new Date().toISOString(),
+          mode: 'live-share',
+        },
+      });
+      res.end(JSON.stringify({ ok: true, token, updatedAt: savedAt }));
       return;
     }
 

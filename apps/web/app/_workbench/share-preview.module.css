@@ -1,0 +1,539 @@
+/* Proto Share trigger, modal dialog, and live viewer surface.
+ * Uses only neutral semantic roles from proto-ui.module.css; color is reserved
+ * for live/offline/error status marks. */
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--stroke, var(--ui-border));
+  border-radius: 7px;
+  background: var(--raised, var(--ui-popover));
+  color: var(--text, var(--ui-foreground));
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.trigger svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+@media (hover: hover) {
+  .trigger:hover:not(:disabled) {
+    background: var(--hover, var(--ui-accent));
+  }
+}
+
+.triggerLiveDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #22c55e;
+  flex: none;
+}
+
+.dialog {
+  composes: theme dialog from './proto-ui.module.css';
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font: 400 0.875rem/1.45 var(--proto-font-sans, var(--sans, 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif));
+}
+
+.dialog[open] {
+  display: grid;
+  gap: 16px;
+}
+
+.dialogHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dialogTitleGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dialogTitleIcon {
+  color: var(--ui-muted-foreground);
+  flex: none;
+}
+
+.dialogHeader h2 {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--ui-foreground);
+  text-wrap: balance;
+}
+
+.versionPill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-secondary);
+  color: var(--ui-muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.closeButton {
+  composes: control from './proto-ui.module.css';
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ui-muted-foreground);
+  cursor: pointer;
+  flex: none;
+}
+
+@media (hover: hover) {
+  .closeButton:hover:not(:disabled) {
+    background: var(--ui-accent);
+    color: var(--ui-foreground);
+  }
+}
+
+.closeButton:active:not(:disabled) {
+  background: var(--ui-pressed);
+}
+
+.body {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.sectionCard {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-secondary);
+}
+
+.settingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+}
+
+.settingLabelGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ui-foreground);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.settingLabelGroup svg {
+  color: var(--ui-muted-foreground);
+  flex: none;
+}
+
+.divider {
+  height: 1px;
+  background: var(--ui-border);
+}
+
+.metaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  font-size: 0.75rem;
+  color: var(--ui-muted-foreground);
+}
+
+.metaValue {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.metaValue svg {
+  flex: none;
+}
+
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 9999px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-background);
+  color: var(--ui-foreground);
+  font-size: 0.75rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.statusDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--ui-muted-foreground);
+  flex: none;
+}
+
+.statusDot[data-state='live'] {
+  background: #22c55e;
+}
+
+.statusDot[data-state='connecting'] {
+  background: #f59e0b;
+}
+
+.statusDot[data-state='error'] {
+  background: #ef4444;
+}
+
+.switch {
+  composes: control from './proto-ui.module.css';
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 36px;
+  height: 20px;
+  padding: 2px;
+  border-radius: 9999px;
+  border: 1px solid var(--ui-input);
+  background: var(--ui-background);
+  cursor: pointer;
+  flex: none;
+}
+
+.switch[aria-checked='true'] {
+  border-color: var(--ui-foreground);
+  background: var(--ui-foreground);
+}
+
+.switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.switchThumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--ui-muted-foreground);
+  transform: translateX(0);
+  transition: transform var(--ui-duration) ease-out, background-color var(--ui-duration) ease-out;
+}
+
+.switch[aria-checked='true'] .switchThumb {
+  background: var(--ui-background);
+  transform: translateX(16px);
+}
+
+.linkSection {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.linkHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fieldLabel {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--ui-muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.linkRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.linkInput {
+  composes: input from './proto-ui.module.css';
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 36px;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+}
+
+.iconAction {
+  composes: button outline from './proto-ui.module.css';
+  min-height: 36px;
+  padding-inline: 10px;
+  gap: 6px;
+  font-size: 0.8125rem;
+  flex: none;
+}
+
+.iconOnlyAction {
+  composes: button outline from './proto-ui.module.css';
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+  flex: none;
+}
+
+.skeletonCard {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-secondary);
+}
+
+.skeletonLine {
+  height: 12px;
+  border-radius: 4px;
+  background: var(--ui-accent);
+}
+
+.skeletonLineShort {
+  width: 48%;
+}
+
+.alertBox {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: var(--ui-radius);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.1);
+  color: var(--ui-destructive-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+.statusText {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--ui-muted-foreground);
+  line-height: 1.4;
+}
+
+.statusText:empty {
+  display: none;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ui-border);
+}
+
+.footerStart {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.footerEnd {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
+.primaryButton {
+  composes: button primary from './proto-ui.module.css';
+  min-height: 34px;
+  padding-inline: 14px;
+  font-size: 0.8125rem;
+}
+
+.secondaryButton {
+  composes: button outline from './proto-ui.module.css';
+  min-height: 34px;
+  padding-inline: 12px;
+  font-size: 0.8125rem;
+}
+
+.revokeButton {
+  composes: button ghost from './proto-ui.module.css';
+  min-height: 34px;
+  padding-inline: 10px;
+  font-size: 0.8125rem;
+  color: var(--ui-destructive-foreground);
+}
+
+@media (hover: hover) {
+  .revokeButton:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--ui-destructive-accent);
+    color: var(--ui-destructive-foreground);
+  }
+}
+
+.spin {
+  animation: shareSpin 900ms linear infinite;
+}
+
+@keyframes shareSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Guest Shared Preview Viewer ──────────────────────────────────────────── */
+
+.viewerShell {
+  composes: theme from './proto-ui.module.css';
+  display: grid;
+  grid-template-rows: auto 1fr;
+  height: 100dvh;
+  background: var(--ui-background);
+  color: var(--ui-foreground);
+  font-family: var(--proto-font-sans, var(--sans, 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif));
+}
+
+.viewerHeader {
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-background);
+  min-width: 0;
+}
+
+.viewerLeft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.viewerBrand {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ui-foreground);
+  text-decoration: none;
+  flex: none;
+}
+
+.viewerBrand:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+.viewerSlash {
+  color: var(--ui-muted-foreground);
+  flex: none;
+}
+
+.viewerTitle {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--ui-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.viewerRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.viewerFrame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #ffffff;
+}
+
+.viewerEmpty {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+}
+
+@media (pointer: coarse) {
+  .closeButton,
+  .iconAction,
+  .iconOnlyAction,
+  .primaryButton,
+  .secondaryButton,
+  .revokeButton {
+    min-height: 44px;
+  }
+
+  .closeButton,
+  .iconOnlyAction {
+    width: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switchThumb {
+    transition: none;
+  }
+
+  .spin {
+    animation: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .triggerLabel {
+    display: none;
+  }
+}

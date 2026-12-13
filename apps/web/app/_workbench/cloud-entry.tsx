@@ -17,9 +17,8 @@ import { WORKBENCH_SUBSCRIPTION_PROVIDERS, type WorkbenchProjectSummary as Proje
 import { ProtoWordmark } from '../../src/components/ProtoBrand';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { SvgParticles } from '../../src/components/SvgParticles';
-import { cloudConnection, cloudEndpoint, cloudError, cloudJson, cloudRequest, finishPasswordRecovery, passwordRecoveryUrl, protoCloudOrigin } from '../../src/runtime/workbench-cloud';
+import { cloudConnection, cloudJson, cloudRequest, finishPasswordRecovery, passwordRecoveryUrl, protoCloudOrigin } from '../../src/runtime/workbench-cloud';
 import { disconnectLocalCompanion, onLocalCompanionDisconnect } from '../../src/runtime/local-ai-companion';
-import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { probeCloudLocalBridge, readWorkbenchModel, storeWorkbenchModel } from './agent-connection';
 import { defaultWorkbenchModel, type WorkbenchAgentId } from './agent-options';
 import { followCloudLink, navigateCloudLink } from './cloud-navigation';
@@ -29,6 +28,7 @@ import { WorkspaceMenu, type DashboardMenuItem } from './dashboard-menu';
 import { DashboardProjectCard, projectHref } from './dashboard-project-card';
 import { ProjectMutationDialog } from './project-mutation-dialog';
 import { SharePreview } from './share-preview';
+import { SharedPreviewViewer } from './shared-preview-viewer';
 import { copyTextToClipboard } from './export-utils';
 import { StarfieldButton } from './starfield-button';
 import { readProjectRecents, recordProjectVisit } from './project-recents';
@@ -39,7 +39,6 @@ import { Workbench, type WorkbenchSource } from './workbench';
 import styles from './cloud-entry.module.css';
 
 type Workspace = { id: string; name: string; members?: { user_id: string; role: 'owner' | 'editor' | 'viewer' }[] };
-type Preview = { title: string; html: string; react: boolean };
 type Connection = { auth: SupabaseClient; aiAvailable: boolean; session: Session | null };
 const UpdateDialog = dynamic(() => import('../../src/components/UpdateDialog').then(module => module.UpdateDialog), { ssr: false });
 const UpdaterPopup = dynamic(() => import('../../src/components/UpdaterPopup').then(module => module.UpdaterPopup), { ssr: false });
@@ -65,7 +64,7 @@ export function CloudWorkbenchEntry({
   desktop?: boolean;
   initialProvider?: WorkbenchSubscriptionProvider | null | undefined;
 }) {
-  if (share) return <SharedPreview token={share} />;
+  if (share) return <SharedPreviewViewer token={share} />;
   return <>
     <CloudWorkspace project={project} invite={invite} signin={signin} showFiles={showFiles}
       desktop={desktop} initialProvider={initialProvider} />
@@ -920,7 +919,7 @@ function ProjectList({
           if (mutationDialog.anchor.isConnected) mutationDialog.anchor.focus();
           else document.getElementById('trash-tab')?.focus();
         }} />}
-      {share && <SharePreview project={share.project.id} revision={share.revision.id} entry={share.project.entry_file}
+      {share && <SharePreview project={share.project.id} projectTitle={share.project.title} revision={share.revision.id} entry={share.project.entry_file}
         files={share.revision.files} disabled={false} onClose={() => { setShare(undefined); share.anchor.focus(); }} />}
     </div>
   );
@@ -982,41 +981,5 @@ function CloudProjectEntry({
         <ProtoLoadingOverlay variant="fullscreen" label="Opening project…" />
       )}
     </WorkspaceShell>
-  );
-}
-
-function SharedPreview({ token }: { token: string }) {
-  const [state, setState] = useState<{ html: string; title: string; react: boolean }>();
-  const [error, setError] = useState('');
-  useEffect(() => {
-    const controller = new AbortController();
-    async function load() {
-      const response = await fetch(cloudEndpoint('preview', { token }), { cache: 'no-store', signal: controller.signal });
-      if (!response.ok) throw await cloudError(response);
-      const preview = await response.json() as Preview;
-      if (!controller.signal.aborted) {
-        setState({ ...preview, html: cloudPreviewDocument(preview.html, preview.react) });
-      }
-    }
-    void load().catch(cause => { if (!controller.signal.aborted) setError(message(cause)); });
-    return () => controller.abort();
-  }, [token]);
-  if (!state) {
-    return (
-      <WorkspaceShell>
-        {error ? <p className={styles.alertBox} role="alert">{error}</p> : <ProtoLoadingOverlay variant="fullscreen" label="Loading preview…" />}
-      </WorkspaceShell>
-    );
-  }
-  return (
-    <main className={styles.shared}>
-      <header className={styles.header}>
-        <a href="/" aria-label="proto.dsgn" className={styles.brandLink}>
-          <ProtoWordmark size={18} fontSize={15} />
-        </a>
-        <h1>{state.title}</h1>
-      </header>
-      <iframe title={state.title} srcDoc={state.html} sandbox={state.react ? 'allow-scripts' : ''} referrerPolicy="no-referrer" />
-    </main>
   );
 }
