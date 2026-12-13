@@ -1793,7 +1793,7 @@ export function Workbench({
     }}>
       <header className={styles.header}>
         <div className={styles.breadcrumb}>
-          <a href="/" onClick={cloud ? followCloudLink : undefined} aria-label="Dashboard" className={styles.brand}><ProtoWordmark size={19} fontSize={15} /></a>
+          <a href="/" onClick={followCloudLink} aria-label="Home" className={styles.brand}><ProtoWordmark size={19} fontSize={15} /></a>
           <span className={styles.slash}>/</span><strong>{projectTitle}</strong>
         </div>
         <div className={styles.headerActions}>
@@ -1815,7 +1815,7 @@ export function Workbench({
               activeAgentReady={agentConnection === 'ready'}
               onOpenAiAccounts={onOpenAiAccounts}
               homeHref={cloud ? '/?view=files' : '/'}
-              onHomeClick={cloud ? followCloudLink : undefined}
+              onHomeClick={followCloudLink}
               onSignOut={onSignOut ?? (supabase ? async () => {
                 const { error } = await supabase.auth.signOut({ scope: 'local' });
                 if (error) setNotice('Could not log out. Try again.');

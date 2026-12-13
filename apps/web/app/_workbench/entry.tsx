@@ -7,6 +7,7 @@ import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { cloudWorkbenchEnabled } from '../../src/runtime/workbench-cloud';
 import type { WorkbenchAgentId } from './agent-options';
 import { LOCAL_AI_ONBOARDED_KEY, LocalAiOnboarding } from './local-ai-onboarding';
+import { LocalDashboard } from './local-dashboard';
 import { ProjectWorkbenchEntry } from './project-entry';
 import { Workbench, type Tab } from './workbench';
 
@@ -15,7 +16,15 @@ const SharedPreviewViewer = dynamic(() => import('./shared-preview-viewer').then
 const ShareViewerLanding = dynamic(() => import('./shared-preview-viewer').then(module => module.ShareViewerLanding), { ssr: false });
 
 export function WorkbenchEntry() {
-  const [route, setRoute] = useState<{ project: string | null; share: string | null; projects: boolean; tab: Tab; signin: boolean; localAgent: WorkbenchSubscriptionProvider | null }>();
+  const [route, setRoute] = useState<{
+    project: string | null;
+    share: string | null;
+    projects: boolean;
+    demo: boolean;
+    tab: Tab;
+    signin: boolean;
+    localAgent: WorkbenchSubscriptionProvider | null;
+  }>();
   const [localOnboarded, setLocalOnboarded] = useState<boolean>(false);
   const [showAiOnboarding, setShowAiOnboarding] = useState<boolean>(false);
 
@@ -36,6 +45,7 @@ export function WorkbenchEntry() {
         project: params.get('project'),
         share,
         projects: /^\/projects(?:\/|$)/.test(pathname),
+        demo: /^\/workbench-demo(?:\/|$)/.test(pathname),
         tab: view === 'screens' ? 'Screens' : view === 'flow' || view === 'user-flow' ? 'User Flow' : 'Preview',
         signin,
         localAgent: signin ? WORKBENCH_SUBSCRIPTION_PROVIDERS.find(id => id === params.get('agent')) ?? null : null,
@@ -90,7 +100,18 @@ export function WorkbenchEntry() {
       />
     );
   }
-  return route.project
-    ? <ProjectWorkbenchEntry key={route.project} id={route.project} initialTab={route.tab} />
-    : <Workbench initialTab={route.tab} onOpenAiAccounts={() => setShowAiOnboarding(true)} />;
+  if (route.project === 'atlas' || (!route.project && route.demo)) {
+    return <Workbench initialTab={route.tab} onOpenAiAccounts={() => setShowAiOnboarding(true)} />;
+  }
+  if (route.project) {
+    return (
+      <ProjectWorkbenchEntry
+        key={route.project}
+        id={route.project}
+        initialTab={route.tab}
+        onOpenAiAccounts={() => setShowAiOnboarding(true)}
+      />
+    );
+  }
+  return <LocalDashboard onOpenAiAccounts={() => setShowAiOnboarding(true)} />;
 }

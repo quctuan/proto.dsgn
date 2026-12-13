@@ -3,6 +3,7 @@ import {
   Background, Controls, Handle, MarkerType, Position, ReactFlow,
   type Connection, type Edge, type Node, type NodeChange, type NodeProps, type NodePositionChange,
 } from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
 import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { GitBranchIcon as GitBranch } from '@phosphor-icons/react/dist/ssr/GitBranch';
 import { StackIcon as Layers } from '@phosphor-icons/react/dist/ssr/Stack';

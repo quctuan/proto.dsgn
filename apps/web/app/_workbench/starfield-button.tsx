@@ -43,16 +43,19 @@ function orbitPoint(turn: number, width: number, height: number, cornerRadius: n
 }
 
 function makePixels(width: number, height: number) {
-  const columns = Math.max(1, Math.floor(width / cellSize));
-  const rows = Math.max(1, Math.floor(height / cellSize));
-  const maxDistance = Math.hypot(width / 2, height / 2) || 1;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return [];
+  const safeWidth = Math.min(width, 1024);
+  const safeHeight = Math.min(height, 256);
+  const columns = Math.max(1, Math.min(256, Math.floor(safeWidth / cellSize)));
+  const rows = Math.max(1, Math.min(64, Math.floor(safeHeight / cellSize)));
+  const maxDistance = Math.hypot(safeWidth / 2, safeHeight / 2) || 1;
   return Array.from({ length: columns * rows }, (_, i) => {
     const x = ((i % columns) + 0.5 - columns / 2) * cellSize;
     const y = (Math.floor(i / columns) + 0.5 - rows / 2) * cellSize;
     const brightness = seed(i, 1) < 0.5 ? 0.5 + seed(i, 2) * 0.5 : 0.05 + seed(i, 3) * 0.18;
     return {
-      x: x + (width - pixelSize) / 2,
-      y: y + (height - pixelSize) / 2,
+      x: x + (safeWidth - pixelSize) / 2,
+      y: y + (safeHeight - pixelSize) / 2,
       brightness: brightness * (1 - 0.45 * Math.hypot(x, y) / maxDistance),
       speed: 0.6 + seed(i, 4) * 2.4,
       phase: seed(i, 5) * Math.PI * 2,
@@ -131,8 +134,12 @@ export const StarfieldButton = forwardRef<HTMLButtonElement, Props>(function Sta
     };
 
     const resize = () => {
-      width = canvas.clientWidth;
-      height = canvas.clientHeight;
+      const nextWidth = canvas.clientWidth;
+      const nextHeight = canvas.clientHeight;
+      if (!Number.isFinite(nextWidth) || !Number.isFinite(nextHeight) || nextWidth <= 0 || nextHeight <= 0) return;
+      if (nextWidth === width && nextHeight === height) return;
+      width = nextWidth;
+      height = nextHeight;
       radius = Math.max(0, parseFloat(getComputedStyle(ring).borderTopLeftRadius) - halfBorder);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.max(1, Math.floor(width * dpr));
@@ -148,7 +155,7 @@ export const StarfieldButton = forwardRef<HTMLButtonElement, Props>(function Sta
 
     resize();
     const observer = new ResizeObserver(resize);
-    observer.observe(canvas);
+    observer.observe(ring);
     const unsubscribe = reducedMotion ? reveal.on('change', () => paint(0)) : undefined;
     const ticker = reducedMotion ? undefined : animate(0, 1, {
       duration: 1,

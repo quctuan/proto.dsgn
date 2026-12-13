@@ -6,7 +6,15 @@ import { getProject, listConversations } from '../../src/state/projects';
 import { Workbench, type Tab, type WorkbenchSource } from './workbench';
 import styles from './workbench.module.css';
 
-export function ProjectWorkbenchEntry({ id, initialTab }: { id: string; initialTab: Tab }) {
+export function ProjectWorkbenchEntry({
+  id,
+  initialTab,
+  onOpenAiAccounts,
+}: {
+  id: string;
+  initialTab: Tab;
+  onOpenAiAccounts?: () => void;
+}) {
   const [source, setSource] = useState<WorkbenchSource>();
   const [error, setError] = useState('');
 
@@ -35,7 +43,7 @@ export function ProjectWorkbenchEntry({ id, initialTab }: { id: string; initialT
   }, [source]);
 
   return source ? (
-    <Workbench key={source.id} source={source} initialTab={initialTab} />
+    <Workbench key={source.id} source={source} initialTab={initialTab} onOpenAiAccounts={onOpenAiAccounts} />
   ) : (
     <main className={styles.shell}>
       <ProtoLoadingOverlay

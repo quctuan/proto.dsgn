@@ -49,9 +49,9 @@
 }
 .shell * { scrollbar-width: none; }
 .shell *::-webkit-scrollbar { display: none; }
-.shell button, .shell select, .shell input, .shell textarea { color: inherit; font: inherit; }
-.shell button { cursor: pointer; }
-.shell button:disabled { cursor: default; opacity: .48; }
+:where(.shell) :where(button, select, input, textarea) { color: inherit; font: inherit; }
+:where(.shell) button { cursor: pointer; }
+:where(.shell) button:disabled { cursor: default; opacity: .48; }
 .shell :is(button,a,input,textarea,select):not([data-focus-surface="parent"]):focus-visible { outline: 2px solid var(--ui-ring); outline-offset: 2px; }
 .shell svg { flex: none; }
 .header { height: 60px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 0 6px; }
@@ -64,8 +64,8 @@
 .presenceAvatar { width: 24px; height: 24px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 600; color: #ffffff; border: 2px solid var(--shell); margin-left: -6px; user-select: none; }
 .presenceAvatar:first-child { margin-left: 0; }
 .breadcrumb .presenceAvatar { flex: none; }
-.shell .button, .shell .iconButton, .shell .primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none; min-height: 32px; border: 1px solid var(--stroke); border-radius: 7px; background: var(--raised); padding: 0 9px; white-space: nowrap; }
-.shell .iconButton { position: relative; width: 32px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
+.shell .button, .shell .iconButton, .shell .primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none; height: 32px; min-height: 32px; box-sizing: border-box; border: 1px solid var(--stroke); border-radius: 7px; background: var(--raised); padding: 0 9px; white-space: nowrap; }
+.shell .iconButton { position: relative; width: 32px; height: 32px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
 .iconButton svg, .button svg, .tabs svg, .panelTabs svg, .quickActions svg, .artifact > svg { width: 15px; height: 15px; }
 .shell .button:hover:not(:disabled), .shell .iconButton:hover:not(:disabled) { background: var(--hover); }
 .shell .iconButton[aria-pressed="true"] { color: var(--ui-accent-foreground); background: var(--ui-accent); border-color: var(--ui-border); }

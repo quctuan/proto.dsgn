@@ -1,0 +1,507 @@
+'use client';
+
+import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
+import { ClockIcon } from '@phosphor-icons/react/dist/ssr/Clock';
+import { DotsThreeIcon } from '@phosphor-icons/react/dist/ssr/DotsThree';
+import { FileCodeIcon } from '@phosphor-icons/react/dist/ssr/FileCode';
+import { FileIcon } from '@phosphor-icons/react/dist/ssr/File';
+import { FolderIcon } from '@phosphor-icons/react/dist/ssr/Folder';
+import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
+import { PlusIcon } from '@phosphor-icons/react/dist/ssr/Plus';
+import { SparkleIcon } from '@phosphor-icons/react/dist/ssr/Sparkle';
+import { XIcon } from '@phosphor-icons/react/dist/ssr/X';
+import type { WorkbenchProjectMutation, WorkbenchProjectSummary } from '@open-design/contracts';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { ProtoWordmark } from '../../src/components/ProtoBrand';
+import { createProject, deleteProject, duplicateProject, listProjects, patchProject } from '../../src/state/projects';
+import type { Project } from '../../src/types';
+import { AccountMenu } from './account-menu';
+import { probeCloudLocalBridge, readWorkbenchModel } from './agent-connection';
+import { followCloudLink, navigateCloudLink } from './cloud-navigation';
+import { ProjectMenuItems, type DashboardMenuItem } from './dashboard-menu';
+import { editedTime, projectHref } from './dashboard-project-card';
+import { ProjectMutationDialog } from './project-mutation-dialog';
+import { readProjectRecents, recordProjectVisit } from './project-recents';
+import { ContextContent, ContextMenu, DropdownContent, DropdownMenu } from './proto-menu';
+import { StarfieldButton } from './starfield-button';
+import styles from './cloud-entry.module.css';
+
+type LocalDashboardView = 'files' | 'recents';
+
+const LOCAL_USER_KEY = 'local';
+const ATLAS_ID = 'atlas';
+
+interface LocalProjectItem {
+  id: string;
+  title: string;
+  updatedAt: string;
+  isSample?: boolean;
+}
+
+function toSummary(item: LocalProjectItem): WorkbenchProjectSummary {
+  return {
+    id: item.id,
+    title: item.title,
+    entry_file: 'index.html',
+    updated_at: item.updatedAt,
+  };
+}
+
+function normalizeSearch(value: string): string {
+  return value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+}
+
+export function LocalDashboard({
+  onOpenAiAccounts,
+}: {
+  onOpenAiAccounts: () => void;
+}) {
+  const [projects, setProjects] = useState<Project[]>();
+  const [view, setView] = useState<LocalDashboardView>('files');
+  const [searchText, setSearchText] = useState('');
+  const [selected, setSelected] = useState<string>();
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const [mutationDialog, setMutationDialog] = useState<{ item: LocalProjectItem; operation: 'rename' | 'delete'; anchor: HTMLElement }>();
+  const [now, setNow] = useState(Date.now);
+  const [localAgentReady, setLocalAgentReady] = useState(false);
+
+  const searchInput = useRef<HTMLInputElement>(null);
+  const activeAgentId = readWorkbenchModel(false).agentId;
+
+  useEffect(() => {
+    const previous = document.title;
+    document.title = 'Projects · proto.dsgn';
+    return () => { document.title = previous; };
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const check = () => {
+      void probeCloudLocalBridge(true)
+        .then(({ agents }) => {
+          if (active) {
+            setLocalAgentReady(agents.some((agent) => agent.id === activeAgentId && agent.available && agent.authStatus === 'ok'));
+          }
+        })
+        .catch(() => {
+          if (active) setLocalAgentReady(false);
+        });
+    };
+    check();
+    window.addEventListener('focus', check);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', check);
+    };
+  }, [activeAgentId]);
+
+  const loadProjects = useCallback(async () => {
+    try {
+      const list = await listProjects();
+      setProjects(list);
+      setError('');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load local projects.');
+      setProjects([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadProjects();
+  }, [loadProjects]);
+
+  const allItems = useMemo<LocalProjectItem[]>(() => {
+    const userItems: LocalProjectItem[] = (projects ?? []).map((item) => ({
+      id: item.id,
+      title: item.name || 'Untitled prototype',
+      updatedAt: item.updatedAt ? new Date(item.updatedAt).toISOString() : new Date().toISOString(),
+    }));
+    userItems.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return [
+      ...userItems,
+      {
+        id: ATLAS_ID,
+        title: 'Atlas Field Guide',
+        updatedAt: new Date(now).toISOString(),
+        isSample: true,
+      },
+    ];
+  }, [projects, now]);
+
+  const recentIds = useMemo(() => readProjectRecents(LOCAL_USER_KEY), [projects]);
+
+  const visibleItems = useMemo(() => {
+    const query = searchText.trim();
+    if (query) {
+      const needle = normalizeSearch(query);
+      return allItems.filter((item) => normalizeSearch(item.title).includes(needle));
+    }
+    if (view === 'recents') {
+      const ordered = recentIds.flatMap((id) => {
+        const found = allItems.find((item) => item.id === id);
+        return found ? [found] : [];
+      });
+      return ordered;
+    }
+    return allItems;
+  }, [allItems, searchText, view, recentIds]);
+
+  function openItem(item: LocalProjectItem) {
+    recordProjectVisit(LOCAL_USER_KEY, item.id);
+    navigateCloudLink(projectHref(item.id));
+  }
+
+  async function handleCreate(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = newName.trim();
+    if (!trimmed || busy) return;
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      const created = await createProject({
+        name: trimmed,
+        skillId: null,
+        designSystemId: null,
+      });
+      setNewName('');
+      setCreating(false);
+      recordProjectVisit(LOCAL_USER_KEY, created.project.id);
+      navigateCloudLink(projectHref(created.project.id));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not create project.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDuplicate(item: LocalProjectItem) {
+    if (busy || item.isSample) return;
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      await duplicateProject(item.id, { name: `${item.title} copy` });
+      await loadProjects();
+      setStatus('Project duplicated.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not duplicate project.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleMutate(item: LocalProjectItem, mutation: WorkbenchProjectMutation) {
+    setError('');
+    setStatus('');
+    if (mutation.operation === 'rename') {
+      const updated = await patchProject(item.id, { name: mutation.title });
+      if (!updated) throw new Error('Could not rename this project.');
+      await loadProjects();
+      setStatus('Project renamed.');
+      return;
+    }
+    if (mutation.operation === 'delete') {
+      await deleteProject(item.id);
+      await loadProjects();
+      setSelected(undefined);
+      setStatus('Project deleted.');
+    }
+  }
+
+  function itemSections(item: LocalProjectItem): DashboardMenuItem[][] {
+    if (item.isSample) {
+      return [[{ label: 'Open', action: () => openItem(item) }]];
+    }
+    return [
+      [{ label: 'Open', action: () => openItem(item) }],
+      [
+        { label: 'Duplicate', action: () => void handleDuplicate(item) },
+        { label: 'Rename', action: (anchor) => setMutationDialog({ item, operation: 'rename', anchor }) },
+        { label: 'Delete', action: (anchor) => setMutationDialog({ item, operation: 'delete', anchor }), danger: true },
+      ],
+    ];
+  }
+
+  const heading = searchText.trim()
+    ? 'Search results'
+    : view === 'recents'
+      ? 'Recently viewed'
+      : 'Projects';
+
+  return (
+    <div className={`${styles.workspace} ${styles.dashboardTheme} ${styles.dashboard}`}>
+      <aside className={styles.sidebar} aria-label="Project sidebar">
+        <a
+          href="/"
+          onClick={(event) => {
+            followCloudLink(event);
+            setSearchText('');
+            setView('files');
+          }}
+          aria-label="Proto home"
+          className={`${styles.brandLink} ${styles.sidebarBrand}`}
+        >
+          <ProtoWordmark size={20} fontSize={16} />
+        </a>
+
+        <nav className={styles.dashboardNav} aria-label="Projects">
+          <div className={styles.projectSearch} role="search">
+            <MagnifyingGlassIcon size={16} aria-hidden="true" />
+            <input
+              ref={searchInput}
+              type="search"
+              aria-label="Search projects"
+              placeholder="Search projects"
+              value={searchText}
+              onChange={(event) => setSearchText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && searchText) {
+                  event.preventDefault();
+                  setSearchText('');
+                }
+              }}
+            />
+            {searchText && (
+              <button
+                className={styles.clearSearch}
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setSearchText('');
+                  searchInput.current?.focus();
+                }}
+              >
+                <XIcon size={14} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className={styles.navItem}
+            aria-current={!searchText.trim() && view === 'files' ? 'page' : undefined}
+            onClick={() => {
+              setSearchText('');
+              setView('files');
+            }}
+          >
+            <FileIcon size={17} aria-hidden="true" />
+            <span>Projects</span>
+          </button>
+
+          <button
+            type="button"
+            className={styles.navItem}
+            aria-current={!searchText.trim() && view === 'recents' ? 'page' : undefined}
+            onClick={() => {
+              setSearchText('');
+              setView('recents');
+            }}
+          >
+            <ClockIcon size={17} aria-hidden="true" />
+            <span>Recents</span>
+          </button>
+        </nav>
+
+        <div className={styles.sidebarAccount}>
+          <AccountMenu
+            placement="sidebar"
+            userName="Local"
+            activeAgentId={activeAgentId}
+            activeAgentReady={localAgentReady}
+            onOpenAiAccounts={onOpenAiAccounts}
+          />
+        </div>
+      </aside>
+
+      <main className={styles.dashboardContent} aria-labelledby="local-dashboard-heading">
+        <header className={styles.dashboardTopbar}>
+          <span>
+            <FolderIcon size={16} aria-hidden="true" />
+            <span>Local workspace</span>
+          </span>
+          <StarfieldButton
+            disabled={busy}
+            onClick={() => setCreating((open) => !open)}
+          >
+            <PlusIcon size={17} aria-hidden="true" />
+            <span>New project</span>
+          </StarfieldButton>
+        </header>
+
+        <div className={styles.dashboardBody}>
+          <h1 id="local-dashboard-heading" className={styles.headingTitle}>{heading}</h1>
+
+          {creating && (
+            <form className={styles.createCard} onSubmit={(event) => void handleCreate(event)}>
+              <label htmlFor="local-project-name" className={styles.fieldLabel}>Project name</label>
+              <div className={styles.createRow}>
+                <input
+                  id="local-project-name"
+                  className={styles.input}
+                  placeholder="Checkout flow"
+                  required
+                  autoFocus
+                  maxLength={100}
+                  value={newName}
+                  onChange={(event) => setNewName(event.target.value)}
+                />
+                <button type="submit" className={styles.primaryCta} disabled={busy || !newName.trim()}>
+                  {busy ? 'Creating…' : 'Create'}
+                </button>
+                <button
+                  type="button"
+                  className={styles.ghostCta}
+                  disabled={busy}
+                  onClick={() => {
+                    setCreating(false);
+                    setNewName('');
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+
+          {status && <p className={styles.statusBox} role="status">{status}</p>}
+          {error && <p className={styles.alertBox} role="alert">{error}</p>}
+
+          {!projects ? (
+            <div className={styles.projectsGrid} role="status" aria-label="Loading projects">
+              {[0, 1, 2].map((key) => (
+                <div key={key} className={styles.projectCard} aria-hidden="true">
+                  <div className={styles.projectCover} />
+                  <div className={styles.projectSkeleton} />
+                </div>
+              ))}
+            </div>
+          ) : visibleItems.length === 0 ? (
+            <div className={styles.emptyCard} role="status">
+              {searchText.trim()
+                ? 'No matching projects.'
+                : 'No recently viewed projects.'}
+            </div>
+          ) : (
+            <ul className={styles.projectsGrid} aria-label={heading}>
+              {visibleItems.map((item) => (
+                <LocalProjectCard
+                  key={item.id}
+                  item={item}
+                  now={now}
+                  selected={selected === item.id}
+                  sections={itemSections(item)}
+                  onSelect={() => setSelected(item.id)}
+                  onOpen={() => openItem(item)}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
+      </main>
+
+      {mutationDialog && (
+        <ProjectMutationDialog
+          project={toSummary(mutationDialog.item)}
+          operation={mutationDialog.operation}
+          onSubmit={(mutation) => handleMutate(mutationDialog.item, mutation)}
+          onClose={() => {
+            setMutationDialog(undefined);
+            if (mutationDialog.anchor.isConnected) mutationDialog.anchor.focus();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function LocalProjectCard({
+  item,
+  now,
+  selected,
+  sections,
+  onSelect,
+  onOpen,
+}: {
+  item: LocalProjectItem;
+  now: number;
+  selected: boolean;
+  sections: DashboardMenuItem[][];
+  onSelect: () => void;
+  onOpen: () => void;
+}) {
+  const tile = useRef<HTMLLIElement>(null);
+  const actionTrigger = useRef<HTMLButtonElement>(null);
+  const href = projectHref(item.id);
+  const actionLabel = `Actions for ${item.title}`;
+
+  return (
+    <li ref={tile} className={styles.projectTile} data-selected={selected || undefined}>
+      <ContextMenu.Root modal={false} onOpenChange={(open) => { if (open) onSelect(); }}>
+        <ContextMenu.Trigger asChild>
+          <a
+            href={href}
+            data-project-card=""
+            className={styles.projectCard}
+            aria-label={item.title}
+            onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+              event.preventDefault();
+              onOpen();
+            }}
+          >
+            <div className={styles.projectCover} aria-hidden="true">
+              {item.isSample ? <SparkleIcon size={28} weight="duotone" /> : <FileCodeIcon size={28} weight="duotone" />}
+            </div>
+            <span className={styles.projectCardInfo}>
+              <span className={styles.projectCardTop}>
+                <span className={styles.projectTitle} title={item.title}>{item.title}</span>
+                <ArrowUpRightIcon size={15} aria-hidden="true" className={styles.projectArrow} />
+              </span>
+              <span className={styles.projectMeta}>
+                {item.isSample ? 'Sample prototype' : editedTime(item.updatedAt, now)}
+              </span>
+            </span>
+          </a>
+        </ContextMenu.Trigger>
+        <ContextContent aria-label={actionLabel}>
+          <ProjectMenuItems
+            sections={sections}
+            getAnchor={() => tile.current?.querySelector<HTMLElement>('[data-project-card]') ?? null}
+            primitives={ContextMenu}
+          />
+        </ContextContent>
+      </ContextMenu.Root>
+
+      <DropdownMenu.Root modal={false} onOpenChange={(open) => { if (open) onSelect(); }}>
+        <DropdownMenu.Trigger asChild>
+          <button
+            ref={actionTrigger}
+            type="button"
+            className={styles.projectActions}
+            aria-label={actionLabel}
+          >
+            <DotsThreeIcon size={18} weight="bold" aria-hidden="true" />
+          </button>
+        </DropdownMenu.Trigger>
+        <DropdownContent align="end" aria-label={actionLabel}>
+          <ProjectMenuItems
+            sections={sections}
+            getAnchor={() => actionTrigger.current}
+            primitives={DropdownMenu}
+          />
+        </DropdownContent>
+      </DropdownMenu.Root>
+    </li>
+  );
+}

@@ -7,15 +7,33 @@
 
 .root .trigger {
   /* Same 36px height + 12px font as the Annotations footer actions so the
-     Pages trigger and the footer buttons align on one baseline/rail. */
+     Pages trigger and the footer buttons align on one baseline/rail.
+     Pin a solid elevated dark pill so the label stays legible over light previews. */
   block-size: 36px;
   min-block-size: 36px;
   max-inline-size: min(14rem, 100%);
   padding: 0 10px 0 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-popover);
+  color: var(--ui-foreground);
+  box-shadow: 0 4px 16px #0006;
   font-size: 12px;
   font-weight: 600;
   line-height: 1.25;
   transform: none;
+}
+
+@media (hover: hover) {
+  .root .trigger:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--ui-accent);
+    color: var(--ui-foreground);
+  }
+}
+
+.root .trigger:is(:active, [data-state='open']):not(:disabled, [aria-disabled='true']) {
+  background: var(--ui-pressed);
+  color: var(--ui-foreground);
 }
 
 .triggerName {

@@ -439,6 +439,26 @@ export function SharePreview({
           </div>
         )}
 
+        {!initialLoading && !link && (
+          <div className={styles.sectionCard}>
+            <div className={styles.settingRow}>
+              <span className={styles.settingLabelGroup}>
+                <BroadcastIcon size={16} aria-hidden="true" />
+                <span>Live session</span>
+              </span>
+              <span className={styles.statusBadge}>
+                <span className={styles.statusDot} data-state="offline" aria-hidden="true" />
+                <span>Not shared</span>
+              </span>
+            </div>
+            <div className={styles.divider} role="separator" />
+            <div className={styles.metaRow}>
+              <span>Target</span>
+              <span className={styles.metaValue}>v{openedRevision} · {entry}</span>
+            </div>
+          </div>
+        )}
+
         {!initialLoading && mode === 'local' && localSession && (
           <div className={styles.sectionCard}>
             <div className={styles.settingRow}>

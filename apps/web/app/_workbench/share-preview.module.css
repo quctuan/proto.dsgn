@@ -7,7 +7,9 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
+  height: 32px;
   min-height: 32px;
+  box-sizing: border-box;
   padding: 0 11px;
   border: 1px solid var(--stroke, var(--ui-border));
   border-radius: 7px;
@@ -41,6 +43,7 @@
   composes: theme dialog from './proto-ui.module.css';
   box-sizing: border-box;
   width: min(440px, calc(100vw - 24px));
+  height: fit-content;
   max-height: calc(100dvh - 24px);
   margin: auto;
   padding: 16px;
@@ -51,7 +54,8 @@
 
 .dialog[open] {
   display: grid;
-  gap: 16px;
+  align-content: start;
+  gap: 14px;
 }
 
 .dialogHeader {
@@ -391,11 +395,20 @@
   font-size: 0.8125rem;
 }
 
+.dialog .primaryButton {
+  background: var(--ui-primary);
+  color: var(--ui-primary-foreground);
+}
+
 .secondaryButton {
   composes: button outline from './proto-ui.module.css';
   min-height: 34px;
   padding-inline: 12px;
   font-size: 0.8125rem;
+}
+
+.dialog .secondaryButton {
+  color: var(--ui-foreground);
 }
 
 .revokeButton {
@@ -407,7 +420,12 @@
 }
 
 @media (hover: hover) {
-  .revokeButton:hover:not(:disabled, [aria-disabled='true']) {
+  .dialog .primaryButton:hover:not(:disabled, [aria-disabled='true']) {
+    background: var(--ui-primary-hover);
+    color: var(--ui-primary-foreground);
+  }
+
+  .dialog .revokeButton:hover:not(:disabled, [aria-disabled='true']) {
     background: var(--ui-destructive-accent);
     color: var(--ui-destructive-foreground);
   }
