@@ -96,6 +96,9 @@ describe('Pages switcher row hover + popup + primary label', () => {
     // Root-cause lock: row controls must be native buttons. The shared
     // components <Button> paints its own light hover background, which is
     // what produced the white box over just the Page name.
+    // The current Page must have NO resting background (bold + check only);
+    // a fill appears exclusively on whole-row hover.
+    expect(decl(switcherCss, '.row[data-current]', 'background')).toBe('transparent');
     const switcherTsx = read('../../app/_workbench/workbench-page-switcher.tsx');
     expect(switcherTsx).toContain('<button type="button" className={`${ui.control} ${styles.pageButton}`}');
     expect(switcherTsx).not.toContain('<Button className={`${ui.control} ${styles.pageButton}`}');
