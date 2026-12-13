@@ -173,16 +173,39 @@ describe('LocalDashboard project context menu', () => {
     expect(screen.getByRole('menuitem', { name: 'Move to trash' })).toBeInTheDocument();
   });
 
-  it('Move to trash on the Atlas sample materializes it, then trashes the real project', async () => {
+  it('Move to trash on the Atlas sample materializes it once, trashes it, and hides the fixture card', async () => {
+    let materialized = false;
+    projectsApi.listProjects.mockImplementation(async (options?: { trash?: boolean }) => {
+      if (options?.trash) return materialized ? [{ ...SAMPLE, id: 'atlas-real', name: 'Atlas Field Guide', trashedAt: Date.now() }] : [];
+      return materialized ? [{ ...SAMPLE, id: 'atlas-real', name: 'Atlas Field Guide' }] : [{ ...SAMPLE }];
+    });
+    projectsApi.createProject.mockImplementation(async () => {
+      materialized = true;
+      return { project: { ...SAMPLE, id: 'atlas-real', name: 'Atlas Field Guide' } };
+    });
+    projectsApi.trashProject.mockImplementation(async () => {
+      // The real project leaves the active list; the dashboard must hide the
+      // fixture from its own state without waiting for a Trash load.
+      projectsApi.listProjects.mockImplementation(async (options?: { trash?: boolean }) =>
+        options?.trash
+          ? [{ ...SAMPLE, id: 'atlas-real', name: 'Atlas Field Guide', trashedAt: Date.now() }]
+          : [],
+      );
+      return { ...SAMPLE, id: 'atlas-real', trashedAt: Date.now() };
+    });
     render(<LocalDashboard onOpenAiAccounts={vi.fn()} />);
     const card = await screen.findByRole('link', { name: 'Atlas Field Guide' });
     fireEvent.contextMenu(card);
     await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Move to trash' })).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'Move to trash' }));
-    await waitFor(() => expect(projectsApi.createProject).toHaveBeenCalled());
     await waitFor(() => expect(projectsApi.trashProject).toHaveBeenCalledWith('atlas-real'));
+    expect(projectsApi.createProject).toHaveBeenCalledTimes(1);
     expect(registryApi.writeProjectTextFile).toHaveBeenCalledWith('atlas-real', 'index.html', expect.any(String));
+    // The fixture card is gone (marked stored) so a second click can't spawn
+    // another real copy; the materialized row now lives only in Trash.
+    await waitFor(() => expect(screen.queryAllByRole('link', { name: 'Atlas Field Guide' })).toHaveLength(0));
+    expect(window.localStorage.getItem('proto.dsgn:atlas-real-project')).toBe('atlas-real');
   });
 
   it('Share on a real project opens the share dialog with its files', async () => {

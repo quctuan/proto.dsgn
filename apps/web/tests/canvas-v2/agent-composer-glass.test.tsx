@@ -70,9 +70,10 @@ describe('AgentComposer glass surface', () => {
 
     fireEvent.focus(screen.getByLabelText('Message Agent'));
 
-    const beamStyles = Array.from(container.querySelectorAll('style')).map((node) => node.textContent ?? '').join('\n');
-    await waitFor(() => expect(container.querySelector('[data-beam][data-active]')).not.toBeNull());
-    expect(beamStyles).toContain('rgb(90, 200, 240)');
-    expect(beamStyles).toContain('rgb(50, 165, 220)');
+    // The glass box animates its own border beam (no library bloom layer on
+    // top of the glass backdrop-filter): focus marks the root active and the
+    // wrapper stays free of the library beam for this surface.
+    await waitFor(() => expect(container.querySelector('[data-glass][data-beam-active]')).not.toBeNull());
+    expect(container.querySelector('[data-beam][data-active]')).toBeNull();
   });
 });

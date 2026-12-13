@@ -34,6 +34,15 @@ type LocalDashboardView = 'files' | 'recents' | 'trash';
 
 const LOCAL_USER_KEY = 'local';
 const ATLAS_ID = 'atlas';
+const ATLAS_REAL_ID_KEY = 'proto.dsgn:atlas-real-project';
+
+function readAtlasRealId(): string | undefined {
+  try {
+    return window.localStorage.getItem(ATLAS_REAL_ID_KEY) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 interface LocalProjectItem {
   id: string;
@@ -65,6 +74,7 @@ export function LocalDashboard({
 }) {
   const [projects, setProjects] = useState<Project[]>();
   const [trashedProjects, setTrashedProjects] = useState<Project[]>();
+  const [atlasRealId, setAtlasRealId] = useState<string | undefined>(() => readAtlasRealId());
   const [trashLoad, setTrashLoad] = useState(0);
   const [view, setView] = useState<LocalDashboardView>('files');
   const [searchText, setSearchText] = useState('');
@@ -159,7 +169,12 @@ export function LocalDashboard({
       entryFile: item.metadata?.entryFile,
     }));
     userItems.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    return [
+    // Hide the fixture card once the sample has materialized into a real
+    // project (by id or by the stored mapping) — otherwise every menu action
+    // on the fixture would spawn another real copy.
+    const sampleMaterialized = atlasRealId !== undefined
+      || userItems.some((item) => item.title === 'Atlas Field Guide');
+    return sampleMaterialized ? userItems : [
       ...userItems,
       {
         id: ATLAS_ID,
@@ -168,7 +183,7 @@ export function LocalDashboard({
         isSample: true,
       },
     ];
-  }, [projects, now]);
+  }, [projects, now, trashedProjects, atlasRealId]);
 
   const trashItems = useMemo<LocalProjectItem[]>(() => (trashedProjects ?? []).map((item) => ({
     id: item.id,
@@ -220,6 +235,12 @@ export function LocalDashboard({
       const body = path.endsWith('.html') ? page(content) : content;
       const written = await writeProjectTextFile(projectId, path, body);
       if (!written) throw new Error(`Could not save the sample file ${path}.`);
+    }
+    setAtlasRealId(projectId);
+    try {
+      window.localStorage.setItem(ATLAS_REAL_ID_KEY, projectId);
+    } catch {
+      // Hiding the fixture also falls back to the materialized project title.
     }
     await loadProjects();
     return projectId;
@@ -434,19 +455,6 @@ export function LocalDashboard({
           <button
             type="button"
             className={styles.navItem}
-            aria-current={!searchText.trim() && view === 'files' ? 'page' : undefined}
-            onClick={() => {
-              setSearchText('');
-              setView('files');
-            }}
-          >
-            <FileIcon size={17} aria-hidden="true" />
-            <span>Projects</span>
-          </button>
-
-          <button
-            type="button"
-            className={styles.navItem}
             aria-current={!searchText.trim() && view === 'recents' ? 'page' : undefined}
             onClick={() => {
               setSearchText('');
@@ -455,6 +463,19 @@ export function LocalDashboard({
           >
             <ClockIcon size={17} aria-hidden="true" />
             <span>Recents</span>
+          </button>
+
+          <button
+            type="button"
+            className={styles.navItem}
+            aria-current={!searchText.trim() && view === 'files' ? 'page' : undefined}
+            onClick={() => {
+              setSearchText('');
+              setView('files');
+            }}
+          >
+            <FileIcon size={17} aria-hidden="true" />
+            <span>Projects</span>
           </button>
 
           <button
