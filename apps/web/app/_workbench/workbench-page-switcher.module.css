@@ -250,6 +250,18 @@
   margin-inline-end: 2px;
   background: transparent;
   color: var(--ui-muted-foreground);
+  opacity: 0;
+  transition: opacity var(--ui-duration, 120ms) ease-out, color var(--ui-duration, 120ms) ease-out;
+}
+
+.row:hover .iconButton,
+.panel .iconButton:focus-visible,
+.panel .iconButton[aria-expanded='true'] {
+  opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .panel .iconButton { opacity: 1; }
 }
 
 @media (hover: hover) {

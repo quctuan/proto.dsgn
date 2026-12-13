@@ -1,5 +1,6 @@
 .dialog.dialog { width: min(840px, 100vw - 32px); max-height: 88dvh; margin: auto; padding: 0; color-scheme: dark; font-size: 13px; }
 .dialog[data-kind=skill] { width: min(590px, 100vw - 32px); }
+.dialog[data-kind=connector] { width: min(620px, 100vw - 32px); }
 .dialog[open] { display: flex; flex-direction: column; }
 .dialog header, .dialog footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; gap: 10px; }
 .dialog header { border-bottom: 1px solid var(--ui-border); }

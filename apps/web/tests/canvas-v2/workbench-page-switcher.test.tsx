@@ -75,7 +75,7 @@ describe('WorkbenchPageSwitcher', () => {
     expect(trigger).toHaveFocus();
   });
 
-  it('keeps long names accessible and permits read-only selection', () => {
+  it('keeps long names accessible and permits read-only selection without showing Archived Pages', () => {
     const longName = 'Thanh toán ' + 'LongNameWithoutSpaces'.repeat(12);
     const { callbacks, trigger, open } = setup({ pages: [{ ...draft, name: longName }, checkout, archived], canManage: false });
     expect(trigger).toHaveAccessibleName(longName);
@@ -83,8 +83,7 @@ describe('WorkbenchPageSwitcher', () => {
     expect(panel.getByRole('button', { name: longName })).toHaveTextContent(longName);
     expect(panel.queryByRole('button', { name: 'New' })).toBeNull();
     expect(panel.queryByRole('button', { name: /Actions for/ })).toBeNull();
-    fireEvent.click(panel.getByText('Archived Pages'));
-    expect(panel.queryByRole('button', { name: /Restore/ })).toBeNull();
+    expect(panel.queryByText('Archived Pages')).toBeNull();
     fireEvent.click(panel.getByRole('button', { name: 'Checkout' }));
     expect(callbacks.onSelect).toHaveBeenCalledExactlyOnceWith('checkout');
   });
@@ -239,26 +238,10 @@ describe('WorkbenchPageSwitcher', () => {
     expect(within(actionMenu('Checkout')).getByRole('menuitem', { name: /Delete/ })).toHaveAttribute('aria-disabled', 'true');
   });
 
-  it.each([true, false])('restores with a replacement name when a conflict is detected locally (%s)', async local => {
-    const onRestore = vi.fn<WorkbenchPageSwitcherProps['onRestore']>()
-      .mockRejectedValueOnce(new Error('This name was just taken. Choose another name.'))
-      .mockResolvedValue(undefined);
-    if (local) onRestore.mockReset().mockResolvedValue(undefined);
-    const { open, update } = setup({ pages: local ? [draft, checkout, archived] : [draft, archived], onRestore });
-    const panel = open();
-    fireEvent.click(within(panel).getByText('Archived Pages'));
-    fireEvent.click(within(panel).getByRole('button', { name: 'Restore Checkout' }));
-    const input = await within(panel).findByRole('textbox', { name: 'Page name' });
-    expect(input).toHaveFocus();
-    expect(input).toHaveAccessibleDescription(local ? 'This name is already in use. Choose another name.' : 'This name was just taken. Choose another name.');
-    expect(input).toHaveValue('Checkout');
-    if (local) expect(onRestore).not.toHaveBeenCalled();
-    else expect(onRestore).toHaveBeenNthCalledWith(1, 'archived');
-    fireEvent.change(input, { target: { value: ' Previous checkout  ' } });
-    fireEvent.click(within(panel).getByRole('button', { name: 'Restore Page' }));
-    update({ pages: [draft, checkout, { ...archived, name: 'Previous checkout', archivedAt: null }] });
-    await waitFor(() => expect(input).not.toBeInTheDocument());
-    expect(onRestore).toHaveBeenLastCalledWith('archived', 'Previous checkout');
-    expect(panel).toHaveFocus();
+  it('does not render an Archived Pages section after deleting a page', () => {
+    const { open } = setup({ pages: [draft, checkout, archived] });
+    const panel = within(open());
+    expect(panel.queryByText('Archived Pages')).toBeNull();
+    expect(activeRows().map(row => row.textContent)).toEqual(['Draft', 'Checkout']);
   });
 });

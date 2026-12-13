@@ -340,10 +340,12 @@
   transition: opacity var(--ui-duration, 120ms) ease-out, color var(--ui-duration, 120ms) ease-out;
 }
 .frameItem:hover .frameActionButton,
-.frameItem:focus-within .frameActionButton,
-.frameItem[data-current="true"] .frameActionButton,
+.frameActionButton:focus-visible,
 .frameActionButton[aria-expanded="true"] {
   opacity: 1;
+}
+@media (pointer: coarse) {
+  .frameActionButton { opacity: 1; }
 }
 @media (hover: hover) {
   .frameActionButton:hover { color: var(--text); }

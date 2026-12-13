@@ -2375,7 +2375,17 @@ export function Workbench({
                   highlightWorkbenchTarget(frame, el && doc?.body.contains(el) && el !== doc.body ? el : null, 'hover');
                 }}
                 onOpenAnnotations={() => openPanel('Annotations')}
+                onCloseAnnotations={() => changePreviewMode('Interact')}
+                onClearAnnotations={() => {
+                  const ids = new Set(canvasAnnotations.map(item => item.id));
+                  setAnnotations(previous => previous.filter(item => !ids.has(item.id)));
+                  setActiveAnnotationId(null);
+                  setNotice('Cleared screen annotations');
+                }}
                 annotationOutputDetail={annotationOutputDetail}
+                onOutputDetailChange={setAnnotationOutputDetail}
+                annotationFrozen={annotationFrozen}
+                onToggleFreeze={setAnnotationFrozen}
                 annotations={canvasAnnotations}
                 activeAnnotationId={activeAnnotationId}
                 onSelectAnnotation={setActiveAnnotationId}

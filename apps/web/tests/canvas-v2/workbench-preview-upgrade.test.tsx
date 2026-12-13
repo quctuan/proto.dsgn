@@ -13,6 +13,7 @@ const registryApi = vi.hoisted(() => ({
 vi.mock('../../src/providers/registry', () => registryApi);
 
 import { AgentComposer } from '../../app/_workbench/agent-composer';
+import { FEATURED_CONNECTORS, McpConnectorsPanel } from '../../app/_workbench/mcp-connectors-panel';
 import { InspectBar, PreviewModes } from '../../app/_workbench/preview-modes';
 import { PreviewRouteMenu } from '../../app/_workbench/preview-route-menu';
 import { ResourceDialog } from '../../app/_workbench/resource-dialog';
@@ -180,5 +181,24 @@ describe('AgentComposer toolbar layout', () => {
     expect(screen.queryByRole('button', { name: /Select elements/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Annotate UI/i })).not.toBeInTheDocument();
     expect(screen.queryByText('Suggestion')).not.toBeInTheDocument();
+  });
+});
+
+describe('McpConnectorsPanel', () => {
+  it('lists Granola, Notion, Linear, Miro, Jira, and Mobbin with official remote HTTP endpoints and Add Custom', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ servers: [], templates: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    );
+    try {
+      render(<McpConnectorsPanel />);
+      for (const connector of FEATURED_CONNECTORS) {
+        expect(await screen.findByText(connector.label)).toBeInTheDocument();
+        expect(connector.url).toMatch(/^https:\/\//);
+      }
+      expect(screen.getByRole('button', { name: 'Add Custom' })).toBeInTheDocument();
+      expect(FEATURED_CONNECTORS.map((c) => c.id)).toEqual(['granola', 'notion', 'linear', 'miro', 'jira', 'mobbin']);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

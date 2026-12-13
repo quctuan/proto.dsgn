@@ -4,17 +4,21 @@ import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
 import { CheckCircleIcon as CircleCheck } from '@phosphor-icons/react/dist/ssr/CheckCircle';
 import { CopyIcon as Copy } from '@phosphor-icons/react/dist/ssr/Copy';
 import { ArrowSquareOutIcon as ExternalLink } from '@phosphor-icons/react/dist/ssr/ArrowSquareOut';
+import { EyeIcon as Eye } from '@phosphor-icons/react/dist/ssr/Eye';
+import { EyeSlashIcon as EyeOff } from '@phosphor-icons/react/dist/ssr/EyeSlash';
 import { FolderIcon as Folder } from '@phosphor-icons/react/dist/ssr/Folder';
 import { HandIcon as Hand } from '@phosphor-icons/react/dist/ssr/Hand';
 import { StackIcon as Layers } from '@phosphor-icons/react/dist/ssr/Stack';
-import { ChatTextIcon as MessageSquareCode } from '@phosphor-icons/react/dist/ssr/ChatText';
 import { MinusIcon as Minus } from '@phosphor-icons/react/dist/ssr/Minus';
 import { CursorIcon as MousePointer2 } from '@phosphor-icons/react/dist/ssr/Cursor';
+import { PauseIcon as Pause } from '@phosphor-icons/react/dist/ssr/Pause';
 import { PencilSimpleIcon as Pencil } from '@phosphor-icons/react/dist/ssr/PencilSimple';
+import { PlayIcon as Play } from '@phosphor-icons/react/dist/ssr/Play';
 import { PlusIcon as Plus } from '@phosphor-icons/react/dist/ssr/Plus';
 import { ArrowBendUpRightIcon as Redo2 } from '@phosphor-icons/react/dist/ssr/ArrowBendUpRight';
 import { ArrowClockwiseIcon as RotateCw } from '@phosphor-icons/react/dist/ssr/ArrowClockwise';
 import { SelectionIcon as ScanLine } from '@phosphor-icons/react/dist/ssr/Selection';
+import { SlidersHorizontalIcon as Settings2 } from '@phosphor-icons/react/dist/ssr/SlidersHorizontal';
 import { SquareIcon as Square } from '@phosphor-icons/react/dist/ssr/Square';
 import { TrashIcon as Trash2 } from '@phosphor-icons/react/dist/ssr/Trash';
 import { TextTIcon as Type } from '@phosphor-icons/react/dist/ssr/TextT';
@@ -45,6 +49,7 @@ import { FigmaMark } from './figma-mark';
 import { prepareFigmaFrame } from './figma-export';
 import { ViewportPicker, viewportPreset, type ViewportId } from './viewport-picker';
 import styles from './screens-board.module.css';
+import annStyles from '../../src/annotations/Annotations.module.css';
 import { loadLocalState, saveLocalState } from './local-state';
 import { useWorkbenchPageDraft } from './use-workbench-pages';
 import type { PageContentFence, WorkbenchPageDocumentBinding } from './workbench-pages-client';
@@ -190,7 +195,12 @@ type Props = {
   onPreview: (screen: Screen) => void;
   annotationRequest: { tool: 'select' | 'comment' } | null;
   onOpenAnnotations: () => void;
+  onCloseAnnotations?: () => void;
+  onClearAnnotations?: () => void;
   annotationOutputDetail: AnnotationOutputDetail;
+  onOutputDetailChange?: (detail: AnnotationOutputDetail) => void;
+  annotationFrozen?: boolean;
+  onToggleFreeze?: (frozen: boolean) => void;
   visualEdit: boolean;
   onStorageError: (collection: string, error?: unknown, pageScope?: string) => void;
   onVisualTool: (enabled: boolean) => void;
@@ -228,7 +238,7 @@ export function ScreensBoard(props: Props) {
   return <ScreensBoardContent key={props.pageAdapter?.scopeKey} {...props} />;
 }
 
-function ScreensBoardContent({ isolated = false, files, screens, active: boardVisible, projectKey, groupName, baseHref, revision, screen, onSelect, onPreview, annotationRequest, onStorageError, onOpenAnnotations, annotationOutputDetail, visualEdit: editMode, onVisualTool, onVisualToolExit, onVisualPick, onVisualHover, annotations = [], activeAnnotationId = null, onSelectAnnotation, onCreateAnnotation, pageAdapter, topRightControls }: Props) {
+function ScreensBoardContent({ isolated = false, files, screens, active: boardVisible, projectKey, groupName, baseHref, revision, screen, onSelect, onPreview, annotationRequest, onStorageError, onOpenAnnotations, onCloseAnnotations, onClearAnnotations, annotationOutputDetail, onOutputDetailChange, annotationFrozen = false, onToggleFreeze, visualEdit: editMode, onVisualTool, onVisualToolExit, onVisualPick, onVisualHover, annotations = [], activeAnnotationId = null, onSelectAnnotation, onCreateAnnotation, pageAdapter, topRightControls }: Props) {
   const [history, setHistory] = useState(() => ({ past: [] as Board[], board: createBoard(screens, groupName), future: [] as Board[] }));
   const { board } = history;
   const [writer] = useState(() => createLayoutWriter(pageAdapter?.base));
@@ -252,6 +262,8 @@ function ScreensBoardContent({ isolated = false, files, screens, active: boardVi
   };
   const [reactBoardDocs, setReactBoardDocs] = useState<Record<string, string>>({});
   const [annHover, setAnnHover] = useState<{ screen: Screen; x: number; y: number; width: number; height: number; label: string } | null>(null);
+  const [markersHidden, setMarkersHidden] = useState(false);
+  const [annSettingsOpen, setAnnSettingsOpen] = useState(false);
   const annDragRef = useRef<{ screen: Screen; pointer: number; start: Point } | null>(null);
   const [annMarquee, setAnnMarquee] = useState<{ screen: Screen; x: number; y: number; width: number; height: number } | null>(null);
   useEffect(() => {
@@ -1335,7 +1347,7 @@ function ScreensBoardContent({ isolated = false, files, screens, active: boardVi
                   {effectiveTool === 'comment' && annMarquee?.screen === key && (
                     <div className={styles.annMarquee} style={{ left: annMarquee.x, top: annMarquee.y, width: annMarquee.width, height: annMarquee.height }} />
                   )}
-                  {annotations.map((item, idx) => {
+                  {!markersHidden && annotations.map((item, idx) => {
                     const isActive = item.id === activeAnnotationId;
                     const matches = pageAdapter && item.frameId ? item.frameId === identity.frameId
                       : item.target.filePath === file && (!pageAdapter || !item.screen || item.screen === key || item.screen === identity.screenId);
@@ -1450,26 +1462,90 @@ function ScreensBoardContent({ isolated = false, files, screens, active: boardVi
       {!draft && effectiveTool === 'text' && <span className={styles.hint} role="status">Click anywhere to type text</span>}
       {!draft && effectiveTool === 'section' && <span className={styles.hint} role="status">Click or drag to create a section</span>}
     </div>
-    {canAnnotate && <div className={styles.annotationTools} role="group" aria-label="Annotation tools">
-      {annotationActive && <AnnotationCopyButton annotations={annotations} detail={annotationOutputDetail} />}
-      <Button
-        ref={annotateButton}
-        type="button"
-        variant="ghost"
-        size="sm"
-        className={styles.annotationToggle}
-        aria-label={annotationActive ? 'Exit annotation mode' : 'Annotation'}
-        title={annotationActive ? 'Exit annotation mode (Esc)' : 'Annotation (C)'}
-        aria-pressed={annotationActive}
-        onClick={() => {
-          const next = annotationActive ? 'select' : 'comment';
-          chooseTool(next);
-          if (next === 'comment') focusCanvas();
-        }}
-      >
-        {annotationActive ? <X size={15} aria-hidden="true" /> : <><MessageSquareCode size={15} aria-hidden="true" /> Annotation</>}
-      </Button>
-    </div>}
+    {canAnnotate && annotationActive && <>
+      {annSettingsOpen && (
+        <div className={`${annStyles.settingsPopover} ${styles.annotationSettings}`} role="dialog" aria-label="Annotation settings">
+          <div className={annStyles.settingsSection}>
+            <span className={annStyles.settingsLabel}>Output Detail</span>
+            <div className={annStyles.formatGrid} role="group" aria-label="Output detail">
+              {([
+                ['compact', 'Compact'],
+                ['standard', 'Standard'],
+                ['detailed', 'Detailed'],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={annotationOutputDetail === id}
+                  className={annStyles.formatBtn}
+                  onClick={() => onOutputDetailChange?.(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      <div className={`${annStyles.dockBottomRight} ${styles.annotationDock}`} role="group" aria-label="Annotation tools">
+        <button
+          type="button"
+          className={`${annStyles.dockIconBtn} ${annStyles.dockIconBtnFreeze}`}
+          aria-pressed={annotationFrozen}
+          aria-label={annotationFrozen ? 'Resume animations' : 'Freeze animations'}
+          title={annotationFrozen ? 'Resume animations' : 'Pause / Freeze animations'}
+          onClick={() => onToggleFreeze?.(!annotationFrozen)}
+        >
+          {annotationFrozen ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
+        </button>
+        <button
+          type="button"
+          className={annStyles.dockIconBtn}
+          aria-pressed={markersHidden}
+          aria-label={markersHidden ? 'Show annotation markers' : 'Hide annotation markers'}
+          title={markersHidden ? 'Show markers' : 'Hide markers'}
+          onClick={() => setMarkersHidden(v => !v)}
+        >
+          {markersHidden ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+        </button>
+        <AnnotationCopyButton annotations={annotations} detail={annotationOutputDetail} />
+        <button
+          type="button"
+          className={annStyles.dockIconBtn}
+          disabled={!onClearAnnotations || annotations.length === 0}
+          aria-label="Clear all annotations"
+          title="Clear all annotations"
+          onClick={() => onClearAnnotations?.()}
+        >
+          <Trash2 size={15} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className={annStyles.dockIconBtn}
+          aria-pressed={annSettingsOpen}
+          aria-label="Annotation settings"
+          title="Output format settings"
+          onClick={() => setAnnSettingsOpen(v => !v)}
+        >
+          <Settings2 size={14} aria-hidden="true" />
+        </button>
+        <span className={annStyles.dockDivider} aria-hidden="true" />
+        <button
+          ref={annotateButton}
+          type="button"
+          className={annStyles.dockIconBtn}
+          aria-label="Exit UI annotation mode"
+          title="Exit annotation mode (Esc)"
+          onClick={() => {
+            setAnnSettingsOpen(false);
+            chooseTool('select');
+            onCloseAnnotations?.();
+          }}
+        >
+          <X size={14} aria-hidden="true" />
+        </button>
+      </div>
+    </>}
     {annotationActive && draft?.kind === 'comment' && composerPosition && (
       <AnnotationComposer
         anchor={composerPosition}

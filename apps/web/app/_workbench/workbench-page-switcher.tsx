@@ -204,7 +204,6 @@ export function WorkbenchPageSwitcher({
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  const archivedSummaryRef = useRef<HTMLElement>(null);
   const actionOpener = useRef<HTMLButtonElement | null>(null);
   const actionPageId = useRef<string | null>(null);
   const focusAfterSave = useRef<'action' | 'panel' | null>(null);
@@ -217,7 +216,6 @@ export function WorkbenchPageSwitcher({
 
   const orderedPages = [...pages].sort((a, b) => a.position - b.position);
   const activePages = orderedPages.filter(page => page.archivedAt === null);
-  const archivedPages = orderedPages.filter(page => page.archivedAt !== null);
   const activePage = activePages.find(page => page.pageId === activePageId);
   const triggerLabel = activePage?.name ?? 'Pages';
   const archivePage = canManage ? archive : null;
@@ -301,7 +299,7 @@ export function WorkbenchPageSwitcher({
       ? panelRef.current?.querySelector<HTMLButtonElement>(`button[data-page-actions="${CSS.escape(actionPageId.current)}"]`)
       : null;
     if (byPage?.isConnected) byPage.focus();
-    else (archivedSummaryRef.current ?? panelRef.current)?.focus();
+    else panelRef.current?.focus();
   }
 
   function startEdit(next: NameEdit, name: string, opener: HTMLButtonElement | null, error = '') {
@@ -394,21 +392,6 @@ export function WorkbenchPageSwitcher({
     setEdit(null);
     setFormError('');
     returnToAction();
-  }
-
-  function restore(page: WorkbenchPageSwitcherPage, opener: HTMLButtonElement) {
-    if (hasName(activePages, page.name.trim())) {
-      startEdit({ kind: 'restore', pageId: page.pageId }, page.name, opener,
-        'This name is already in use. Choose another name.');
-      return;
-    }
-    actionOpener.current = opener;
-    void mutate(() => onRestore(page.pageId), 'Could not restore the Page. Try again.',
-      error => startEdit({ kind: 'restore', pageId: page.pageId }, page.name, opener, error),
-      () => {
-        focusAfterSave.current = 'action';
-        setAnnouncement(`Restored ${page.name}.`);
-      });
   }
 
   function reorder(pageId: string, to: number) {
@@ -600,18 +583,6 @@ export function WorkbenchPageSwitcher({
             </li>
           )}
         </ul> : <p className={styles.state}>No active Pages.</p>)}
-
-        {!loadState && archivedPages.length > 0 && <details className={styles.archived}>
-          <summary ref={archivedSummaryRef} className={`${ui.control} ${styles.archivedToggle}`}>Archived Pages</summary>
-          <ul className={styles.list}>
-            {archivedPages.map(page => <li key={page.pageId} className={styles.archivedRow}>
-              <bdi className={styles.pageName}>{page.name}</bdi>
-              {canManage && <Button className={`${ui.button} ${ui.ghost}`} aria-label={`Restore ${page.name}`}
-                aria-disabled={busy || undefined}
-                onClick={event => { if (!saving.current) restore(page, event.currentTarget); }}>Restore</Button>}
-            </li>)}
-          </ul>
-        </details>}
       </div>}
 
       {archivePage && <Dialog role="alertdialog" inertBackground closeOnBackdrop={false} closeOnEscape={!busy}
@@ -621,7 +592,7 @@ export function WorkbenchPageSwitcher({
           setArchive(null);
         }}>
         <h2 id={archiveTitleId}>Delete Page?</h2>
-        <p id={archiveDescriptionId}><bdi>{archivePage.name}</bdi> will be moved out of active Pages. You can restore it from Archived Pages if needed.</p>
+        <p id={archiveDescriptionId}><bdi>{archivePage.name}</bdi> will be permanently deleted.</p>
         <p className={styles.error} role="alert">
           {archiveError || (!archiveAvailable && !busy ? 'Keep at least one active Page. Refresh Pages if this list has changed.' : '')}
         </p>

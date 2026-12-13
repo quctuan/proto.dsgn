@@ -1,16 +1,16 @@
 'use client';
 
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { parseSkillMarkdown } from '@open-design/contracts';
 import { GithubLogoIcon } from '@phosphor-icons/react/dist/ssr/GithubLogo';
 import { PackageIcon } from '@phosphor-icons/react/dist/ssr/Package';
 import { UploadSimpleIcon } from '@phosphor-icons/react/dist/ssr/UploadSimple';
 import { XIcon } from '@phosphor-icons/react/dist/ssr/X';
 import { importGitHubDesignSystem, importLocalDesignSystem, importSkill } from '../../src/providers/registry';
+import { McpConnectorsPanel } from './mcp-connectors-panel';
 import ui from './proto-ui.module.css';
 import styles from './resource-dialog.module.css';
 
-const Connectors = lazy(async () => ({ default: (await import('../../src/components/McpClientSection')).McpClientSection }));
 const sources = [
   ['github', 'GitHub', GithubLogoIcon],
   ['npm', 'npm', PackageIcon],
@@ -76,14 +76,10 @@ export function ResourceDialog({ kind, onClose, onImported, onSkill, canLink }: 
   return <dialog className={[ui.theme, ui.dialog, styles.dialog].join(' ')} ref={dialog}
     aria-labelledby={title} data-kind={kind} onCancel={event => { event.preventDefault(); close(); }}
     onKeyDown={event => event.stopPropagation()}>
-    <header><h2 id={title}>{skill ? 'New skill' : connector ? 'MCP connectors' : 'Import a design system'}</h2>
+    <header><h2 id={title}>{skill ? 'New skill' : connector ? 'New connector' : 'Import a design system'}</h2>
       <button type="button" className={[ui.button, ui.ghost, styles.close].join(' ')} aria-label="Close" disabled={busy} onClick={close}><XIcon size={17} /></button>
     </header>
-    {connector ? <div className={styles.connectors}>
-      <Suspense fallback={<p role="status">Loading connectors…</p>}>
-        <Connectors startInPicker onDirtyChange={setDirty} />
-      </Suspense>
-    </div> : <form onSubmit={event => { event.preventDefault(); if (!busy) void submit(); }}>
+    {connector ? <McpConnectorsPanel onDirtyChange={setDirty} /> : <form onSubmit={event => { event.preventDefault(); if (!busy) void submit(); }}>
       <fieldset disabled={busy}>
         {skill ? <div className={styles.column}>
           <label>SKILL.md<textarea className={ui.input} spellCheck={false} value={text} required

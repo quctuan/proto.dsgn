@@ -458,6 +458,7 @@ export function LocalDashboard({
             aria-current={!searchText.trim() && view === 'recents' ? 'page' : undefined}
             onClick={() => {
               setSearchText('');
+              setSelected(undefined);
               setView('recents');
             }}
           >
@@ -471,6 +472,7 @@ export function LocalDashboard({
             aria-current={!searchText.trim() && view === 'files' ? 'page' : undefined}
             onClick={() => {
               setSearchText('');
+              setSelected(undefined);
               setView('files');
             }}
           >
@@ -484,6 +486,7 @@ export function LocalDashboard({
             aria-current={!searchText.trim() && view === 'trash' ? 'page' : undefined}
             onClick={() => {
               setSearchText('');
+              setSelected(undefined);
               setView('trash');
             }}
           >
@@ -503,7 +506,15 @@ export function LocalDashboard({
         </div>
       </aside>
 
-      <main className={styles.dashboardContent} aria-labelledby="local-dashboard-heading">
+      <main
+        className={styles.dashboardContent}
+        aria-labelledby="local-dashboard-heading"
+        onClick={(event) => {
+          if (selected && !(event.target as Element | null)?.closest?.('[data-project-tile]')) {
+            setSelected(undefined);
+          }
+        }}
+      >
         <header className={styles.dashboardTopbar}>
           <span>
             <FolderIcon size={16} aria-hidden="true" />
@@ -646,7 +657,7 @@ function LocalProjectCard({
   }
 
   return (
-    <li ref={tile} className={styles.projectTile} data-selected={selected || undefined}>
+    <li ref={tile} data-project-tile="" className={styles.projectTile} data-selected={selected || undefined}>
       <ContextMenu.Root modal={false} onOpenChange={(open) => { if (open) onSelect(); }}>
         <ContextMenu.Trigger asChild>
           {trashed ? (
@@ -666,13 +677,26 @@ function LocalProjectCard({
               href={href}
               data-project-card=""
               className={styles.projectCard}
+              aria-current={selected ? 'true' : undefined}
               aria-label={selected ? `${item.title}, selected` : item.title}
               onClick={(event) => {
                 if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
                 event.preventDefault();
+                onSelect();
+              }}
+              onDoubleClick={(event) => {
+                if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                event.preventDefault();
                 onOpen();
               }}
-              onKeyDown={keyboardMenu}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  onOpen();
+                  return;
+                }
+                keyboardMenu(event);
+              }}
             >
               {details}
             </a>

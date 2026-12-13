@@ -556,9 +556,12 @@
 .projectsGrid > li { min-width: 0; }
 .projectTile { position: relative; }
 .projectTile a { user-select: none; }
-.projectCard {
+.projectCard,
+.projectTile .projectCard {
   display: block;
   width: 100%;
+  height: auto;
+  min-height: 0;
   min-width: 0;
   overflow: hidden;
   border: 1px solid #353535;
@@ -570,9 +573,13 @@
   cursor: pointer;
   padding: 0;
   text-decoration: none;
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
 }
-.projectTile[data-selected] > .projectCard { border-color: var(--muted); background: var(--hover); }
+.projectTile[data-selected] > .projectCard {
+  border-color: var(--ui-foreground, #f5f5f5);
+  box-shadow: 0 0 0 1px var(--ui-foreground, #f5f5f5);
+  background: var(--hover);
+}
 .projectActions {
   position: absolute;
   inset-block-start: 8px;
