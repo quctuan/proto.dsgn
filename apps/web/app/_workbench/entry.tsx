@@ -4,19 +4,18 @@ import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import { WORKBENCH_SUBSCRIPTION_PROVIDERS, type WorkbenchSubscriptionProvider } from '@open-design/contracts';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
-import { cloudWorkbenchEnabled, isDesktopWorkbench } from '../../src/runtime/workbench-cloud';
+import { cloudWorkbenchEnabled } from '../../src/runtime/workbench-cloud';
 import type { WorkbenchAgentId } from './agent-options';
 import { LOCAL_AI_ONBOARDED_KEY, LocalAiOnboarding } from './local-ai-onboarding';
 import { ProjectWorkbenchEntry } from './project-entry';
 import { Workbench, type Tab } from './workbench';
 
 const ProjectsApp = dynamic(() => import('../[[...slug]]/client-app').then(module => module.ClientApp), { ssr: false });
-
-const CloudEntry = dynamic(() => import('./cloud-entry').then(module => module.CloudWorkbenchEntry), { ssr: false });
 const SharedPreviewViewer = dynamic(() => import('./shared-preview-viewer').then(module => module.SharedPreviewViewer), { ssr: false });
+const ShareViewerLanding = dynamic(() => import('./shared-preview-viewer').then(module => module.ShareViewerLanding), { ssr: false });
 
 export function WorkbenchEntry() {
-  const [route, setRoute] = useState<{ project: string | null; share: string | null; invite: string | null; projects: boolean; showFiles: boolean; tab: Tab; signin: boolean; localAgent: WorkbenchSubscriptionProvider | null }>();
+  const [route, setRoute] = useState<{ project: string | null; share: string | null; projects: boolean; tab: Tab; signin: boolean; localAgent: WorkbenchSubscriptionProvider | null }>();
   const [localOnboarded, setLocalOnboarded] = useState<boolean>(false);
   const [showAiOnboarding, setShowAiOnboarding] = useState<boolean>(false);
 
@@ -32,17 +31,16 @@ export function WorkbenchEntry() {
       const params = new URLSearchParams(search);
       const view = params.get('view');
       const signin = params.get('signin') === '1';
+      const share = new URLSearchParams(hash.slice(1)).get('share');
       setRoute({
         project: params.get('project'),
-        share: new URLSearchParams(hash.slice(1)).get('share'),
-        invite: params.get('invite'),
+        share,
         projects: /^\/projects(?:\/|$)/.test(pathname),
-        showFiles: view === 'files',
         tab: view === 'screens' ? 'Screens' : view === 'flow' || view === 'user-flow' ? 'User Flow' : 'Preview',
         signin,
         localAgent: signin ? WORKBENCH_SUBSCRIPTION_PROVIDERS.find(id => id === params.get('agent')) ?? null : null,
       });
-      if (!cloudWorkbenchEnabled && !isDesktopWorkbench() && !new URLSearchParams(hash.slice(1)).get('share') && (signin || !alreadyOnboarded)) {
+      if (!cloudWorkbenchEnabled && !share && (signin || !alreadyOnboarded)) {
         setShowAiOnboarding(true);
       }
     }
@@ -78,12 +76,9 @@ export function WorkbenchEntry() {
   }
 
   if (!route) return <ProtoLoadingOverlay variant="fullscreen" label="Starting proto.dsgn…" />;
-  const desktop = isDesktopWorkbench();
-  if (cloudWorkbenchEnabled || desktop) {
-    return <CloudEntry project={route.project} share={route.share} invite={route.invite} signin={route.signin}
-      showFiles={route.showFiles} desktop={desktop} initialProvider={route.localAgent} />;
-  }
   if (route.share) return <SharedPreviewViewer token={route.share} />;
+  // The cloud host serves shared preview links only; Proto itself runs locally.
+  if (cloudWorkbenchEnabled) return <ShareViewerLanding />;
   if (route.projects) return <ProjectsApp />;
   if (showAiOnboarding) {
     return (

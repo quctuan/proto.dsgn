@@ -1,6 +1,9 @@
 'use client';
 
 import { ArrowClockwiseIcon } from '@phosphor-icons/react/dist/ssr/ArrowClockwise';
+import { CheckIcon } from '@phosphor-icons/react/dist/ssr/Check';
+import { CopyIcon } from '@phosphor-icons/react/dist/ssr/Copy';
+import { TerminalWindowIcon } from '@phosphor-icons/react/dist/ssr/TerminalWindow';
 import {
   WORKBENCH_SHARE_EVENTS,
   workbenchShareChannelTopic,
@@ -177,9 +180,15 @@ export function SharedPreviewViewer({ token }: { token: string }) {
     return (
       <main className={styles.viewerShell}>
         <header className={styles.viewerHeader}>
-          <a href="/" aria-label="proto.dsgn" className={styles.viewerBrand}>
-            <ProtoWordmark size={18} fontSize={15} />
-          </a>
+          {cloudWorkbenchEnabled ? (
+            <span className={styles.viewerBrand}>
+              <ProtoWordmark size={18} fontSize={15} />
+            </span>
+          ) : (
+            <a href="/" aria-label="proto.dsgn" className={styles.viewerBrand}>
+              <ProtoWordmark size={18} fontSize={15} />
+            </a>
+          )}
         </header>
         {error ? (
           <div className={styles.viewerEmpty}>
@@ -218,9 +227,15 @@ export function SharedPreviewViewer({ token }: { token: string }) {
     <main className={styles.viewerShell}>
       <header className={styles.viewerHeader}>
         <div className={styles.viewerLeft}>
-          <a href="/" aria-label="proto.dsgn" className={styles.viewerBrand}>
-            <ProtoWordmark size={18} fontSize={15} />
-          </a>
+          {cloudWorkbenchEnabled ? (
+            <span className={styles.viewerBrand}>
+              <ProtoWordmark size={18} fontSize={15} />
+            </span>
+          ) : (
+            <a href="/" aria-label="proto.dsgn" className={styles.viewerBrand}>
+              <ProtoWordmark size={18} fontSize={15} />
+            </a>
+          )}
           <span className={styles.viewerSlash} aria-hidden="true">/</span>
           <h1 className={styles.viewerTitle}>{state.title}</h1>
           {typeof state.revisionId === 'number' && (
@@ -245,6 +260,61 @@ export function SharedPreviewViewer({ token }: { token: string }) {
         sandbox={state.react ? 'allow-scripts' : ''}
         referrerPolicy="no-referrer"
       />
+    </main>
+  );
+}
+
+const LOCAL_OPEN_COMMAND = 'od open';
+
+/**
+ * Shown on the public share-viewer host when opened without a `#share=<token>` link.
+ * Proto itself only runs locally; this host exclusively renders shared previews.
+ */
+export function ShareViewerLanding() {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+
+  async function copyCommand() {
+    try {
+      await navigator.clipboard.writeText(LOCAL_OPEN_COMMAND);
+      setCopied(true);
+    } catch {
+      // Clipboard may be unavailable in restricted contexts.
+    }
+  }
+
+  return (
+    <main className={styles.viewerShell}>
+      <header className={styles.viewerHeader}>
+        <span className={styles.viewerBrand}>
+          <ProtoWordmark size={18} fontSize={15} />
+        </span>
+        <span className={styles.statusBadge}>Preview only</span>
+      </header>
+      <div className={styles.viewerEmpty}>
+        <section className={styles.landingCard} aria-labelledby="share-viewer-landing-title">
+          <div className={styles.landingHeader}>
+            <h1 id="share-viewer-landing-title" className={styles.landingTitle}>Run Proto locally</h1>
+            <TerminalWindowIcon size={17} className={styles.dialogTitleIcon} aria-hidden="true" />
+          </div>
+          <div className={styles.commandRow}>
+            <code className={styles.commandCode}>{LOCAL_OPEN_COMMAND}</code>
+            <button
+              type="button"
+              className={styles.iconAction}
+              onClick={() => void copyCommand()}
+            >
+              {copied ? <CheckIcon size={14} weight="bold" aria-hidden="true" /> : <CopyIcon size={14} aria-hidden="true" />}
+              <span>{copied ? 'Copied' : 'Copy'}</span>
+            </button>
+          </div>
+        </section>
+      </div>
     </main>
   );
 }

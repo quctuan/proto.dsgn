@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WORKBENCH_SHARE_EVENTS } from '@open-design/contracts';
-import { SharedPreviewViewer } from '../../app/_workbench/shared-preview-viewer';
+import { ShareViewerLanding, SharedPreviewViewer } from '../../app/_workbench/shared-preview-viewer';
 
 type BroadcastHandler = (msg: { payload: unknown }) => void;
 type PresenceHandler = () => void;
@@ -124,4 +124,12 @@ it('streams live updates while host is online and falls back to last updated sna
 
   await screen.findByText('This preview link was revoked.');
   expect(screen.queryByTitle('Checkout Flow')).not.toBeInTheDocument();
+});
+
+it('renders a viewer-only local launch notice without cloud login when opened without a share token', () => {
+  render(<ShareViewerLanding />);
+  expect(screen.getByRole('heading', { name: 'Run Proto locally' })).toBeInTheDocument();
+  expect(screen.getByText('od open')).toBeInTheDocument();
+  expect(screen.queryByRole('textbox', { name: /email/i })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /sign in/i })).not.toBeInTheDocument();
 });

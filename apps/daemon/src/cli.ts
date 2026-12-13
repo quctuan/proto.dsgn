@@ -8,6 +8,7 @@ import { runArtifactsCli } from './artifacts-cli.js';
 import { runResource } from './resource-cli.js';
 import { runProjectHandoff } from './handoff-cli.js';
 import { runPage } from './workbench/pages-cli.js';
+import { runOpen } from './workbench/open-cli.js';
 import { runConnectorsToolCli } from './tools-connectors-cli.js';
 import { runDesignSystemsToolCli } from './tools-design-systems-cli.js';
 import { DESIGN_SYSTEMS_USAGE, isDesignSystemsHelpArg } from './cli-help/index.js';
@@ -426,6 +427,7 @@ const SUBCOMMAND_MAP = {
   brands: runBrand,
   project: runProject,
   page: runPage,
+  open: runOpen,
   strategy: runStrategy,
   workspace: runWorkspace,
   automation: runAutomation,
