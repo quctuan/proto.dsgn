@@ -19,8 +19,11 @@ import { probeCloudLocalBridge, readWorkbenchModel } from './agent-connection';
 import { followCloudLink, navigateCloudLink } from './cloud-navigation';
 import { ProjectMenuItems, type DashboardMenuItem } from './dashboard-menu';
 import { editedTime, projectHref } from './dashboard-project-card';
-import { LocalProjectCover } from './local-project-cover';
+import { initialFiles } from './fixture';
+import { LocalProjectCover, loadLocalFiles } from './local-project-cover';
 import { ProjectMutationDialog } from './project-mutation-dialog';
+import { fetchProjectFiles, writeProjectTextFile } from '../../src/providers/registry';
+import { SharePreview } from './share-preview';
 import { readProjectRecents, recordProjectVisit } from './project-recents';
 import { ContextContent, ContextMenu, DropdownContent, DropdownMenu } from './proto-menu';
 import { StarfieldButton } from './starfield-button';
@@ -71,6 +74,7 @@ export function LocalDashboard({
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [mutationDialog, setMutationDialog] = useState<{ item: LocalProjectItem; operation: 'rename' | 'delete'; anchor: HTMLElement }>();
+  const [share, setShare] = useState<{ projectId: string; title: string; entry: string; files: Record<string, string>; previewHtml?: string; anchor: HTMLElement }>();
   const [now, setNow] = useState(Date.now);
   const [localAgentReady, setLocalAgentReady] = useState(false);
 
@@ -217,13 +221,37 @@ export function LocalDashboard({
     }
   }
 
+  // The Atlas sample is fixture content, not a daemon project. Menu actions
+  // that need a real project (rename/duplicate/share/trash) materialize it
+  // once — create the project and write the fixture files — then operate on
+  // the real id like any other row.
+  async function materializeSample(name: string): Promise<string> {
+    const created = await createProject({ name, skillId: null, designSystemId: null });
+    const projectId = created.project.id;
+    const css = initialFiles['styles.css'] ?? '';
+    const page = (fragment: string) =>
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css.replace(/<\/style/gi, '<\\/style')}</style></head><body>${fragment}</body></html>`;
+    for (const [path, content] of Object.entries(initialFiles)) {
+      const body = path.endsWith('.html') ? page(content) : content;
+      const written = await writeProjectTextFile(projectId, path, body);
+      if (!written) throw new Error(`Could not save the sample file ${path}.`);
+    }
+    await loadProjects();
+    return projectId;
+  }
+
+  async function resolveRealId(item: LocalProjectItem): Promise<string> {
+    return item.isSample ? materializeSample(item.title) : item.id;
+  }
+
   async function handleDuplicate(item: LocalProjectItem) {
-    if (busy || item.isSample) return;
+    if (busy) return;
     setBusy(true);
     setError('');
     setStatus('');
     try {
-      await duplicateProject(item.id, { name: `${item.title} copy` });
+      const realId = await resolveRealId(item);
+      await duplicateProject(realId, { name: `${item.title} copy` });
       await loadProjects();
       setStatus('Project duplicated.');
     } catch (cause) {
@@ -236,15 +264,16 @@ export function LocalDashboard({
   async function handleMutate(item: LocalProjectItem, mutation: WorkbenchProjectMutation) {
     setError('');
     setStatus('');
+    const realId = await resolveRealId(item);
     if (mutation.operation === 'rename') {
-      const updated = await patchProject(item.id, { name: mutation.title });
+      const updated = await patchProject(realId, { name: mutation.title });
       if (!updated) throw new Error('Could not rename this project.');
       await loadProjects();
       setStatus('Project renamed.');
       return;
     }
     if (mutation.operation === 'delete') {
-      await deleteProject(item.id);
+      await deleteProject(realId);
       await loadProjects();
       setTrashLoad((value) => value + 1);
       setSelected(undefined);
@@ -252,14 +281,14 @@ export function LocalDashboard({
       return;
     }
     if (mutation.operation === 'trash') {
-      await trashProject(item.id);
+      await trashProject(realId);
       await loadProjects();
       setSelected(undefined);
       setStatus('Project moved to trash.');
       return;
     }
     if (mutation.operation === 'restore') {
-      await restoreProject(item.id);
+      await restoreProject(realId);
       await loadProjects();
       setTrashLoad((value) => value + 1);
       setSelected(undefined);
@@ -275,10 +304,62 @@ export function LocalDashboard({
     }
   }
 
-  function itemSections(item: LocalProjectItem): DashboardMenuItem[][] {
-    if (item.isSample) {
-      return [[{ label: 'Open', action: () => openItem(item) }]];
+  function copyProjectLink(item: LocalProjectItem) {
+    const href = new URL(projectHref(item.id), window.location.origin).href;
+    void (async () => {
+      try {
+        if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+        await navigator.clipboard.writeText(href);
+        setStatus('Project link copied.');
+        setError('');
+      } catch {
+        setError('Could not copy the project link. Try again.');
+      }
+    })();
+  }
+
+  async function openShare(item: LocalProjectItem, anchor: HTMLElement) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      const realId = await resolveRealId(item);
+      const list = await fetchProjectFiles(realId);
+      const files = await loadLocalFiles(realId);
+      const isScreen = (path: string) => /\.(?:html?|[jt]sx)$/i.test(path);
+      const entry = (item.entryFile && files[item.entryFile] ? item.entryFile : undefined)
+        ?? (files['index.html'] ? 'index.html' : undefined)
+        ?? list.find((file) => isScreen(file.path ?? file.name))?.path
+        ?? Object.keys(files).find(isScreen);
+      if (!entry || !files[entry]) throw new Error('This project has no saved preview to share.');
+      // Share snapshots are standalone documents: inline linked stylesheets
+      // so the shared page renders like the local preview.
+      let previewHtml: string | undefined;
+      if (/\.html?$/i.test(entry)) {
+        const parsed = new DOMParser().parseFromString(files[entry]!, 'text/html');
+        const dir = entry.includes('/') ? entry.slice(0, entry.lastIndexOf('/') + 1) : '';
+        for (const link of parsed.querySelectorAll('link[rel="stylesheet"][href]')) {
+          const href = link.getAttribute('href') ?? '';
+          if (/^(?:https?:|data:|blob:|\/\/)/i.test(href)) continue;
+          const target = href.startsWith('/') ? href.slice(1) : dir + href;
+          const sheet = files[decodeURIComponent(target.split(/[?#]/)[0]!)];
+          if (sheet === undefined) continue;
+          const style = parsed.createElement('style');
+          style.textContent = sheet.replace(/<\/style/gi, '<\\/style');
+          link.replaceWith(style);
+        }
+        previewHtml = '<!doctype html>' + parsed.documentElement.outerHTML;
+      }
+      setShare({ projectId: realId, title: item.title, entry, files, previewHtml, anchor });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not open sharing for this project.');
+    } finally {
+      setBusy(false);
     }
+  }
+
+  function itemSections(item: LocalProjectItem): DashboardMenuItem[][] {
     if (view === 'trash' || item.trashedAt) {
       return [
         [{ label: 'Restore', action: () => void runMutation(item, { operation: 'restore' }) }],
@@ -288,7 +369,11 @@ export function LocalDashboard({
     return [
       [{ label: 'Open', action: () => openItem(item) }],
       [
+        { label: 'Copy link', action: () => copyProjectLink(item) },
+        { label: 'Share', action: (anchor) => void openShare(item, anchor) },
         { label: 'Duplicate', action: () => void handleDuplicate(item) },
+      ],
+      [
         { label: 'Rename', action: (anchor) => setMutationDialog({ item, operation: 'rename', anchor }) },
         { label: 'Move to trash', action: () => void runMutation(item, { operation: 'trash' }), danger: true },
       ],
@@ -498,6 +583,23 @@ export function LocalDashboard({
           onClose={() => {
             setMutationDialog(undefined);
             if (mutationDialog.anchor.isConnected) mutationDialog.anchor.focus();
+          }}
+        />
+      )}
+
+      {share && (
+        <SharePreview
+          mode="local"
+          project={share.projectId}
+          projectTitle={share.title}
+          revision={1}
+          entry={share.entry}
+          files={share.files}
+          previewHtml={share.previewHtml}
+          disabled={false}
+          onClose={() => {
+            setShare(undefined);
+            if (share.anchor.isConnected) share.anchor.focus();
           }}
         />
       )}

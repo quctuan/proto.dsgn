@@ -14,7 +14,7 @@ let captureQueue = Promise.resolve();
 const TEXT_FILE_KINDS = new Set(['html', 'code', 'text']);
 const MAX_TEXT_FILE_BYTES = 1_000_000;
 
-async function loadLocalFiles(projectId: string, signal: AbortSignal): Promise<Record<string, string>> {
+export async function loadLocalFiles(projectId: string, signal?: AbortSignal): Promise<Record<string, string>> {
   const list = await fetchProjectFiles(projectId, { signal });
   const textFiles = list.filter(
     (file) => TEXT_FILE_KINDS.has(file.kind) && file.size <= MAX_TEXT_FILE_BYTES,

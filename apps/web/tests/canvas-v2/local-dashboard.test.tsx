@@ -18,12 +18,19 @@ vi.mock('../../app/_workbench/agent-connection', () => ({
   probeCloudLocalBridge: vi.fn(async () => ({ agents: [] })),
   readWorkbenchModel: () => ({ agentId: 'codex' }),
 }));
+const registryApi = vi.hoisted(() => ({
+  fetchProjectFiles: vi.fn(),
+  fetchProjectFileText: vi.fn(),
+  writeProjectTextFile: vi.fn(),
+}));
 vi.mock('../../src/providers/registry', () => ({
-  fetchProjectFiles: vi.fn(async () => [
-    { name: 'index.html', path: 'index.html', kind: 'html', size: 12, mtime: 1, mime: 'text/html' },
-  ]),
-  fetchProjectFileText: vi.fn(async () => '<h1>Checkout</h1>'),
+  ...registryApi,
   projectFileUrl: (id: string, name: string) => `/api/projects/${id}/files/${name}`,
+}));
+vi.mock('../../app/_workbench/share-preview', () => ({
+  SharePreview: ({ project }: { project: string }) => (
+    <div data-testid="share-dialog" data-project={project} role="dialog" aria-label="Share" />
+  ),
 }));
 vi.mock('../../app/_workbench/project-cover', () => ({
   captureCoverFromFiles: vi.fn(async () => 'data:image/jpeg;base64,fake-cover'),
@@ -55,6 +62,12 @@ beforeEach(() => {
   projectsApi.deleteProject.mockResolvedValue(undefined);
   projectsApi.duplicateProject.mockResolvedValue({ ...SAMPLE, id: 'proj-2' });
   projectsApi.patchProject.mockResolvedValue({ ...SAMPLE });
+  projectsApi.createProject.mockResolvedValue({ project: { ...SAMPLE, id: 'atlas-real', name: 'Atlas Field Guide' } });
+  registryApi.fetchProjectFiles.mockResolvedValue([
+    { name: 'index.html', path: 'index.html', kind: 'html', size: 12, mtime: 1, mime: 'text/html' },
+  ]);
+  registryApi.fetchProjectFileText.mockResolvedValue('<h1>Checkout</h1>');
+  registryApi.writeProjectTextFile.mockResolvedValue({ name: 'index.html' });
 });
 
 afterEach(() => cleanup());
@@ -123,6 +136,42 @@ describe('LocalDashboard project context menu', () => {
     await waitFor(() => expect(screen.getByRole('menu')).toBeInTheDocument());
     expect(screen.getByRole('menuitem', { name: 'Restore' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Permanently delete' })).toBeInTheDocument();
+  });
+
+  it('right-clicking the Atlas sample offers the full project menu, not only Open', async () => {
+    render(<LocalDashboard onOpenAiAccounts={vi.fn()} />);
+    const card = await screen.findByRole('link', { name: 'Atlas Field Guide' });
+
+    fireEvent.contextMenu(card);
+    await waitFor(() => expect(screen.getByRole('menu')).toBeInTheDocument());
+    expect(screen.getByRole('menuitem', { name: 'Open' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Copy link' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Share' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Duplicate' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Rename' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Move to trash' })).toBeInTheDocument();
+  });
+
+  it('Move to trash on the Atlas sample materializes it, then trashes the real project', async () => {
+    render(<LocalDashboard onOpenAiAccounts={vi.fn()} />);
+    const card = await screen.findByRole('link', { name: 'Atlas Field Guide' });
+    fireEvent.contextMenu(card);
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Move to trash' })).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to trash' }));
+    await waitFor(() => expect(projectsApi.createProject).toHaveBeenCalled());
+    await waitFor(() => expect(projectsApi.trashProject).toHaveBeenCalledWith('atlas-real'));
+    expect(registryApi.writeProjectTextFile).toHaveBeenCalledWith('atlas-real', 'index.html', expect.any(String));
+  });
+
+  it('Share on a real project opens the share dialog with its files', async () => {
+    render(<LocalDashboard onOpenAiAccounts={vi.fn()} />);
+    const card = await screen.findByRole('link', { name: 'Checkout flow' });
+    fireEvent.contextMenu(card);
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Share' })).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Share' }));
+    await waitFor(() => expect(screen.getByTestId('share-dialog')).toHaveAttribute('data-project', 'proj-1'));
   });
 
   it('Move to trash calls trashProject and reloads without the project', async () => {
