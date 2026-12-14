@@ -33,9 +33,15 @@ export async function updateProjectLocations(
   }
 }
 
-export async function scanProjectLocations(): Promise<ScanProjectLocationsResponse | null> {
+export async function scanProjectLocations(
+  options?: { includeBuiltIn?: boolean },
+): Promise<ScanProjectLocationsResponse | null> {
   try {
-    const resp = await fetch('/api/project-locations/scan', { method: 'POST' });
+    const resp = await fetch('/api/project-locations/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(options?.includeBuiltIn ? { includeBuiltIn: true } : {}),
+    });
     if (!resp.ok) return null;
     return (await resp.json()) as ScanProjectLocationsResponse;
   } catch {

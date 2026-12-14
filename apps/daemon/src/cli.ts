@@ -264,14 +264,14 @@ const PROJECT_STRING_FLAGS = new Set([
   'client-request-id',
   'agent', 'model', 'service-tier', 'snapshot-id', 'inputs', 'grant-caps', 'editor',
   'title', 'label', 'against', 'seed-from', 'fork-after', 'mode',
-  'source', 'out',
+  'source', 'out', 'location',
 ]);
 const PROJECT_RESOURCE_STRING_FLAGS = new Set([
   ...PROJECT_STRING_FLAGS,
   'workspace',
   'workspace-member',
 ]);
-const PROJECT_BOOLEAN_FLAGS = new Set(['help', 'h', 'json', 'follow', 'thumbnail']);
+const PROJECT_BOOLEAN_FLAGS = new Set(['help', 'h', 'json', 'follow', 'thumbnail', 'default', 'include-built-in']);
 const RUN_START_STRING_FLAGS = new Set([
   ...PROJECT_RESOURCE_STRING_FLAGS,
   'byok-protocol', 'byok-base-url', 'byok-api-version', 'byok-key-env',
@@ -7771,15 +7771,173 @@ async function runCloudWorkbenchProject(args: string[]) {
   }
 }
 
+async function runProjectLocations(args) {
+  if (args.length === 0 || args[0] === 'help' || args.includes('--help') || args.includes('-h')) {
+    console.log(`Usage:
+  od project locations list [--json]
+  od project locations add <path> [--name "<label>"] [--default] [--json]
+  od project locations remove <id-or-path> [--json]
+  od project locations set-default <id> [--json]
+  od project locations scan [--include-built-in] [--json]
+
+Common options:
+  --daemon-url <url>   OpenDesign daemon HTTP base.
+  --workspace <id>     Exact Workspace for bound project requests.
+  --workspace-member <id>
+                       Exact caller membership for bound project requests.
+  --json               Emit raw JSON.`);
+    process.exit(args.length === 0 ? 2 : 0);
+  }
+  const sub = args[0];
+  const rest = args.slice(1);
+  const flags = parseFlags(rest, {
+    string: PROJECT_RESOURCE_STRING_FLAGS,
+    boolean: PROJECT_BOOLEAN_FLAGS,
+  });
+  const base = (await projectDaemonUrl(flags)).replace(/\/$/, '');
+  const workspaceHeaders = workspaceHeadersFromExplicitFlags(flags) ?? {};
+  const positionals = positionalArgs(rest, PROJECT_RESOURCE_STRING_FLAGS);
+
+  switch (sub) {
+    case 'list': {
+      const resp = await fetch(`${base}/api/project-locations`, { headers: workspaceHeaders });
+      if (!resp.ok) return structuredHttpFailure(resp);
+      const data = await resp.json();
+      if (flags.json) return process.stdout.write(JSON.stringify(data, null, 2) + '\n');
+      const locations = data?.locations ?? [];
+      for (const loc of locations) {
+        const tag = loc.builtIn ? 'built-in' : 'external';
+        console.log(`${loc.id}\t${tag}\t${loc.name}\t${loc.path}`);
+      }
+      return;
+    }
+    case 'add': {
+      const targetPath = positionals[0];
+      if (!targetPath) {
+        console.error('Usage: od project locations add <path> [--name "<label>"] [--default] [--json]');
+        process.exit(2);
+      }
+      const listResp = await fetch(`${base}/api/project-locations`, { headers: workspaceHeaders });
+      if (!listResp.ok) return structuredHttpFailure(listResp);
+      const listData = await listResp.json();
+      const existingExternal = (listData?.locations ?? [])
+        .filter((loc) => !loc.builtIn)
+        .map((loc) => ({ id: loc.id, name: loc.name, path: loc.path }));
+      const next = [
+        ...existingExternal,
+        {
+          ...(typeof flags.name === 'string' && flags.name.trim() ? { name: flags.name.trim() } : {}),
+          path: targetPath,
+        },
+      ];
+      const putResp = await fetch(`${base}/api/project-locations`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', ...workspaceHeaders },
+        body: JSON.stringify({ locations: next }),
+      });
+      if (!putResp.ok) return structuredHttpFailure(putResp);
+      const putData = await putResp.json();
+      const added = (putData?.locations ?? []).filter((loc) => !loc.builtIn).at(-1);
+      if (flags.default && added?.id) {
+        const cfgResp = await fetch(`${base}/api/app-config`, {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json', ...workspaceHeaders },
+          body: JSON.stringify({ defaultProjectLocationId: added.id }),
+        });
+        if (!cfgResp.ok) return structuredHttpFailure(cfgResp);
+      }
+      const scanResp = await fetch(`${base}/api/project-locations/scan`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...workspaceHeaders },
+        body: JSON.stringify({}),
+      });
+      const scanData = scanResp.ok ? await scanResp.json().catch(() => null) : null;
+      const combined = { ...putData, ...(scanData ? { scan: scanData } : {}) };
+      if (flags.json) return process.stdout.write(JSON.stringify(combined, null, 2) + '\n');
+      console.log(`[project-locations] added ${added?.path ?? targetPath} (id=${added?.id ?? '?'})`);
+      if (scanData) {
+        console.log(`[project-locations] scan: imported=${scanData.imported?.length ?? 0}, existing=${scanData.existing?.length ?? 0}`);
+      }
+      return;
+    }
+    case 'remove': {
+      const target = positionals[0];
+      if (!target) {
+        console.error('Usage: od project locations remove <id-or-path> [--json]');
+        process.exit(2);
+      }
+      const listResp = await fetch(`${base}/api/project-locations`, { headers: workspaceHeaders });
+      if (!listResp.ok) return structuredHttpFailure(listResp);
+      const listData = await listResp.json();
+      const external = (listData?.locations ?? []).filter((loc) => !loc.builtIn);
+      const remaining = external
+        .filter((loc) => loc.id !== target && loc.path !== target)
+        .map((loc) => ({ id: loc.id, name: loc.name, path: loc.path }));
+      if (remaining.length === external.length) {
+        console.error(`Project location not found: ${target}`);
+        process.exit(1);
+      }
+      const putResp = await fetch(`${base}/api/project-locations`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', ...workspaceHeaders },
+        body: JSON.stringify({ locations: remaining }),
+      });
+      if (!putResp.ok) return structuredHttpFailure(putResp);
+      const putData = await putResp.json();
+      if (flags.json) return process.stdout.write(JSON.stringify(putData, null, 2) + '\n');
+      console.log(`[project-locations] removed ${target}`);
+      return;
+    }
+    case 'set-default': {
+      const locationId = positionals[0];
+      if (!locationId) {
+        console.error('Usage: od project locations set-default <id> [--json]');
+        process.exit(2);
+      }
+      const cfgResp = await fetch(`${base}/api/app-config`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json', ...workspaceHeaders },
+        body: JSON.stringify({ defaultProjectLocationId: locationId }),
+      });
+      if (!cfgResp.ok) return structuredHttpFailure(cfgResp);
+      const cfgData = await cfgResp.json();
+      if (flags.json) return process.stdout.write(JSON.stringify(cfgData, null, 2) + '\n');
+      console.log(`[project-locations] default set to ${locationId}`);
+      return;
+    }
+    case 'scan': {
+      const resp = await fetch(`${base}/api/project-locations/scan`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...workspaceHeaders },
+        body: JSON.stringify({ includeBuiltIn: Boolean(flags['include-built-in']) }),
+      });
+      if (!resp.ok) return structuredHttpFailure(resp);
+      const data = await resp.json();
+      if (flags.json) return process.stdout.write(JSON.stringify(data, null, 2) + '\n');
+      console.log(
+        `[project-locations] scanned=${data.scanned ?? 0} imported=${data.imported?.length ?? 0} existing=${data.existing?.length ?? 0} skipped=${data.skipped?.length ?? 0}`,
+      );
+      return;
+    }
+    default: {
+      console.error(`Unknown subcommand: od project locations ${sub}`);
+      process.exit(2);
+    }
+  }
+}
+
 async function runProject(args) {
   if (args[0] === 'share') return runProjectShare(args.slice(1));
   if (args[0] === 'cloud') return runCloudWorkbenchProject(args.slice(1));
+  if (args[0] === 'locations') return runProjectLocations(args.slice(1));
   if (args.length === 0 || args[0] === 'help' || args.includes('--help') || args.includes('-h')) {
     console.log(`Usage:
   od project create [--name "<title>"] [--skill <id>] [--design-system <id>]
-                    [--plugin <id>] [--inputs <json>] [--metadata-json <path|->]
-                    [--mode design|chat|plan] [--task-type motion-design]
-                    [--prompt-file <path|->] [--json]
+                    [--location <id>] [--plugin <id>] [--inputs <json>]
+                    [--metadata-json <path|->] [--mode design|chat|plan]
+                    [--task-type motion-design] [--prompt-file <path|->] [--json]
+  od project locations [list|add|remove|set-default|scan] [--json]
+                    Manage local project storage folders and scan portable projects.
   od project create-design-system <id> [--name "<title>"]
                     [--prompt "<text>" | --prompt-file <path|->] [--json]
                     Duplicate a project as a design-system workspace and seed
@@ -8015,6 +8173,7 @@ Common options:
         body.metadata = { ...body.metadata, kind: 'video', intent: 'motion-design', videoModel: 'hyperframes-html' };
         body.automaticStrategyTaskProfile = 'motion-design';
       }
+      if (flags.location) body.projectLocationId = flags.location;
       if (flags.plugin) body.pluginId = flags.plugin;
       if (flags.inputs) {
         try { body.pluginInputs = JSON.parse(flags.inputs); } catch (err) {
@@ -9002,6 +9161,7 @@ Common options:
       if (flags.conversation) body.conversationId = flags.conversation;
       const message = await readRunMessageFromFlags(flags);
       if (message) body.message = message;
+      if (flags.location) body.projectLocationId = flags.location;
       if (flags.plugin) body.pluginId = flags.plugin;
       if (flags.skill) {
         const selectedSkillIds = splitCommaSeparatedIds(flags.skill);

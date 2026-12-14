@@ -737,6 +737,52 @@ export interface ProjectManifest {
   updatedAt: number;
   skillId?: string | null;
   designSystemId?: string | null;
+  customInstructions?: string | null;
+  pendingPrompt?: string | null;
+  trashedAt?: number | null;
+  metadata?: Record<string, unknown> | null;
+}
+
+export interface PortableChatMessage {
+  id: string;
+  role: string;
+  content: string;
+  agentId?: string | null;
+  agentName?: string | null;
+  runStatus?: 'succeeded' | 'failed' | 'canceled' | null;
+  events?: unknown[];
+  attachments?: unknown[];
+  commentAttachments?: unknown[];
+  producedFiles?: string[];
+  traceObjectFiles?: string[];
+  feedback?: unknown;
+  preTurnFileNames?: string[];
+  sessionMode?: ChatSessionMode | null;
+  forkedInto?: { title: string; conversationId: string } | null;
+  cancelOrigin?: string | null;
+  createdAt: number;
+  startedAt?: number | null;
+  endedAt?: number | null;
+}
+
+export interface PortableConversation {
+  id: string;
+  title: string | null;
+  sessionMode: ChatSessionMode;
+  createdAt: number;
+  updatedAt: number;
+  messages: PortableChatMessage[];
+}
+
+export interface ProjectConversationsSnapshot {
+  schemaVersion: 1;
+  projectId: string;
+  updatedAt: number;
+  conversations: PortableConversation[];
+}
+
+export interface ScanProjectLocationsRequest {
+  includeBuiltIn?: boolean;
 }
 
 export interface ScanProjectLocationsResponse {
@@ -744,6 +790,7 @@ export interface ScanProjectLocationsResponse {
   imported: Project[];
   existing: string[];
   skipped: Array<{ path: string; reason: string }>;
+  relocated?: string[];
 }
 
 // POST /api/import/folder — create a project rooted at an existing local

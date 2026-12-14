@@ -928,6 +928,11 @@ import { registerSocialShareRoutes } from './routes/social-share.js';
 import { registerOpenDesignPublicMetadataRoutes } from './routes/open-design-public-metadata.js';
 import { registerWhatsNewRoutes } from './routes/whats-new.js';
 import { registerMemoryRoutes } from './routes/memory.js';
+import { allProjectLocations } from './project-locations.js';
+import {
+  reconcilePortableProjectsOnStartup,
+  scheduleProjectConversationsSync,
+} from './portable-project-store.js';
 import {
   createCollabPresenceCloudClient,
   registerCollabPresenceRoutes,
@@ -11764,11 +11769,19 @@ export async function startServer({
     const finishRun = (status, code = null, signal = null) => {
       cleanupOdNextRunInputProjection();
       finalizeRunMessageEvents(db, run);
-      return design.runs.finish(run, status, code, signal);
+      const finished = design.runs.finish(run, status, code, signal);
+      if (typeof run.projectId === 'string' && run.projectId) {
+        scheduleProjectConversationsSync(db, PROJECTS_DIR, run.projectId);
+      }
+      return finished;
     };
     const failRun = (code, message) => {
       cleanupOdNextRunInputProjection();
-      return design.runs.fail(run, code, message);
+      const failed = design.runs.fail(run, code, message);
+      if (typeof run.projectId === 'string' && run.projectId) {
+        scheduleProjectConversationsSync(db, PROJECTS_DIR, run.projectId);
+      }
+      return failed;
     };
     // Freeze the billing address once, before the first asynchronous setup
     // step. HTTP-created runs already carry the scope captured by the request
@@ -18809,6 +18822,47 @@ export async function startServer({
   });
 
   registerStaticSpaFallback(app, staticDir);
+
+  // Reconcile self-contained project folders before accepting requests:
+  //  1. Backfill missing `.open-design/project.json` & `conversations.json` for
+  //     pre-existing local projects so upgrading never leaves old projects behind.
+  //  2. Auto-scan built-in and configured external locations so folders copied
+  //     from another device appear immediately on startup with full chat history.
+  try {
+    const startupConfig = await readAppConfig(RUNTIME_DATA_DIR);
+    const startupAll = allProjectLocations(PROJECTS_DIR, startupConfig.projectLocations);
+    const startupLocations = startupAll[0] ? [startupAll[0]] : [];
+    const runtimeRoot = RUNTIME_DATA_DIR_CANONICAL || RUNTIME_DATA_DIR;
+    const runtimeProjectsRoot = path.join(runtimeRoot, 'projects');
+    const isInsideOrSamePath = (rel: string) =>
+      rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+    for (const loc of startupAll.slice(1)) {
+      const validated = validateLinkedDirs([loc.path]);
+      if (validated.error) continue;
+      const canonical = validated.dirs[0];
+      if (!canonical) continue;
+      const overlaps =
+        isInsideOrSamePath(path.relative(runtimeRoot, canonical))
+        || isInsideOrSamePath(path.relative(canonical, runtimeRoot))
+        || isInsideOrSamePath(path.relative(runtimeProjectsRoot, canonical))
+        || isInsideOrSamePath(path.relative(canonical, runtimeProjectsRoot));
+      if (overlaps) continue;
+      startupLocations.push({ ...loc, path: canonical });
+    }
+    const reconcile = await reconcilePortableProjectsOnStartup({
+      db,
+      projectsDir: PROJECTS_DIR,
+      locations: startupLocations,
+      randomId,
+    });
+    if (reconcile.scan.imported.length > 0 || reconcile.scan.relocated.length > 0) {
+      console.log(
+        `[od] portable projects reconciled on startup (imported=${reconcile.scan.imported.length}, relocated=${reconcile.scan.relocated.length})`,
+      );
+    }
+  } catch (err) {
+    console.warn('[od] startup portable project reconciliation failed:', String(err));
+  }
 
   // Wait for `listen` to bind so callers always see the resolved URL —
   // critical when port=0 (ephemeral port) and when the embedding sidecar

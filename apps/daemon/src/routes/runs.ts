@@ -138,6 +138,7 @@ import {
   resolveProjectDir,
   SandboxImportedProjectError,
 } from '../projects.js';
+import { scheduleProjectConversationsSync } from '../portable-project-store.js';
 import {
   amrUserIdForRunAnalytics,
   agentProviderIdForRunAnalytics,
@@ -2332,6 +2333,7 @@ export function registerRunRoutes(app: Express, ctx: RegisterRunRoutesDeps) {
       // otherwise leave the project buried under more recent activity.
       if (typeof meta.projectId === 'string' && meta.projectId) {
         updateProject(db, meta.projectId, {});
+        scheduleProjectConversationsSync(db, PROJECTS_DIR, meta.projectId);
       }
     };
     const fallbackAutomaticBeforeStart = async (error: unknown): Promise<boolean> => {
@@ -3488,6 +3490,9 @@ export function registerRunRoutes(app: Express, ctx: RegisterRunRoutesDeps) {
             conversationId, acceptedAt: now });
         }
       })();
+      if (typeof run.projectId === 'string' && run.projectId) {
+        scheduleProjectConversationsSync(db, PROJECTS_DIR, run.projectId);
+      }
     }
     res.json({
       ok: true,

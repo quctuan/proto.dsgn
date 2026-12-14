@@ -13,7 +13,7 @@
  */
 import type http from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { mkdir, readdir, readFile, realpath, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -153,6 +153,9 @@ describe('GET /api/projects/:id resolvedDir', () => {
     expect(detailResp.status).toBe(200);
     const detail = (await detailResp.json()) as { resolvedDir: string };
     tempDirs.push(detail.resolvedDir);
+    // POST /api/projects now materializes the built-in project folder on create;
+    // remove it before placing a blocking file to test ensureDir=1 failure.
+    await rm(detail.resolvedDir, { recursive: true, force: true });
     await writeFile(detail.resolvedDir, 'not a directory');
 
     const ensureResp = await fetch(`${baseUrl}/api/projects/${projectId}?ensureDir=1`);

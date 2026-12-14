@@ -128,9 +128,14 @@ import {
   allProjectLocations,
   createLocationProjectDir,
   ensureProjectLocation,
-  scanProjectLocation,
   writeProjectManifest,
 } from '../../project-locations.js';
+import {
+  removeExternalProjectLocationDir,
+  scanLocationsIntoDb,
+  scheduleProjectManifestSync,
+  syncProjectSnapshotToDisk,
+} from '../../portable-project-store.js';
 import { auditDesignSystemPackage } from '../../tools-connectors-cli.js';
 import { parseOrchestratorWorkspace } from '../../workspace-contract.js';
 import { registerProjectConversationRoutes } from './conversations.js';
@@ -3279,71 +3284,24 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
       // scoped request whose membership is removed/unavailable must not leave
       // partially imported unbound projects behind.
       const createHome = await resolveCreatedProjectHome(req);
-      const locations = (await configuredProjectLocations()).filter((loc: any) => !loc.builtIn);
-      const imported = [];
-      const existing: string[] = [];
-      const skipped: Array<{ path: string; reason: string }> = [];
-      let scanned = 0;
-      const now = Date.now();
-      for (const location of locations) {
-        let found;
-        try {
-          found = await scanProjectLocation(location);
-        } catch (err: any) {
-          skipped.push({ path: location.path, reason: String(err?.message ?? err) });
-          continue;
-        }
-        scanned += found.length;
-        for (const entry of found) {
-          const { manifest } = entry;
-          if (getProject(db, manifest.id)) {
-            existing.push(manifest.id);
-            continue;
-          }
-          try {
-            const project = insertProject(db, {
-              id: manifest.id,
-              name: manifest.name,
-              skillId: manifest.skillId ?? null,
-              designSystemId: manifest.designSystemId ?? null,
-              pendingPrompt: null,
-              metadata: {
-                kind: 'prototype',
-                baseDir: entry.dir,
-                importedFrom: 'project-location',
-                projectLocationId: location.id,
-              },
-              customInstructions: null,
-              createdAt: manifest.createdAt,
-              updatedAt: manifest.updatedAt,
-            });
-            insertConversation(db, {
-              id: randomId(),
-              projectId: manifest.id,
-              title: null,
-              createdAt: now,
-              updatedAt: now,
-            });
-            // A project this scan adopts off disk is as much a created project
-            // as one typed into the composer, and needs the same home
-            // workspace. Without this the imported project is an orphan the
-            // moment it appears: account-scoped local runs remain possible,
-            // but Workspace mutations and Workspace-pinned billing would have
-            // no durable home.
-            bindCreatedProjectToWorkspace(
-              (input) => ensureWorkspaceProject(db, input),
-              createHome,
-              manifest.id,
-              now,
-            );
-            if (project) imported.push(project);
-          } catch (err: any) {
-            skipped.push({ path: entry.dir, reason: String(err?.message ?? err) });
-          }
-        }
-      }
+      const locations = await configuredProjectLocations();
+      const includeBuiltIn = req.body?.includeBuiltIn === true;
+      const result = await scanLocationsIntoDb({
+        db,
+        projectsDir: PROJECTS_DIR,
+        locations,
+        includeBuiltIn,
+        createHome,
+        randomId,
+      });
       /** @type {import('@open-design/contracts').ScanProjectLocationsResponse} */
-      const body = { scanned, imported, existing, skipped };
+      const body = {
+        scanned: result.scanned,
+        imported: result.imported,
+        existing: result.existing,
+        skipped: result.skipped,
+        ...(result.relocated.length > 0 ? { relocated: result.relocated } : {}),
+      };
       res.json(body);
     } catch (err: any) {
       if (err instanceof CreatedProjectWorkspaceResolutionError) {
@@ -4581,6 +4539,10 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
       const createdProject = pluginResolutionState.snapshot
         ? getProject(db, id) ?? project
         : project;
+      // Materialize the self-contained project folder (.open-design/project.json
+      // and .open-design/conversations.json) for both built-in and external
+      // project locations immediately upon commit.
+      await syncProjectSnapshotToDisk(db, PROJECTS_DIR, id, { createDir: true });
       const body = {
         // The binding above is part of the same transaction as the project and
         // seed conversation. Return that authority immediately so the Web can
@@ -4918,6 +4880,7 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
           // Open-tabs state is convenience metadata; file duplication succeeds
           // without it.
         }
+        await syncProjectSnapshotToDisk(db, PROJECTS_DIR, targetProjectId, { createDir: true });
         /** @type {import('@open-design/contracts').DuplicateProjectResponse} */
         const body = {
           project: createHome
@@ -5090,6 +5053,7 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
           metadata,
         );
         await linkUserDesignSystemProject(USER_DESIGN_SYSTEMS_DIR, designSystem.id, targetProjectId);
+        await syncProjectSnapshotToDisk(db, PROJECTS_DIR, targetProjectId, { createDir: true });
         /** @type {import('@open-design/contracts').CreateDesignSystemProjectFromProjectResponse} */
         const body = {
           project: createHome
@@ -5642,6 +5606,7 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
       const project = updateProject(db, req.params.id, patch);
       if (!project)
         return sendApiError(res, 404, 'PROJECT_NOT_FOUND', 'not found');
+      scheduleProjectManifestSync(db, PROJECTS_DIR, req.params.id);
       if (typeof patch.name === 'string' && patch.name.trim().length > 0) {
         // Write the rename through to the team catalog. Metadata-only changes
         // never trigger a content publish, so without this a rename only
@@ -5714,6 +5679,10 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
       await cancelRunsOwnedBy(design.runs, { projectId: project.id });
       dbDeleteProject(db, req.params.id);
       await removeProjectDir(PROJECTS_DIR, req.params.id).catch(() => {});
+      await removeExternalProjectLocationDir(
+        project,
+        await configuredProjectLocations().catch(() => []),
+      ).catch(() => {});
       const body: ProjectDeleteResponse = { ok: true, ...(shareResiduals?.length ? { shareResiduals } : {}) };
       res.json(body);
     } catch (err: any) {

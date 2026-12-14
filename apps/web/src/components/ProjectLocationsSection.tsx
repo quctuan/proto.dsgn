@@ -44,6 +44,7 @@ export function ProjectLocationsSection({ cfg, setCfg, onProjectsRefresh }: Prop
   const [drafts, setDrafts] = useState<DraftLocation[]>(cfg.projectLocations ?? []);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const draftsRef = useRef<DraftLocation[]>(drafts);
@@ -124,18 +125,24 @@ export function ProjectLocationsSection({ cfg, setCfg, onProjectsRefresh }: Prop
     }
   }
 
-  async function runScan() {
-    const result = await scanProjectLocations();
-    if (!result) {
-      setError(t('settings.projectLocationsScanError'));
-      return null;
+  async function runScan(options?: { includeBuiltIn?: boolean }) {
+    setScanning(true);
+    setError(null);
+    try {
+      const result = await scanProjectLocations(options);
+      if (!result) {
+        setError(t('settings.projectLocationsScanError'));
+        return null;
+      }
+      setStatus(t('settings.projectLocationsScanComplete', {
+        imported: result.imported.length,
+        existing: result.existing.length,
+      }));
+      void onProjectsRefresh?.();
+      return result;
+    } finally {
+      setScanning(false);
     }
-    setStatus(t('settings.projectLocationsScanComplete', {
-      imported: result.imported.length,
-      existing: result.existing.length,
-    }));
-    void onProjectsRefresh?.();
-    return result;
   }
 
   async function handleAddFolder() {
@@ -173,6 +180,15 @@ export function ProjectLocationsSection({ cfg, setCfg, onProjectsRefresh }: Prop
           <h3>{t('settings.projectLocations')}</h3>
           <p className="hint">{t('settings.projectLocationsDescription')}</p>
         </div>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => void runScan({ includeBuiltIn: true })}
+          disabled={loading || saving || scanning}
+        >
+          <Icon name="refresh" size={14} />
+          {scanning ? t('settings.rescanRunning') : t('settings.rescan').replace(/^↻\s*/, '')}
+        </button>
       </div>
 
       {builtIn ? (
@@ -249,8 +265,8 @@ export function ProjectLocationsSection({ cfg, setCfg, onProjectsRefresh }: Prop
         </button>
       )}
 
-      {status ? <p className="settings-rescan-status">{status}</p> : null}
-      {error ? <p className="settings-rescan-status error">{error}</p> : null}
+      {status ? <p className="settings-rescan-status" role="status" aria-live="polite">{status}</p> : null}
+      {error ? <p className="settings-rescan-status error" role="alert">{error}</p> : null}
     </section>
   );
 }

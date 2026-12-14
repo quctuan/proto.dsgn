@@ -20,6 +20,7 @@ import {
   isProjectCommentAnchorConversationId,
   listSiblingRunDoneKeys,
 } from '../../db.js';
+import { scheduleProjectConversationsSync } from '../../portable-project-store.js';
 
 export interface RegisterProjectConversationRoutesDeps extends RouteDeps<'db' | 'design' | 'http' | 'paths' | 'projectStore' | 'conversations' | 'ids' | 'telemetry' | 'appConfig' | 'agents'> {
   /**
@@ -316,6 +317,7 @@ export function registerProjectConversationRoutes(app: Express, ctx: RegisterPro
         });
       });
     }
+    scheduleProjectConversationsSync(db, PROJECTS_DIR, req.params.id);
     res.json({ conversation: conv });
   });
 
@@ -338,6 +340,7 @@ export function registerProjectConversationRoutes(app: Express, ctx: RegisterPro
       return sendApiError(res, 400, 'BAD_REQUEST', 'sessionMode must be one of design, chat, or plan');
     }
     const updated = updateConversation(db, req.params.cid, req.body || {});
+    scheduleProjectConversationsSync(db, PROJECTS_DIR, req.params.id);
     res.json({ conversation: updated });
   });
 
@@ -356,6 +359,7 @@ export function registerProjectConversationRoutes(app: Express, ctx: RegisterPro
     // otherwise the CLI subprocess is orphaned and keeps billing (#5468).
     await cancelRunsOwnedBy(design.runs, { conversationId: req.params.cid });
     deleteConversationAndRepairTeamCommentAnchor(db, req.params.id, req.params.cid);
+    scheduleProjectConversationsSync(db, PROJECTS_DIR, req.params.id);
     res.json({ ok: true });
   });
 
@@ -740,6 +744,7 @@ export function registerProjectConversationRoutes(app: Express, ctx: RegisterPro
     });
     // Bump the parent project's updatedAt so the project list re-orders.
     updateProject(db, req.params.id, {});
+    scheduleProjectConversationsSync(db, PROJECTS_DIR, req.params.id);
     ctx.telemetry?.reportFinalizedMessage(saved, m, {
       analyticsContext: readAnalyticsContext(req),
       projectId: req.params.id,
