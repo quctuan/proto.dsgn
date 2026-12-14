@@ -349,7 +349,7 @@ export async function fetchSkills(
     if (!resp.ok) { observeCatalogRead(options, false); return []; }
     const json = (await resp.json()) as { skills: SkillSummary[] };
     observeCatalogRead(options, Array.isArray(json.skills));
-    return (json.skills ?? []).filter(isPrototypeSkill);
+    return (json.skills ?? []).filter((skill) => skill.source === 'user' || isPrototypeSkill(skill));
   } catch {
     observeCatalogRead(options, false);
     return [];
