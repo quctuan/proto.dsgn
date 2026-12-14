@@ -15,7 +15,7 @@
     [aria-current], nav > button,
     /* Some buttons are hit targets for rectangular content or canvas geometry. */
     [data-project-card], [data-movable-frame], [data-corner], [data-resize-dir],
-    [data-annotation-id], [data-content-surface], [role="switch"],
+    [data-annotation-id], [data-content-surface], [data-shape], [role="switch"],
     .excalidraw *, .monaco-editor *
   )) {
     border-radius: var(--radius-pill, 999px) !important;

@@ -414,8 +414,13 @@
 
 .dashboard {
   --header-height: 64px;
+  --sidebar-width: 236px;
+  /* One gutter for the whole dashboard: the topbar (New project button) and
+     the body content share the same inset, so the button's right edge lines
+     up flush with the content's right edge instead of floating off it. */
+  --dashboard-gutter: clamp(16px, 2vw, 28px);
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   align-items: start;
 }
 
@@ -513,21 +518,121 @@
 .workspaceSelect[data-state='open'] { background: var(--ui-pressed); border-color: var(--stroke); }
 .workspaceSelect:disabled { opacity: .55; cursor: not-allowed; }
 
-.dashboardContent { min-width: 0; }
+.dashboardContent {
+  position: relative;
+  min-width: 0;
+  min-height: 100dvh;
+  background: var(--surface);
+  isolation: isolate;
+}
 .dashboardTopbar, .creationHeader {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   min-width: 0;
   min-height: var(--header-height, 64px);
-  padding: 8px clamp(16px, 2.2vw, 36px);
+  /* Horizontal inset = the shared gutter (flush right with the body content);
+     vertical inset centers the 44px button inside the 64px bar (10px each side). */
+  padding: 10px var(--dashboard-gutter, 20px);
   box-sizing: border-box;
   gap: 12px;
   border-bottom: 1px solid var(--stroke);
 }
 .dashboardTopbar > span { display: flex; align-items: center; gap: 8px; font-size: .875rem; color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
 .dashboardTopbar > span > svg { flex: none; }
-.dashboardBody { display: grid; align-content: start; gap: 22px; padding: clamp(16px, 2.2vw, 36px); }
+.dashboardBody { position: relative; z-index: 1; display: grid; align-content: start; gap: 22px; padding: var(--dashboard-gutter, 20px); }
+.dashboardBody[data-has-mascot] { padding-block-end: clamp(168px, 24vh, 236px); }
+.dashboardBackdrop {
+  position: fixed;
+  inset: 0;
+  inset-inline-start: var(--sidebar-width, 236px);
+  z-index: 0;
+  overflow: clip;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+.dashboardBackdrop::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, #0070ff50 .5px, transparent 1.1px) 0 0 / 3px 3px;
+  -webkit-mask-image: radial-gradient(ellipse 84% 53% at 50% 109%, black 36%, transparent 100%);
+  mask-image: radial-gradient(ellipse 84% 53% at 50% 109%, black 36%, transparent 100%);
+}
+.dashboardBackdrop canvas { position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden; }
+.dashboardBackdrop canvas[data-arc-ready] { visibility: visible; }
+.dashboardMascotStage {
+  position: fixed;
+  inset-inline-start: var(--sidebar-width, 236px);
+  inset-inline-end: 0;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  isolation: isolate;
+  pointer-events: none;
+}
+.dashboardMascotAura {
+  position: absolute;
+  left: 50%;
+  bottom: -24px;
+  width: min(86%, 440px);
+  height: clamp(140px, 22vh, 220px);
+  transform: translateX(-50%);
+  background: radial-gradient(
+    ellipse 62% 72% at 50% 82%,
+    rgb(64 132 255 / 0.24) 0%,
+    rgb(122 104 242 / 0.12) 44%,
+    transparent 74%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+.dashboardMascotSeam {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: min(100%, 340px);
+  height: clamp(46px, 6.2vh, 66px);
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 2;
+}
+.dashboardMascotSeam::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  backdrop-filter: blur(8px) saturate(118%);
+  -webkit-backdrop-filter: blur(8px) saturate(118%);
+  -webkit-mask-image: radial-gradient(
+    ellipse 54% 96% at 50% 100%,
+    rgb(0 0 0 / 1) 0%,
+    rgb(0 0 0 / 0.72) 42%,
+    rgb(0 0 0 / 0.18) 74%,
+    transparent 100%
+  );
+  mask-image: radial-gradient(
+    ellipse 54% 96% at 50% 100%,
+    rgb(0 0 0 / 1) 0%,
+    rgb(0 0 0 / 0.72) 42%,
+    rgb(0 0 0 / 0.18) 74%,
+    transparent 100%
+  );
+}
+.dashboardMascotSeam::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 60% 96% at 50% 100%,
+    rgb(14 18 30 / 0.86) 0%,
+    rgb(18 22 36 / 0.42) 50%,
+    transparent 100%
+  );
+}
 .headingTitle { margin: 0; font-size: 1.625rem; font-weight: 600; line-height: 1.25; letter-spacing: -.035em; text-wrap: balance; }
 
 .projectCta {
@@ -636,8 +741,9 @@
 }
 
 @media (max-width: 680px) {
-  .dashboard { display: block; --header-height: 55px; }
-  .sidebar { position: static; height: auto; border-inline-end: none; }
+  .dashboard { display: block; --header-height: 55px; --sidebar-width: 0px; }
+  .sidebar { position: relative; z-index: 1; height: auto; background: var(--surface); border-inline-end: none; }
+  .dashboardContent { min-height: auto; }
   .dashboardNav { grid-template-columns: repeat(3, minmax(0, 1fr)); padding-block: 8px; }
   .projectSearch { grid-column: 1 / -1; margin: 0; }
   .workspaceNav { grid-template-columns: minmax(0, 1fr) auto; padding-block: 5px; }
@@ -697,8 +803,11 @@
 .creationIntro h1 { margin: 0; text-align: center; font-size: clamp(1.85rem, 4vw, 2.65rem); line-height: 1.18; font-weight: 600; letter-spacing: -.05em; text-wrap: balance; }
 .creationIntro h1:focus { outline: none; }
 @media (prefers-contrast: more), (forced-colors: active) {
-  .creationBackdrop { display: none; }
+  .creationBackdrop, .dashboardBackdrop, .dashboardMascotAura, .dashboardMascotSeam { display: none; }
   .creationMark { --lg-glass: var(--ui-popover); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .dashboardMascotSeam::before { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 .creationScroll { min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
 .creationScroll:focus-visible { outline-offset: -3px; }

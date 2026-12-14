@@ -73,3 +73,13 @@ it('renders two separated eyes and responds immediately with reduced motion', ()
   fireEvent.click(screen.getByRole('button', { name: 'Say hello to Proto' }));
   expect(container.querySelector('[aria-live]')?.textContent).toBeTruthy();
 });
+
+it('supports larger bottom-center docked placement while keeping poke interactions', () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  const { container } = render(<EyeTracker placement="bottom-center" size={212} />);
+  const root = container.firstElementChild as HTMLElement;
+  expect(root.dataset.placement).toBe('bottom-center');
+  expect(root.style.getPropertyValue('--eyt-size')).toBe('212px');
+  fireEvent.click(screen.getByRole('button', { name: 'Say hello to Proto' }));
+  expect(container.querySelector('[aria-live]')?.textContent).toBeTruthy();
+});

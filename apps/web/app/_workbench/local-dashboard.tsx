@@ -23,6 +23,7 @@ import { editedTime, projectHref } from './dashboard-project-card';
 import { initialFiles } from './fixture';
 import { LocalProjectCover, loadLocalFiles } from './local-project-cover';
 import { NewLocalProject } from './new-local-project';
+import { PredictiveArc } from './predictive-arc';
 import { ProjectMutationDialog } from './project-mutation-dialog';
 import { fetchProjectFiles, writeProjectTextFile } from '../../src/providers/registry';
 import { SharePreview } from './share-preview';
@@ -516,6 +517,7 @@ export function LocalDashboard({
           }
         }}
       >
+        {view === 'files' && <PredictiveArc className={styles.dashboardBackdrop} />}
         <header className={styles.dashboardTopbar}>
           <span>
             <FolderIcon size={16} aria-hidden="true" />
@@ -531,7 +533,7 @@ export function LocalDashboard({
           </StarfieldButton>
         </header>
 
-        <div className={styles.dashboardBody}>
+        <div className={styles.dashboardBody} data-has-mascot={view === 'files' ? '' : undefined}>
           <h1 id="local-dashboard-heading" className={styles.headingTitle}>{heading}</h1>
 
           {status && <p className={styles.statusBox} role="status">{status}</p>}
@@ -570,8 +572,14 @@ export function LocalDashboard({
             </ul>
           )}
         </div>
+        {view === 'files' && (
+          <div className={styles.dashboardMascotStage} data-projects-mascot="">
+            <span className={styles.dashboardMascotAura} aria-hidden="true" />
+            <EyeTracker placement="bottom-center" size={212} follow={40} eyeScale={1.28} within="body" />
+            <span className={styles.dashboardMascotSeam} aria-hidden="true" />
+          </div>
+        )}
       </main>
-      {view === 'files' && <EyeTracker size={64} follow={40} eyeScale={1.28} within="body" />}
 
       {mutationDialog && (
         <ProjectMutationDialog

@@ -227,4 +227,18 @@ describe('LocalDashboard project context menu', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Move to trash' }));
     await waitFor(() => expect(projectsApi.trashProject).toHaveBeenCalledWith('proj-1'));
   });
+
+  it('renders the interactive background and bottom-center mascot on Projects only', async () => {
+    const { container } = render(<LocalDashboard onOpenAiAccounts={vi.fn()} />);
+    await screen.findByRole('link', { name: 'Checkout flow' });
+
+    expect(container.querySelector('canvas[data-predictive-arc]')).toBeInTheDocument();
+    expect(container.querySelector('[data-projects-mascot]')).toBeInTheDocument();
+    expect(container.querySelector('[data-placement="bottom-center"]')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Say hello to Proto' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Recents' }));
+    expect(container.querySelector('canvas[data-predictive-arc]')).not.toBeInTheDocument();
+    expect(container.querySelector('[data-projects-mascot]')).not.toBeInTheDocument();
+  });
 });

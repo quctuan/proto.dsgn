@@ -200,6 +200,8 @@ export function EyeTracker({
   /* the box it watches inside, as a selector; left unset it is the
      card, stage or board it sits in */
   within,
+  placement = "corner",
+  className,
 }: {
   follow?: number;
   bounce?: number;
@@ -212,6 +214,8 @@ export function EyeTracker({
   eyeHeight?: number;
   idle?: boolean;
   within?: string;
+  placement?: "corner" | "bottom-center";
+  className?: string;
 } = {}) {
   const still = stillness();
   const box = useRef<HTMLDivElement>(null);
@@ -431,7 +435,7 @@ export function EyeTracker({
     };
   }, [still, idle, within]);
 
-  const s = clamp(size, 16, 180);
+  const s = clamp(size, 16, 260);
   const body = SHAPES[shape] ?? SHAPES.Ball!;
   const clip = `eyt-clip-${useId().replace(/:/g, "")}`;
 
@@ -476,58 +480,71 @@ export function EyeTracker({
   }, [shape, still]);
   return (
     <div
-      className={styles['eyt']}
+      className={className ? `${styles['eyt']} ${className}` : styles['eyt']}
+      data-placement={placement === "bottom-center" ? "bottom-center" : undefined}
       ref={box}
       style={{ "--eyt-size": `${s}px` } as React.CSSProperties}
       role={idle ? "img" : undefined}
       aria-label={idle ? "A ball with two eyes" : undefined}
     >
-      <button type="button" data-shape={shape} disabled={idle} aria-label="Say hello to Proto" onClick={poke}>
-      <svg aria-hidden="true"
-        className={styles['eyt-ball']}
-        viewBox="0 0 100 100"
-        data-poke={idle ? undefined : true}
-      >
-        <defs>
-          {/* The rim and reflections share the live outline, even during a morph. */}
-          <linearGradient id={clip + "-glass"} x2="0.78" y2="1">
-            <stop stopColor="#e0f3ff" stopOpacity=".92" />
-            <stop offset=".48" stopColor="#b4c9eb" stopOpacity=".77" />
-            <stop offset="1" stopColor="#b7a5ec" stopOpacity=".78" />
-          </linearGradient>
-          <linearGradient id={clip + "-rim"} x1=".16" x2=".78" y2="1">
-            <stop stopColor="var(--fill-slab)" stopOpacity=".95" />
-            <stop offset=".44" stopColor="#dfeaff" stopOpacity=".25" />
-            <stop offset=".8" stopColor="#e3d8ff" stopOpacity=".38" />
-            <stop offset="1" stopColor="#f1edff" stopOpacity=".85" />
-          </linearGradient>
-          <radialGradient id={clip + "-light"} cx=".2" cy=".04" r=".76">
-            <stop stopColor="#fff" stopOpacity=".38" />
-            <stop offset=".84" stopColor="#fff" stopOpacity="0" />
-          </radialGradient>
-          <clipPath id={clip}>
-            <path ref={clipEl} d={shown.current ? outline(shown.current) : body} />
-          </clipPath>
-        </defs>
-        <path ref={bodyEl} className={styles['eyt-body']}
-          fill={`url(#${clip}-glass)`} stroke={`url(#${clip}-rim)`} strokeWidth="1.8" d={shown.current ? outline(shown.current) : body} />
-        <g clipPath={`url(#${clip})`}>
-        <rect width="100" height="100" fill={`url(#${clip}-light)`} />
-        {[0, 1].map((i) => (
-          <g transform={`translate(${50 + (i ? 1 : -1) * R * GAP} 50)`} key={i} ref={(n) => { eyes.current[i] = n; }}>
-            <rect
-              className={styles['eyt-eye']}
-              x={-eye.w / 2}
-              y={-eye.h / 2}
-              width={eye.w}
-              height={eye.h}
-              rx={eye.r}
-            />
-          </g>
-        ))}
-        </g>
-      </svg>
-      </button>
+      <div className={styles['eyt-body-clip']}>
+        <div className={styles['eyt-enter']}>
+          <button type="button" data-shape={shape} disabled={idle} aria-label="Say hello to Proto" onClick={poke}>
+          <svg aria-hidden="true"
+            className={styles['eyt-ball']}
+            viewBox="0 0 100 100"
+            data-poke={idle ? undefined : true}
+          >
+            <defs>
+              {/* The rim and reflections share the live outline, even during a morph. */}
+              <linearGradient id={clip + "-glass"} x1=".12" y1="0" x2=".86" y2="1">
+                <stop offset="0" stopColor="#262c3a" stopOpacity=".86" />
+                <stop offset=".42" stopColor="#141824" stopOpacity=".82" />
+                <stop offset=".78" stopColor="#171b2d" stopOpacity=".84" />
+                <stop offset="1" stopColor="#252042" stopOpacity=".86" />
+              </linearGradient>
+              <linearGradient id={clip + "-rim"} x1=".12" y1="0" x2=".84" y2="1">
+                <stop offset="0" stopColor="#e8f2ff" stopOpacity=".62" />
+                <stop offset=".28" stopColor="#9dbdff" stopOpacity=".26" />
+                <stop offset=".62" stopColor="#7a85b8" stopOpacity=".14" />
+                <stop offset="1" stopColor="#b5a4ff" stopOpacity=".42" />
+              </linearGradient>
+              <radialGradient id={clip + "-light"} cx=".24" cy=".06" r=".72">
+                <stop offset="0" stopColor="#9ec5ff" stopOpacity=".24" />
+                <stop offset=".38" stopColor="#b8ccff" stopOpacity=".08" />
+                <stop offset=".82" stopColor="#ffffff" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id={clip + "-glow"} cx=".82" cy=".76" r=".62">
+                <stop offset="0" stopColor="#5f7dff" stopOpacity=".24" />
+                <stop offset=".5" stopColor="#8b6eff" stopOpacity=".1" />
+                <stop offset="1" stopColor="#8b6eff" stopOpacity="0" />
+              </radialGradient>
+              <clipPath id={clip}>
+                <path ref={clipEl} d={shown.current ? outline(shown.current) : body} />
+              </clipPath>
+            </defs>
+            <path ref={bodyEl} className={styles['eyt-body']}
+              fill={`url(#${clip}-glass)`} stroke={`url(#${clip}-rim)`} strokeWidth="1.6" d={shown.current ? outline(shown.current) : body} />
+            <g clipPath={`url(#${clip})`}>
+            <rect width="100" height="100" fill={`url(#${clip}-light)`} />
+            <rect width="100" height="100" fill={`url(#${clip}-glow)`} />
+            {[0, 1].map((i) => (
+              <g transform={`translate(${50 + (i ? 1 : -1) * R * GAP} 50)`} key={i} ref={(n) => { eyes.current[i] = n; }}>
+                <rect
+                  className={styles['eyt-eye']}
+                  x={-eye.w / 2}
+                  y={-eye.h / 2}
+                  width={eye.w}
+                  height={eye.h}
+                  rx={eye.r}
+                />
+              </g>
+            ))}
+            </g>
+          </svg>
+          </button>
+        </div>
+      </div>
       {idle ? null : (
         <span
           className={styles['eyt-say']}
