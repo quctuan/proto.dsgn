@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { renderOAuthResultPage } from '../src/http/oauth-result-page.js';
 import {
   PendingAuthCache,
   beginAuth,
@@ -525,5 +526,25 @@ describe('beginAuth (end-to-end with mocked discovery + DCR)', () => {
         fetchImpl,
       }),
     ).rejects.toThrow(/could not discover/i);
+  });
+});
+
+describe('renderOAuthResultPage', () => {
+  it('keeps the message readable on the light card (explicit card text color, no dark-scheme leak)', () => {
+    const html = renderOAuthResultPage({ ok: true, serverId: 'mobbin' });
+    expect(html).toContain('Your MCP server <code>mobbin</code> is now connected');
+    // The card paints its own text color instead of inheriting a page-level
+    // (possibly dark-scheme) color onto the white card.
+    expect(html).toMatch(/\.card \{[^}]*color: #1f2328/);
+    expect(html).toMatch(/p\s*\{[^}]*color: #1f2328/);
+    expect(html).not.toContain('prefers-color-scheme: dark');
+    expect(html).toContain('color-scheme: light');
+  });
+
+  it('escapes the server id and failure message', () => {
+    const okHtml = renderOAuthResultPage({ ok: true, serverId: '<script>x</script>' });
+    expect(okHtml).not.toContain('<script>x</script>');
+    const failHtml = renderOAuthResultPage({ ok: false, message: '<b>boom</b>' });
+    expect(failHtml).toContain('&lt;b&gt;boom&lt;/b&gt;');
   });
 });

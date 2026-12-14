@@ -22,35 +22,29 @@ export function renderOAuthResultPage(opts: OAuthResultPageOptions): string {
 <title>${escapeHtml(title)} — OpenDesign</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <style>
-  :root { color-scheme: light dark; }
+  :root { color-scheme: light; }
   html, body { height: 100%; margin: 0; }
   body {
     display: flex; align-items: center; justify-content: center;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, sans-serif;
     background: #f6f7f9; color: #1f2328; padding: 24px;
   }
-  @media (prefers-color-scheme: dark) {
-    body { background: #0d1117; color: #e6edf3; }
-    .card { background: #161b22; border-color: #30363d; }
-    code { background: #1f242c; }
-  }
+  /* Explicit text colors on the card itself: never inherit the page-level
+     color, or a dark-scheme body color lands on the light card and the
+     message becomes unreadable (white on white). */
   .card {
     max-width: 420px; width: 100%; padding: 28px 28px 22px; border-radius: 12px;
-    background: white; border: 1px solid #d0d7de; box-shadow: 0 8px 24px rgba(0,0,0,.06);
+    background: white; color: #1f2328; border: 1px solid #d0d7de; box-shadow: 0 8px 24px rgba(0,0,0,.06);
     text-align: left;
   }
   h1 { margin: 0 0 8px; font-size: 18px; color: ${accent}; }
-  p  { margin: 0 0 16px; font-size: 14px; line-height: 1.55; }
-  code { background: #f3f4f6; padding: 1px 6px; border-radius: 4px; font-size: 12.5px; }
+  p  { margin: 0 0 16px; font-size: 14px; line-height: 1.55; color: #1f2328; }
+  code { background: #f3f4f6; color: #1f2328; padding: 1px 6px; border-radius: 4px; font-size: 12.5px; }
   button {
-    appearance: none; border: 1px solid #d0d7de; background: white;
+    appearance: none; border: 1px solid #d0d7de; background: white; color: #1f2328;
     border-radius: 8px; padding: 8px 14px; font-size: 13px; cursor: pointer;
   }
   button:hover { background: #f6f8fa; }
-  @media (prefers-color-scheme: dark) {
-    button { background: #21262d; border-color: #30363d; color: #e6edf3; }
-    button:hover { background: #30363d; }
-  }
 </style>
 </head>
 <body>
@@ -61,7 +55,7 @@ export function renderOAuthResultPage(opts: OAuthResultPageOptions): string {
   </div>
   <script>
     try {
-      var payload = ${JSON.stringify(payload)};
+      var payload = ${JSON.stringify(payload).replace(/</g, '\\u003c')};
       if (window.opener && !window.opener.closed) {
         window.opener.postMessage(payload, '*');
       }

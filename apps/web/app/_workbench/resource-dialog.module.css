@@ -4,7 +4,13 @@
 .dialog[open] { display: flex; flex-direction: column; }
 .dialog header, .dialog footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; gap: 10px; }
 .dialog header { border-bottom: 1px solid var(--ui-border); }
-.close.close { width: 32px; min-height: 32px; padding: 0; flex: none; }
+.close.close {
+  width: 32px; height: 32px; min-height: 32px; padding: 0; flex: none;
+  display: grid; place-items: center; line-height: 0;
+  border: 0; border-radius: 8px; background: transparent;
+}
+.close.close svg { width: 17px; height: 17px; flex: none; }
+.close.close:hover:not(:disabled) { background: var(--ui-accent); }
 .dialog h2 { font-size: 17px; font-weight: 600; margin: 0; }
 .dialog footer { border-top: 1px solid var(--ui-border); justify-content: flex-end; }
 .dialog form { display: flex; flex-direction: column; min-height: 0; }
