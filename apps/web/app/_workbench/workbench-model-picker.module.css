@@ -1,5 +1,10 @@
 .picker {
   composes: dialog from './proto-ui.module.css';
+}
+
+dialog.picker {
+  background: var(--proto-neutral-900, #151515);
+  border-color: color-mix(in srgb, var(--ui-foreground) 9%, transparent);
   position: fixed;
   inset: auto;
   max-width: none;
@@ -17,7 +22,7 @@
   outline-offset: -2px;
 }
 
-.picker::backdrop {
+dialog.picker::backdrop {
   background: transparent;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -25,13 +30,13 @@
 
 .content {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-columns: 64px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   max-height: inherit;
 }
 
 .content[data-options="true"] {
-  grid-template-columns: 48px minmax(0, 1fr) minmax(174px, 33%);
+  grid-template-columns: 64px minmax(0, 1fr) minmax(174px, 33%);
   min-height: min(260px, 52dvh, 100%);
 }
 
@@ -40,9 +45,12 @@
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 10px 0;
-  border-inline-end: 1px solid rgba(255, 255, 255, 0.08);
-  background: #101012;
+  margin: 8px 0 8px 8px;
+  padding: 8px 0;
+  border-radius: 28px;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--ui-popover);
 }
 
 .railDivider {
@@ -62,7 +70,7 @@
   min-height: 34px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 50%;
   background: transparent;
   color: rgba(255, 255, 255, 0.56);
   cursor: pointer;
@@ -75,19 +83,8 @@
 }
 
 .picker .railButton[aria-selected="true"] {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.picker .railButton[aria-selected="true"]::after {
-  content: '';
-  position: absolute;
-  right: -7px;
-  top: 6px;
-  bottom: 6px;
-  width: 2.5px;
-  border-radius: 99px;
-  background: var(--ui-foreground, #f5f5f5);
+  color: var(--ui-foreground);
+  background: var(--ui-background);
 }
 
 .railButton img {
@@ -112,28 +109,44 @@
   min-height: 0;
 }
 
+.providerHeader {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 12px 16px;
+  color: var(--ui-muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.providerHeader strong {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ui-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .search {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  margin: 0;
-  border: 0;
-  border-bottom: 1.5px solid rgba(255, 255, 255, 0.09);
-  background: transparent;
-  color: rgba(255, 255, 255, 0.48);
-  transition: border-color 120ms ease-out;
+  gap: 6px;
+  width: 38%;
+  min-width: 112px;
+  margin-inline-start: auto;
+  padding: 3px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  color: var(--ui-muted-foreground);
 }
-
-.search:focus-within {
-  border-bottom-color: var(--ui-ring);
-}
+.search:focus-within { border-color: var(--ui-ring); }
 
 .search svg {
   flex: none;
 }
 
 .search input {
+  padding: 0;
+  height: 24px;
   width: 100%;
   min-width: 0;
   min-height: 24px;
@@ -145,7 +158,7 @@
 }
 
 .search input::placeholder {
-  color: rgba(255, 255, 255, 0.42);
+  color: var(--ui-muted-foreground);
 }
 
 .search input:focus-visible {
@@ -168,19 +181,15 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 36px;
-  border-radius: 8px;
+  min-height: 46px;
+  border-radius: 12px;
   padding-inline-end: 8px;
   transition: background 100ms ease-out;
 }
 
 .picker .modelRow[data-highlighted="true"],
 .picker .modelRow:hover {
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.picker .modelRow[data-selected="true"] {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--ui-popover);
 }
 
 .picker .modelSelect {
@@ -192,7 +201,7 @@
   justify-content: flex-start;
   gap: 10px;
   height: auto;
-  min-height: 36px;
+  min-height: 44px;
   padding: 7px 10px;
   border: 0;
   border-radius: 8px;
@@ -213,8 +222,8 @@
 .modelName {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 13.5px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 400;
   line-height: 1.3;
   color: #f4f4f5;
   white-space: nowrap;
@@ -271,17 +280,17 @@
 
 .picker .modelRow:hover .starBtn,
 .picker .modelRow:focus-within .starBtn,
-.picker .starBtn[data-starred="true"] {
+.picker .starBtn:focus-visible {
   opacity: 1;
 }
 
 .picker .starBtn:hover {
   background: rgba(255, 255, 255, 0.08);
-  color: #f59e0b;
+  color: var(--ui-foreground);
 }
 
 .picker .starBtn[data-starred="true"] {
-  color: #f59e0b;
+  color: var(--ui-foreground);
 }
 
 .checkSlot {
@@ -382,7 +391,7 @@
 
 @media (max-width: 560px) {
   .content[data-options="true"] {
-    grid-template-columns: 40px minmax(0, 1fr);
+    grid-template-columns: 54px minmax(0, 1fr);
     grid-template-rows: auto auto;
     min-height: 0;
     overflow-y: auto;
@@ -402,5 +411,6 @@
 }
 
 @media (pointer: coarse) {
+  .picker .starBtn { opacity: 1; }
   .optionGroup button { min-height: 44px; }
 }

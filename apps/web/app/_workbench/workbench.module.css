@@ -492,25 +492,27 @@
 
 .composerEnd { margin-inline-start: auto; display: flex; align-items: center; gap: 4px; min-width: 0; }
 .composerEnd .composerModel {
-  border-radius: var(--ui-radius, 8px);
+  border-radius: 999px;
   display: inline-flex;
-  gap: 6px;
+  gap: 8px;
   align-items: center;
-  border: 1px solid transparent;
-  font-size: 12px;
+  border: 1px solid var(--ui-border);
+  font-size: 13px;
   font-weight: 500;
   background: transparent;
-  color: var(--ui-muted-foreground, #a3a3a3);
+  color: var(--ui-foreground);
   min-height: 32px;
   min-width: 0;
   max-width: 230px;
-  padding: 4px 6px;
+  padding: 4px 10px;
   cursor: pointer;
 }
 .composerEnd .composerModel:is(:hover,[aria-expanded=true]):not(:disabled) { background: var(--ui-accent, #303030); color: var(--ui-foreground, white); }
 .composerEnd .composerModel:active:not(:disabled) { background: var(--ui-pressed); }
 .composerModel :is(svg, img) { flex: none; }
 .composerModel span { min-width: 0; }
+.composerModel svg:last-child { color: var(--ui-muted-foreground); }
+.composerModel[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
 .shell .agentBottom .iconButton svg { height: 17px; width: 17px; }
 .shell .agentBottom [data-slot=prompt-box] {
   --prompt-box-inset: 14px;

@@ -54,6 +54,8 @@
   cursor: pointer;
 }
 
+a.button { border-radius: var(--radius-pill, 999px); }
+
 .button:is(:disabled, [aria-disabled='true']) {
   opacity: .5;
   cursor: default;

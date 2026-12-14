@@ -504,7 +504,7 @@ export function DesignSystemAssetDropzone({
               <li key={fileKey(file)} className={styles.tile}>
                 <button
                   type="button"
-                  className={styles.tileMain}
+                  data-content-surface="" className={styles.tileMain}
                   onClick={() => setLightbox(file)}
                   title={file.name}
                 >

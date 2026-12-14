@@ -71,7 +71,8 @@
 }
 
 .stepLabel[data-running='true'] {
-  color: var(--ui-foreground, #f5f5f5);
+  color: var(--ui-muted-foreground, #a3a3a3);
+  font-weight: 400;
 }
 
 .caret {
@@ -177,16 +178,7 @@
   color: #4ade80;
 }
 
-.spin {
-  animation: ai-trace-spin 850ms linear infinite;
-}
-
-@keyframes ai-trace-spin {
-  to { transform: rotate(360deg); }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .spin,
   .caret {
     animation: none;
     transition: none;

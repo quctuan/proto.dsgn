@@ -70,6 +70,7 @@ import { AccountMenu } from './account-menu';
 import { MemberAvatar } from './member-avatar';
 import { Button as ArcButton } from './arc/button';
 import { AgentComposer, type ComposerOptions, type ElementMention } from './agent-composer';
+import { BackgroundAgents, usePageApproval } from './agent-activity';
 import { AgentActivity, AgentReply } from './agent-reply';
 import { AgentChainOfThought, AgentCheckpoint, mergeAgentTrace, type AgentTraceStep } from './ai-agent-timeline';
 import { DotMatrixLoader } from './dot-matrix-loader';
@@ -141,6 +142,7 @@ type Turn = Omit<WorkbenchTurnRequest, 'options'> & {
   pageName?: string;
   baseRevisionId?: number | null;
   failed?: boolean;
+  declined?: boolean;
 };
 type RevisionPreferences = Record<string, Record<number, { label?: string; bookmarked?: boolean }>>;
 type AgentState = {
@@ -237,6 +239,7 @@ export function Workbench({
   const agentConnection = workbenchAgentStatus(agents, agentId);
   const [runState, setRunState] = useState<'idle' | 'preparing' | 'running'>('idle');
   const [agentStage, setAgentStage] = useState('');
+  const approval = usePageApproval();
   const [activeTurnId, setActiveTurnId] = useState<string | null>(null);
   const [runningPageId, setRunningPageId] = useState<string | null>(null);
   const projectRef = useRef<WorkbenchProject | null>(source?.conversationId ? {
@@ -1412,6 +1415,14 @@ export function Workbench({
         if (options.mode === 'Build' && result.pageResult) {
           signal.throwIfAborted();
           const next = result.pageResult.snapshot;
+          if (approval.enabled) {
+            const allowed = await approval.ask(savedTurn.pageName ?? projectTitle, files, next.files, signal);
+            signal.throwIfAborted();
+            if (!allowed) {
+              updateTurn({ response: 'Page changes declined.', declined: true });
+              return;
+            }
+          }
           const saved = await pageShell.client.change({
             operation: 'commit', ...fence, requestId: turnId, label: `${runAgentName} edit`, snapshot: next,
           });
@@ -2330,7 +2341,7 @@ export function Workbench({
                 {!collapsed && panel === 'Visual Edit' && activeRect && <div className={styles.outline} style={{ left: activeRect.x, top: activeRect.y - scrollTop, width: activeRect.width, height: activeRect.height }}><span>{selection?.tagName}</span></div>}
                 </>
                 )}
-                {!collapsed && pickingForChat && !(cloud && isReactScreen) && <button type="button" className={styles.previewPicker} aria-label="Pick an element in preview"
+                {!collapsed && pickingForChat && !(cloud && isReactScreen) && <button type="button" data-content-surface="" className={styles.previewPicker} aria-label="Pick an element in preview"
                   onClick={event => {
                     const frame = getActivePreviewIframe();
                     if (!frame) return;
@@ -2464,6 +2475,8 @@ export function Workbench({
             <strong>{panel === 'Agent' ? 'Chats' : panel}</strong>
             {panel === 'Visual Edit' && <IconButton label="Close visual edit" onClick={() => changePreviewMode('Interact')}><X /></IconButton>}
             {panel === 'Annotations' && <IconButton label="Close annotations" onClick={() => changePreviewMode('Interact')}><X /></IconButton>}
+            {panel === 'Agent' && !approval.dialog && <BackgroundAgents turns={turns} activeId={activeTurnId} stage={agentActivity}
+              review={approval.enabled} onReview={approval.setEnabled} />}
             {panel === 'Agent' && <IconButton label="Search chats" active={chatQuery !== null}
               onClick={() => setChatQuery(value => value === null ? '' : null)}><MagnifyingGlassIcon /></IconButton>}
           </div>
@@ -2487,7 +2500,7 @@ export function Workbench({
                       <div className={styles.userMessage}>Design a field guide for alpine trails. Give it a quiet editorial style and a page for the first trail.</div>
                       <div className={styles.agentMessage}><span className={styles.agentGlyph}>✦</span><div><b>Studio Agent</b><p>Atlas is ready. Open the guide to try the flow, or select an element to make a change.</p></div></div>
                     </>}
-                    {!chatFilter && pageRevision && <button className={styles.artifact} onClick={() => void navigateWorkbench({ ...location, tab: 'Preview' }, {
+                    {!chatFilter && pageRevision && <button data-content-surface="" className={styles.artifact} onClick={() => void navigateWorkbench({ ...location, tab: 'Preview' }, {
                       onCommit: () => setCurrentScreen(startScreen),
                     })}><span className={styles.artifactThumbnail} data-kind={source ? 'icon' : 'image'}>{source ? <Layers size={16} aria-hidden="true" /> : <img src="/workbench-demo/atlas-mountains.jpg" alt="" />}</span><span className={styles.artifactMeta}><strong>{pageShell.metadata?.name ?? projectTitle}</strong><small>v{revisionId} · {screens.length} {screens.length === 1 ? 'screen' : 'screens'}</small></span><ArrowUpRight className={styles.artifactArrow} aria-hidden="true" /></button>}
                     {chatFilter && !chatTurns.length && <p role="status">No matching chats</p>}
@@ -2614,6 +2627,7 @@ export function Workbench({
           </div>
         </aside>
       </div>
+      {approval.dialog}
       {draftDecision && <Dialog role="alertdialog" inertBackground closeOnBackdrop={false} closeOnEscape
         ariaLabelledBy={draftDialogId} ariaDescribedBy={draftDialogId + '-copy'} className={styles.confirmDialog}
         onClose={() => draftDecision.resolve('cancel')}>

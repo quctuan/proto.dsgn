@@ -383,7 +383,7 @@ const LibraryCard = memo(function LibraryCard({
         <LibraryThumb asset={asset} />
         <button
           type="button"
-          className={styles.thumbButton}
+          data-content-surface="" className={styles.thumbButton}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey) {
               onToggle(asset.id, index);

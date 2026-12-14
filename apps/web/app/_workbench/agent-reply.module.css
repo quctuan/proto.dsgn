@@ -36,22 +36,14 @@
   font-size: .8125rem;
 }
 .activityText { animation: reply-enter 160ms ease-out both; }
-.dots { display: inline-flex; align-items: center; gap: 3px; flex: none; }
-.dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: dot-pulse 1s ease-in-out infinite; }
-.dots i:nth-child(2) { animation-delay: 120ms; }
-.dots i:nth-child(3) { animation-delay: 240ms; }
 .spinner { animation: spin 800ms linear infinite; }
 
 @keyframes reply-enter {
   from { opacity: 0; transform: translateY(2px); }
   to { opacity: 1; transform: translateY(0); }
 }
-@keyframes dot-pulse {
-  0%, 75%, 100% { opacity: .45; transform: translateY(0); }
-  35% { opacity: 1; transform: translateY(-2px); }
-}
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .dots i, .spinner, .activityText, .body { animation: none; }
+  .spinner, .activityText, .body { animation: none; }
 }

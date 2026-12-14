@@ -1,5 +1,6 @@
 'use client';
 
+import { EyeTracker } from './EyeTracker';
 import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { ClockIcon } from '@phosphor-icons/react/dist/ssr/Clock';
 import { DotsThreeIcon } from '@phosphor-icons/react/dist/ssr/DotsThree';
@@ -570,6 +571,7 @@ export function LocalDashboard({
           )}
         </div>
       </main>
+      {view === 'files' && <EyeTracker size={64} follow={40} eyeScale={1.28} within="body" />}
 
       {mutationDialog && (
         <ProjectMutationDialog

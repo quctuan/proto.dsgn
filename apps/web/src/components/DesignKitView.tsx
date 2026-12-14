@@ -1100,7 +1100,7 @@ function DesignKitViewInner({
         ) : activeLogoSrc ? (
           <button
             type="button"
-            className={styles.coverImageButton}
+            data-content-surface="" className={styles.coverImageButton}
             onClick={() => {
               setLightboxIndex(null);
               setLogoLightbox({ src: activeLogoSrc, caption: kit.name });

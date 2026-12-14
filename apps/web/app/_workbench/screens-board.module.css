@@ -302,9 +302,10 @@
 .layerCaret[data-expanded="true"] svg { rotate: 90deg; }
 .bottom { position: absolute; left: 50%; bottom: 13px; transform: translateX(-50%); display: grid; justify-items: center; gap: 6px; }
 .toolbar, .selectedTools, .zoom, .addForm { display: flex; align-items: center; padding: 4px; gap: 2px; }
+.toolbar, .selectedTools, .zoom { border-radius: var(--radius-pill, 999px); }
 .toolbar { grid-row: 2; }
 .selectedTools { position: relative; grid-row: 1; gap: 2px; }
-.root .tool { width: 33px; height: 33px; min-height: 33px; padding: 0; border-radius: 6px; color: var(--text); }
+.root .tool { width: 33px; height: 33px; min-height: 33px; padding: 0; border-radius: var(--radius-pill, 999px); color: var(--text); }
 .tool svg { width: 15px; height: 15px; }
 .root .tool[aria-pressed="true"] { color: var(--text); background: #37373a; border-color: #ffffff15; }
 .root .tool:disabled { opacity: 1; color: #77777d; background: transparent; }
@@ -415,10 +416,10 @@
 .handles i:nth-child(3) { bottom: 0; left: 0; }
 .handles i:nth-child(4) { bottom: 0; right: 0; }
 .topRight { position: absolute; right: 12px; top: 12px; z-index: 3; display: flex; align-items: center; gap: 8px; }
-.fullscreen { background: var(--surface); border: 1px solid var(--stroke); border-radius: 8px; }
+.fullscreen { background: var(--surface); border: 1px solid var(--stroke); border-radius: 50%; }
 .root:fullscreen { width: 100%; height: 100%; background: var(--canvas); }
 .zoomPicker { position: relative; }
-.zoomPicker summary { list-style: none; min-width: 43px; padding: 5px 4px; text-align: center; border-radius: 5px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.zoomPicker summary { list-style: none; min-width: 43px; padding: 5px 4px; text-align: center; border-radius: var(--radius-pill, 999px); cursor: pointer; font-variant-numeric: tabular-nums; }
 .zoomPicker summary::-webkit-details-marker { display: none; }
 .zoomPicker div { position: absolute; bottom: calc(100% + 10px); right: 0; width: 125px; padding: 4px; background: var(--surface); border: 1px solid var(--stroke); border-radius: 7px; }
 .zoomPicker button { width: 100%; padding: 5px 7px; border: 0; border-radius: 4px; background: transparent; text-align: left; }
@@ -428,7 +429,7 @@
 
 .bottom, .layersDock, .zoom, .topRight, .fullscreen { z-index: 2; }
 .topRight { z-index: 3; }
-.deviceHighlight { position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: 5px; background: var(--hover); }
+.deviceHighlight { position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: var(--radius-pill, 999px); background: var(--hover); }
 .exportStep {
   display: grid;
   place-items: center;

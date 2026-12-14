@@ -5,7 +5,7 @@ import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/ssr/MagnifyingGl
 import { StarIcon } from '@phosphor-icons/react/dist/ssr/Star';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { AgentInfo } from '@open-design/contracts';
-import { AgentIcon } from '../../src/components/AgentIcon';
+import { ModelMark } from './model-mark';
 import {
   defaultWorkbenchModel,
   getWorkbenchModelOptions,
@@ -245,6 +245,12 @@ export function WorkbenchModelPicker({
     };
   }, [hasOptions, trigger]);
 
+  useLayoutEffect(() => {
+    if (document.activeElement === search.current) {
+      dialog.current?.querySelector('[data-highlighted="true"]')?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [highlightedIndex, activeTab, searchText]);
+
   function close() {
     dialog.current?.close();
     onClose();
@@ -348,7 +354,7 @@ export function WorkbenchModelPicker({
                   setQuery('');
                 }}
               >
-                <AgentIcon id={key} size={19} />
+                <ModelMark agent={key} size={18} />
                 {status === 'ready' && <i className={styles.readyDot} aria-hidden="true" />}
               </button>
             );
@@ -356,18 +362,22 @@ export function WorkbenchModelPicker({
         </div>
 
         <div className={styles.main}>
-          <label className={styles.search}>
-            <MagnifyingGlassIcon size={16} aria-hidden="true" />
-            <input
-              type="search"
-              ref={search}
-              data-focus-surface="parent"
-              aria-label="Search models"
-              placeholder="Search models..."
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
+          <div className={styles.providerHeader}>
+            <strong>{searchText ? 'Results' : activeTab === 'favorites' ? 'Favorites' : workbenchAgents[activeTab]}</strong>
+            {providerReady && <span>{visibleRows.length}</span>}
+            <label className={styles.search}>
+              <MagnifyingGlassIcon size={16} aria-hidden="true" />
+              <input
+                type="search"
+                ref={search}
+                data-focus-surface="parent"
+                aria-label="Search models"
+                placeholder="Search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
+          </div>
 
           <div
             className={styles.modelList}
@@ -413,7 +423,7 @@ export function WorkbenchModelPicker({
                       onClick={() => selectRow(row, true)}
                     >
                       <span className={styles.modelIcon} aria-hidden="true">
-                        <AgentIcon id={row.agentId} size={16} />
+                        <ModelMark agent={row.agentId} model={row.modelId} />
                       </span>
                       <span className={styles.modelName}>
                         {row.label}

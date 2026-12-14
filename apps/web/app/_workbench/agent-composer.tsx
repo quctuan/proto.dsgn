@@ -1,5 +1,6 @@
 'use client';
 
+import { CaretDownIcon } from '@phosphor-icons/react/dist/ssr/CaretDown';
 import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
 import { CommandIcon as Command } from '@phosphor-icons/react/dist/ssr/Command';
 import { FileTextIcon as FileText } from '@phosphor-icons/react/dist/ssr/FileText';
@@ -14,7 +15,7 @@ import { getWorkbenchModelOptions, workbenchAgents, type WorkbenchAgentId, type 
 import type { FileName } from './fixture';
 import { PromptBox } from './prompt-box';
 import { WorkbenchModelPicker } from './workbench-model-picker';
-import { AgentIcon } from '../../src/components/AgentIcon';
+import { ModelMark } from './model-mark';
 import styles from './workbench.module.css';
 
 export type ElementMention = { pageId?: string; file: FileName; id: string; tag: string; label: string; revision: number };
@@ -320,7 +321,8 @@ function AgentModelControl({ agents, choice, cloud, onChoiceChange, renderConnec
     <button ref={trigger} className={styles.composerModel} type="button" title={label} aria-label={'Choose model: ' + label}
       disabled={disabled} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
       onClick={() => setOpen(value => !value)}>
-      <AgentIcon id={choice.agentId} size={15} /><span>{label}</span>
+      <ModelMark agent={choice.agentId} model={choice.modelId} /><span>{label}</span>
+      <CaretDownIcon size={13} aria-hidden="true" />
     </button>
     {open && <WorkbenchModelPicker id={id} trigger={trigger} agents={agents} cloud={cloud} value={choice}
       onChange={onChoiceChange} onClose={() => setOpen(false)} renderConnection={renderConnection} />}

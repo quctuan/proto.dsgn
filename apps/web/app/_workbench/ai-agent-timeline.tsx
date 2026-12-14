@@ -3,7 +3,7 @@
 import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { CaretRightIcon } from '@phosphor-icons/react/dist/ssr/CaretRight';
 import { CheckCircleIcon } from '@phosphor-icons/react/dist/ssr/CheckCircle';
-import { CircleNotchIcon } from '@phosphor-icons/react/dist/ssr/CircleNotch';
+import { ThinkingLoader } from './agent-activity';
 import { FileCodeIcon } from '@phosphor-icons/react/dist/ssr/FileCode';
 import { GitCommitIcon } from '@phosphor-icons/react/dist/ssr/GitCommit';
 import { HammerIcon } from '@phosphor-icons/react/dist/ssr/Hammer';
@@ -36,7 +36,7 @@ export function mergeAgentTrace(steps: readonly AgentTraceStep[], next: AgentTra
 
 function StepIcon({ step }: { step: AgentTraceStep }) {
   if (step.status === 'running') {
-    return <CircleNotchIcon size={13} className={styles.spin} aria-hidden="true" />;
+    return <ThinkingLoader />;
   }
   switch (step.kind) {
     case 'thought':
@@ -55,6 +55,7 @@ function TraceRow({ step }: { step: AgentTraceStep }) {
   const [expanded, setExpanded] = useState(false);
   const hasDetail = Boolean(step.detail && step.detail.trim());
   const isRunning = step.status === 'running';
+  const label = isRunning && step.kind === 'thought' && /^thinking[.…]*$/i.test(step.label) ? 'Reasoning…' : step.label;
 
   return (
     <li className={styles.stepItem} data-kind={step.kind} data-status={step.status}>
@@ -70,7 +71,7 @@ function TraceRow({ step }: { step: AgentTraceStep }) {
             onClick={() => setExpanded((open) => !open)}
           >
             <span className={styles.stepLabel} data-running={isRunning || undefined}>
-              {step.label}
+              {label}
             </span>
             <CaretRightIcon
               size={11}
@@ -81,7 +82,7 @@ function TraceRow({ step }: { step: AgentTraceStep }) {
           </button>
         ) : (
           <span className={styles.stepLabel} data-running={isRunning || undefined}>
-            {step.label}
+            {label}
           </span>
         )}
       </div>

@@ -1,5 +1,5 @@
 .modes, .inspect { display: flex; align-items: center; flex: none; gap: 2px; }
-.modes { padding: 3px; border-radius: 9px; background: var(--ui-accent); }
+.modes { padding: 3px; border-radius: var(--radius-pill, 999px); background: var(--ui-accent); }
 .modes button, .inspect button {
   display: flex;
   align-items: center;
@@ -24,6 +24,8 @@
 @media (prefers-reduced-motion: reduce) {
   .modes button, .inspect button { transition: none; }
 }
+.modes button { border-radius: var(--radius-pill, 999px); }
+.modes button[aria-pressed=false] { min-width: 28px; padding-inline: 6px; }
 .modes button[aria-pressed=true] {
   color: var(--ui-foreground);
   background: var(--ui-popover);

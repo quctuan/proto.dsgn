@@ -1,0 +1,23 @@
+/* Keep one shape across app routes, portals and legacy component styles.
+   Layered important rules precede unlayered overrides (including Visual Edit).
+   Only the radius changes. Square icon controls become circles automatically. */
+@layer proto-button-shape {
+  :where(
+    button,
+    input:is([type="button"], [type="submit"], [type="reset"]),
+    a[role="button"],
+    [data-slot="button"]
+  ):not(:where(
+    /* Tabs, segmented controls and list entries keep their own selection shape. */
+    [role="tab"], [role="tablist"] *, [role="toolbar"] *,
+    [role="group"]:has(> button[aria-pressed]) > button,
+    [role="option"], [role="treeitem"], [role^="menuitem"], [role="radio"],
+    [aria-current], nav > button,
+    /* Some buttons are hit targets for rectangular content or canvas geometry. */
+    [data-project-card], [data-movable-frame], [data-corner], [data-resize-dir],
+    [data-annotation-id], [data-content-surface], [role="switch"],
+    .excalidraw *, .monaco-editor *
+  )) {
+    border-radius: var(--radius-pill, 999px) !important;
+  }
+}

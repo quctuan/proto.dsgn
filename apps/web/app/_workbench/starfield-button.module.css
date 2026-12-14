@@ -11,7 +11,7 @@
   min-height: 44px;
   padding: 0 13px;
   border: 2px solid var(--starfield-border);
-  border-radius: var(--proto-radius-md);
+  border-radius: var(--radius-pill, 999px);
   background: #112441;
   color: var(--proto-neutral-0);
   font: 600 0.875rem/1.25 var(--proto-font-sans);
@@ -50,7 +50,7 @@
   background: radial-gradient(circle, var(--starfield-light) 0%, var(--starfield-light) 30%, rgb(185 221 255 / 0) 72%);
 }
 
-.face { position: absolute; inset: 0; overflow: hidden; border-radius: calc(var(--proto-radius-md) - 2px); pointer-events: none; }
+.face { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
 .pixels { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--starfield-pixels); }
 .rim {
   position: absolute;

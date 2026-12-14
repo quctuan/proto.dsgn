@@ -2,13 +2,14 @@ import type { ReactNode } from 'react';
 import { CircleNotchIcon } from '@phosphor-icons/react/dist/ssr/CircleNotch';
 import { AgentIcon } from '../../src/components/AgentIcon';
 import { workbenchAgents, type WorkbenchAgentId } from './agent-options';
+import { ThinkingLoader } from './agent-activity';
 import styles from './agent-reply.module.css';
 
 export function AgentActivity({ children, saving = false }: { children: string; saving?: boolean }) {
   return <span className={styles.activity} aria-hidden="true">
     {saving
       ? <CircleNotchIcon size={15} className={styles.spinner} />
-      : <span className={styles.dots}><i /><i /><i /></span>}
+      : <ThinkingLoader />}
     <span key={children} className={styles.activityText}>{children}</span>
   </span>;
 }

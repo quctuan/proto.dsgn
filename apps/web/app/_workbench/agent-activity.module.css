@@ -1,0 +1,65 @@
+.orbit { flex: none; color: #00cce1; }
+.orbit rect { animation: orbit 960ms linear infinite; }
+@keyframes orbit { 0% { opacity: 1; } 52%, 100% { opacity: .12; } }
+@media (prefers-reduced-motion: reduce) {
+  .orbit rect { animation: none; }
+  .orbit rect:nth-child(-n+5) { opacity: .3; }
+}
+.launch {
+  composes: button ghost from './proto-ui.module.css';
+}
+button.launch {
+  height: 32px;
+  min-height: 32px;
+  padding-inline: 10px;
+  color: var(--ui-muted-foreground);
+  font-size: 13px;
+}
+.panel {
+  composes: theme dialog from './proto-ui.module.css';
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-sizing: border-box;
+  width: min(480px, 94vw);
+  overflow-y: auto;
+  max-height: 85dvh;
+  padding: 18px;
+  font: 13px/1.5 var(--proto-font-sans, system-ui);
+  overflow-wrap: anywhere;
+}
+.panel :is(header, footer, summary), .preference { display: flex; align-items: center; gap: 10px; }
+.panel h2 { font-size: 16px; margin: 0; font-weight: 600; }
+.panel p { margin: 0; color: var(--ui-muted-foreground); }
+.panel footer { justify-content: flex-end; }
+.primary { composes: button primary from './proto-ui.module.css'; }
+.secondary { composes: button outline from './proto-ui.module.css'; }
+.preference { cursor: pointer; }
+.preference input { margin: 0; accent-color: var(--ui-foreground); width: 16px; height: 16px; flex: none; }
+.list { overflow: auto; overscroll-behavior: contain; }
+.run { border-block-start: 1px solid var(--ui-border); }
+.run summary { cursor: pointer; padding: 12px 6px; list-style: none; border-radius: 6px; }
+.run summary::-webkit-details-marker { display: none; }
+.run summary:hover { background: var(--ui-secondary); }
+.run summary:focus-visible { outline: 2px solid var(--ui-ring); outline-offset: -2px; }
+.run[open] summary > svg:last-child { transform: rotate(90deg); }
+.run summary > span { flex: 1; min-width: 0; }
+.run b, .run small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.run b { font-weight: 500; }
+.run small { font-size: 12px; color: var(--ui-muted-foreground); }
+.detail { padding: 10px 12px; border-radius: 8px; background: var(--ui-background); }
+.detail pre { overflow: auto; max-height: 32dvh; font: 12px/1.6 ui-monospace, monospace; white-space: pre-wrap; }
+.detail p { margin-block: 6px; white-space: pre-wrap; }
+.close { composes: button ghost from './proto-ui.module.css'; }
+.panel .close { margin-inline-start: auto; width: 32px; height: 32px; min-height: 32px; padding: 0; border-radius: 50%; }
+.panel .preference { color: var(--ui-muted-foreground); font-size: 13px; }
+.panel footer button { border-radius: 999px; }
+.run summary > svg { flex: none; }
+.run small[data-state] { flex: none; }
+.run small[data-state="Failed"] { color: var(--ui-destructive-foreground); }
+.run small[data-state="Running"] { color: var(--ui-foreground); }
+@media (prefers-reduced-motion: no-preference) {
+  .run summary > svg:last-child { transition: transform 150ms ease-out; }
+  .run[open] .detail { animation: reveal 150ms ease-out; }
+  @keyframes reveal { from { opacity: 0; transform: translateY(-3px); } }
+}
