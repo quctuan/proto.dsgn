@@ -228,17 +228,28 @@ describe('LocalDashboard project context menu', () => {
     await waitFor(() => expect(projectsApi.trashProject).toHaveBeenCalledWith('proj-1'));
   });
 
-  it('renders the interactive background and bottom-center mascot on Projects only', async () => {
+  it('renders the interactive background and bottom-center mascot on all tabs and switches to rose tone in Trash', async () => {
     const { container } = render(<LocalDashboard onOpenAiAccounts={vi.fn()} />);
     await screen.findByRole('link', { name: 'Checkout flow' });
 
-    expect(container.querySelector('canvas[data-predictive-arc]')).toBeInTheDocument();
-    expect(container.querySelector('[data-projects-mascot]')).toBeInTheDocument();
-    expect(container.querySelector('[data-placement="bottom-center"]')).toBeInTheDocument();
+    const backdrop = () => container.querySelector('canvas[data-predictive-arc]')?.parentElement;
+    const mascot = () => container.querySelector('[data-projects-mascot]');
+    const eyeTracker = () => container.querySelector('[data-placement="bottom-center"]');
+
+    expect(backdrop()).toBeInTheDocument();
+    expect(backdrop()).not.toHaveAttribute('data-tone', 'danger');
+    expect(mascot()).not.toHaveAttribute('data-tone', 'danger');
+    expect(eyeTracker()).not.toHaveAttribute('data-tone', 'danger');
     expect(screen.getByRole('button', { name: 'Say hello to Proto' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Recents' }));
-    expect(container.querySelector('canvas[data-predictive-arc]')).not.toBeInTheDocument();
-    expect(container.querySelector('[data-projects-mascot]')).not.toBeInTheDocument();
+    expect(backdrop()).toBeInTheDocument();
+    expect(backdrop()).not.toHaveAttribute('data-tone', 'danger');
+    expect(mascot()).not.toHaveAttribute('data-tone', 'danger');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Trash' }));
+    expect(backdrop()).toHaveAttribute('data-tone', 'danger');
+    expect(mascot()).toHaveAttribute('data-tone', 'danger');
+    expect(eyeTracker()).toHaveAttribute('data-tone', 'danger');
   });
 });

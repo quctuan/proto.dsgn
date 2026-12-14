@@ -201,6 +201,7 @@ export function EyeTracker({
      card, stage or board it sits in */
   within,
   placement = "corner",
+  tone = "default",
   className,
 }: {
   follow?: number;
@@ -215,6 +216,7 @@ export function EyeTracker({
   idle?: boolean;
   within?: string;
   placement?: "corner" | "bottom-center";
+  tone?: "default" | "danger";
   className?: string;
 } = {}) {
   const still = stillness();
@@ -478,10 +480,12 @@ export function EyeTracker({
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [shape, still]);
+  const danger = tone === "danger";
   return (
     <div
       className={className ? `${styles['eyt']} ${className}` : styles['eyt']}
       data-placement={placement === "bottom-center" ? "bottom-center" : undefined}
+      data-tone={danger ? "danger" : undefined}
       ref={box}
       style={{ "--eyt-size": `${s}px` } as React.CSSProperties}
       role={idle ? "img" : undefined}
@@ -498,26 +502,26 @@ export function EyeTracker({
             <defs>
               {/* The rim and reflections share the live outline, even during a morph. */}
               <linearGradient id={clip + "-glass"} x1=".12" y1="0" x2=".86" y2="1">
-                <stop offset="0" stopColor="#262c3a" stopOpacity=".86" />
-                <stop offset=".42" stopColor="#141824" stopOpacity=".82" />
-                <stop offset=".78" stopColor="#171b2d" stopOpacity=".84" />
-                <stop offset="1" stopColor="#252042" stopOpacity=".86" />
+                <stop offset="0" stopColor={danger ? "#36242a" : "#262c3a"} stopOpacity=".86" />
+                <stop offset=".42" stopColor={danger ? "#1e1418" : "#141824"} stopOpacity=".82" />
+                <stop offset=".78" stopColor={danger ? "#28171e" : "#171b2d"} stopOpacity=".84" />
+                <stop offset="1" stopColor={danger ? "#3e202b" : "#252042"} stopOpacity=".86" />
               </linearGradient>
               <linearGradient id={clip + "-rim"} x1=".12" y1="0" x2=".84" y2="1">
-                <stop offset="0" stopColor="#e8f2ff" stopOpacity=".62" />
-                <stop offset=".28" stopColor="#9dbdff" stopOpacity=".26" />
-                <stop offset=".62" stopColor="#7a85b8" stopOpacity=".14" />
-                <stop offset="1" stopColor="#b5a4ff" stopOpacity=".42" />
+                <stop offset="0" stopColor={danger ? "#ffe8ed" : "#e8f2ff"} stopOpacity=".6" />
+                <stop offset=".28" stopColor={danger ? "#f5a9ba" : "#9dbdff"} stopOpacity=".28" />
+                <stop offset=".62" stopColor={danger ? "#b87686" : "#7a85b8"} stopOpacity=".16" />
+                <stop offset="1" stopColor={danger ? "#f7b2c2" : "#b5a4ff"} stopOpacity=".42" />
               </linearGradient>
               <radialGradient id={clip + "-light"} cx=".24" cy=".06" r=".72">
-                <stop offset="0" stopColor="#9ec5ff" stopOpacity=".24" />
-                <stop offset=".38" stopColor="#b8ccff" stopOpacity=".08" />
+                <stop offset="0" stopColor={danger ? "#ffb8c8" : "#9ec5ff"} stopOpacity=".24" />
+                <stop offset=".38" stopColor={danger ? "#ffd2dc" : "#b8ccff"} stopOpacity=".08" />
                 <stop offset=".82" stopColor="#ffffff" stopOpacity="0" />
               </radialGradient>
               <radialGradient id={clip + "-glow"} cx=".82" cy=".76" r=".62">
-                <stop offset="0" stopColor="#5f7dff" stopOpacity=".24" />
-                <stop offset=".5" stopColor="#8b6eff" stopOpacity=".1" />
-                <stop offset="1" stopColor="#8b6eff" stopOpacity="0" />
+                <stop offset="0" stopColor={danger ? "#e86f88" : "#5f7dff"} stopOpacity=".24" />
+                <stop offset=".5" stopColor={danger ? "#f29cb0" : "#8b6eff"} stopOpacity=".1" />
+                <stop offset="1" stopColor={danger ? "#f29cb0" : "#8b6eff"} stopOpacity="0" />
               </radialGradient>
               <clipPath id={clip}>
                 <path ref={clipEl} d={shown.current ? outline(shown.current) : body} />

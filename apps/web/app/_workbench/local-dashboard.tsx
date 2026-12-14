@@ -517,7 +517,7 @@ export function LocalDashboard({
           }
         }}
       >
-        {view === 'files' && <PredictiveArc className={styles.dashboardBackdrop} />}
+        <PredictiveArc className={styles.dashboardBackdrop} tone={view === 'trash' ? 'danger' : 'default'} />
         <header className={styles.dashboardTopbar}>
           <span>
             <FolderIcon size={16} aria-hidden="true" />
@@ -533,7 +533,7 @@ export function LocalDashboard({
           </StarfieldButton>
         </header>
 
-        <div className={styles.dashboardBody} data-has-mascot={view === 'files' ? '' : undefined}>
+        <div className={styles.dashboardBody} data-has-mascot="">
           <h1 id="local-dashboard-heading" className={styles.headingTitle}>{heading}</h1>
 
           {status && <p className={styles.statusBox} role="status">{status}</p>}
@@ -572,13 +572,22 @@ export function LocalDashboard({
             </ul>
           )}
         </div>
-        {view === 'files' && (
-          <div className={styles.dashboardMascotStage} data-projects-mascot="">
-            <span className={styles.dashboardMascotAura} aria-hidden="true" />
-            <EyeTracker placement="bottom-center" size={212} follow={40} eyeScale={1.28} within="body" />
-            <span className={styles.dashboardMascotSeam} aria-hidden="true" />
-          </div>
-        )}
+        <div
+          className={styles.dashboardMascotStage}
+          data-projects-mascot=""
+          data-tone={view === 'trash' ? 'danger' : undefined}
+        >
+          <span className={styles.dashboardMascotAura} aria-hidden="true" />
+          <EyeTracker
+            placement="bottom-center"
+            tone={view === 'trash' ? 'danger' : 'default'}
+            size={212}
+            follow={40}
+            eyeScale={1.28}
+            within="body"
+          />
+          <span className={styles.dashboardMascotSeam} aria-hidden="true" />
+        </div>
       </main>
 
       {mutationDialog && (

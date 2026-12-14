@@ -561,6 +561,9 @@
   -webkit-mask-image: radial-gradient(ellipse 84% 53% at 50% 109%, black 36%, transparent 100%);
   mask-image: radial-gradient(ellipse 84% 53% at 50% 109%, black 36%, transparent 100%);
 }
+.dashboardBackdrop[data-tone="danger"]::before {
+  background: radial-gradient(circle, #f48fa450 .5px, transparent 1.1px) 0 0 / 3px 3px;
+}
 .dashboardBackdrop canvas { position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden; }
 .dashboardBackdrop canvas[data-arc-ready] { visibility: visible; }
 .dashboardMascotStage {
@@ -630,6 +633,22 @@
     ellipse 60% 96% at 50% 100%,
     rgb(14 18 30 / 0.86) 0%,
     rgb(18 22 36 / 0.42) 50%,
+    transparent 100%
+  );
+}
+.dashboardMascotStage[data-tone="danger"] .dashboardMascotAura {
+  background: radial-gradient(
+    ellipse 62% 72% at 50% 82%,
+    rgb(232 104 132 / 0.24) 0%,
+    rgb(244 152 174 / 0.11) 44%,
+    transparent 74%
+  );
+}
+.dashboardMascotStage[data-tone="danger"] .dashboardMascotSeam::after {
+  background: radial-gradient(
+    ellipse 60% 96% at 50% 100%,
+    rgb(26 14 19 / 0.86) 0%,
+    rgb(34 18 25 / 0.42) 50%,
     transparent 100%
   );
 }
