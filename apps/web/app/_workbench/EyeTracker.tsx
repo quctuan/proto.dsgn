@@ -202,6 +202,7 @@ export function EyeTracker({
   within,
   placement = "corner",
   tone = "default",
+  jumpKey,
   className,
 }: {
   follow?: number;
@@ -217,6 +218,7 @@ export function EyeTracker({
   within?: string;
   placement?: "corner" | "bottom-center";
   tone?: "default" | "danger";
+  jumpKey?: string | number;
   className?: string;
 } = {}) {
   const still = stillness();
@@ -448,6 +450,17 @@ export function EyeTracker({
      clip the eyes sit in are written each frame. */
   const bodyEl = useRef<SVGPathElement>(null);
   const clipEl = useRef<SVGPathElement>(null);
+  const enterEl = useRef<HTMLDivElement>(null);
+  const prevJump = useRef(jumpKey);
+  useLayoutEffect(() => {
+    if (prevJump.current === jumpKey) return;
+    prevJump.current = jumpKey;
+    const node = enterEl.current;
+    if (!node || still) return;
+    node.style.animation = "none";
+    void node.offsetHeight;
+    node.style.animation = "";
+  }, [jumpKey, still]);
   const shown = useRef<number[] | null>(null);
   const from = useRef(shape);
   useLayoutEffect(() => {
@@ -492,7 +505,7 @@ export function EyeTracker({
       aria-label={idle ? "A ball with two eyes" : undefined}
     >
       <div className={styles['eyt-body-clip']}>
-        <div className={styles['eyt-enter']}>
+        <div ref={enterEl} className={styles['eyt-enter']}>
           <button type="button" data-shape={shape} disabled={idle} aria-label="Say hello to Proto" onClick={poke}>
           <svg aria-hidden="true"
             className={styles['eyt-ball']}

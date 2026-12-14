@@ -2,6 +2,7 @@
 
 import { EyeTracker } from './EyeTracker';
 import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
+import { CheckCircleIcon } from '@phosphor-icons/react/dist/ssr/CheckCircle';
 import { ClockIcon } from '@phosphor-icons/react/dist/ssr/Clock';
 import { DotsThreeIcon } from '@phosphor-icons/react/dist/ssr/DotsThree';
 import { FileIcon } from '@phosphor-icons/react/dist/ssr/File';
@@ -84,7 +85,32 @@ export function LocalDashboard({
   const [creatingProject, setCreatingProject] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const [statusLeaving, setStatusLeaving] = useState(false);
+  const [statusPaused, setStatusPaused] = useState(false);
+  const [statusTick, setStatusTick] = useState(0);
   const [error, setError] = useState('');
+
+  const showStatus = useCallback((message: string) => {
+    setStatusLeaving(false);
+    setStatus(message);
+    if (message) setStatusTick((value) => value + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!status || statusPaused) return;
+    let clearTimer: number | undefined;
+    const hideTimer = window.setTimeout(() => {
+      setStatusLeaving(true);
+      clearTimer = window.setTimeout(() => {
+        setStatus('');
+        setStatusLeaving(false);
+      }, 170);
+    }, 3200);
+    return () => {
+      window.clearTimeout(hideTimer);
+      if (clearTimer !== undefined) window.clearTimeout(clearTimer);
+    };
+  }, [status, statusTick, statusPaused]);
   const [mutationDialog, setMutationDialog] = useState<{ item: LocalProjectItem; operation: 'rename' | 'delete'; anchor: HTMLElement }>();
   const [share, setShare] = useState<{ projectId: string; title: string; entry: string; files: Record<string, string>; previewHtml?: string; anchor: HTMLElement }>();
   const [now, setNow] = useState(Date.now);
@@ -256,12 +282,12 @@ export function LocalDashboard({
     if (busy) return;
     setBusy(true);
     setError('');
-    setStatus('');
+    showStatus('');
     try {
       const realId = await resolveRealId(item);
       await duplicateProject(realId, { name: `${item.title} copy` });
       await loadProjects();
-      setStatus('Project duplicated.');
+      showStatus('Project duplicated.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not duplicate project.');
     } finally {
@@ -271,13 +297,13 @@ export function LocalDashboard({
 
   async function handleMutate(item: LocalProjectItem, mutation: WorkbenchProjectMutation) {
     setError('');
-    setStatus('');
+    showStatus('');
     const realId = await resolveRealId(item);
     if (mutation.operation === 'rename') {
       const updated = await patchProject(realId, { name: mutation.title });
       if (!updated) throw new Error('Could not rename this project.');
       await loadProjects();
-      setStatus('Project renamed.');
+      showStatus('Project renamed.');
       return;
     }
     if (mutation.operation === 'delete') {
@@ -285,14 +311,14 @@ export function LocalDashboard({
       await loadProjects();
       setTrashLoad((value) => value + 1);
       setSelected(undefined);
-      setStatus('Project deleted.');
+      showStatus('Project deleted.');
       return;
     }
     if (mutation.operation === 'trash') {
       await trashProject(realId);
       await loadProjects();
       setSelected(undefined);
-      setStatus('Project moved to trash.');
+      showStatus('Project moved to trash.');
       return;
     }
     if (mutation.operation === 'restore') {
@@ -300,7 +326,7 @@ export function LocalDashboard({
       await loadProjects();
       setTrashLoad((value) => value + 1);
       setSelected(undefined);
-      setStatus('Project restored.');
+      showStatus('Project restored.');
     }
   }
 
@@ -318,7 +344,7 @@ export function LocalDashboard({
       try {
         if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
         await navigator.clipboard.writeText(href);
-        setStatus('Project link copied.');
+        showStatus('Project link copied.');
         setError('');
       } catch {
         setError('Could not copy the project link. Try again.');
@@ -330,7 +356,7 @@ export function LocalDashboard({
     if (busy) return;
     setBusy(true);
     setError('');
-    setStatus('');
+    showStatus('');
     try {
       const realId = await resolveRealId(item);
       const list = await fetchProjectFiles(realId);
@@ -536,7 +562,6 @@ export function LocalDashboard({
         <div className={styles.dashboardBody} data-has-mascot="">
           <h1 id="local-dashboard-heading" className={styles.headingTitle}>{heading}</h1>
 
-          {status && <p className={styles.statusBox} role="status">{status}</p>}
           {error && <p className={styles.alertBox} role="alert">{error}</p>}
 
           {!projects || (view === 'trash' && !trashedProjects) ? (
@@ -581,6 +606,7 @@ export function LocalDashboard({
           <EyeTracker
             placement="bottom-center"
             tone={view === 'trash' ? 'danger' : 'default'}
+            jumpKey={view}
             size={212}
             follow={40}
             eyeScale={1.28}
@@ -588,6 +614,20 @@ export function LocalDashboard({
           />
           <span className={styles.dashboardMascotSeam} aria-hidden="true" />
         </div>
+        {status && (
+          <div
+            key={statusTick}
+            className={styles.dashboardToast}
+            data-leaving={statusLeaving ? '' : undefined}
+            role="status"
+            aria-live="polite"
+            onPointerEnter={() => setStatusPaused(true)}
+            onPointerLeave={() => setStatusPaused(false)}
+          >
+            <CheckCircleIcon size={15} weight="fill" aria-hidden="true" className={styles.dashboardToastIcon} />
+            <span>{status}</span>
+          </div>
+        )}
       </main>
 
       {mutationDialog && (

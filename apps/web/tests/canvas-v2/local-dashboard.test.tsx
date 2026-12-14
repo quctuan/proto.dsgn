@@ -218,7 +218,7 @@ describe('LocalDashboard project context menu', () => {
     await waitFor(() => expect(screen.getByTestId('share-dialog')).toHaveAttribute('data-project', 'proj-1'));
   });
 
-  it('Move to trash calls trashProject and reloads without the project', async () => {
+  it('Move to trash calls trashProject, shows a compact toast, and auto-dismisses it', async () => {
     render(<LocalDashboard onOpenAiAccounts={vi.fn()} />);
     const card = await screen.findByRole('link', { name: 'Checkout flow' });
     fireEvent.contextMenu(card);
@@ -226,6 +226,8 @@ describe('LocalDashboard project context menu', () => {
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'Move to trash' }));
     await waitFor(() => expect(projectsApi.trashProject).toHaveBeenCalledWith('proj-1'));
+    expect(await screen.findByRole('status')).toHaveTextContent('Project moved to trash.');
+    await waitFor(() => expect(screen.queryByText('Project moved to trash.')).not.toBeInTheDocument(), { timeout: 4500 });
   });
 
   it('renders the interactive background and bottom-center mascot on all tabs and switches to rose tone in Trash', async () => {
