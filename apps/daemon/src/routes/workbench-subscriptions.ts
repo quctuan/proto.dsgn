@@ -1,18 +1,38 @@
 import { execFile, spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import type { WorkbenchSubscriptionAction, WorkbenchSubscriptionProvider, WorkbenchSubscriptionReply } from '@open-design/contracts';
 import { isAntigravityAuthFailureText } from '../runtimes/auth.js';
+import { resolveOnPath } from '../runtimes/executables.js';
 
 const exec = promisify(execFile);
+const CONNECTED_STATUS_CACHE_TTL_MS = 60_000;
 const providers = {
-  codex: { command: 'codex', package: '@openai/codex@0.175.0' },
-  claude: { command: 'claude', package: '@anthropic-ai/claude-code@2.1.337' },
-  antigravity: { command: 'agy', package: null },
+  codex: { command: 'codex', envKey: 'CODEX_BIN', package: '@openai/codex@0.175.0' },
+  claude: { command: 'claude', envKey: 'CLAUDE_BIN', package: '@anthropic-ai/claude-code@2.1.337' },
+  antigravity: { command: 'agy', envKey: 'AGY_BIN', package: null },
 } as const;
+
+function resolveT3AntigravityBinary(): string | null {
+  try {
+    const platformArch = `${process.platform}-${process.arch}`;
+    const base = path.join(homedir(), '.t3', 'tools', 'antigravity-acp', platformArch);
+    const activePath = path.join(base, 'active.json');
+    if (!existsSync(activePath)) return null;
+    const active = JSON.parse(readFileSync(activePath, 'utf8')) as { version?: string };
+    const version = typeof active?.version === 'string' ? active.version.trim() : '';
+    if (!version) return null;
+    const binName = process.platform === 'win32' ? 'antigravity.exe' : 'antigravity';
+    const candidate = path.join(base, 'versions', version, binName);
+    return existsSync(candidate) ? candidate : null;
+  } catch {
+    return null;
+  }
+}
 
 export function workbenchSubscriptionEnv(provider: WorkbenchSubscriptionProvider): NodeJS.ProcessEnv {
   const env = { ...process.env };
@@ -33,6 +53,7 @@ export function createWorkbenchSubscriptions(dataDir: string) {
   const root = path.join(dataDir, 'workbench', 'subscription-agents');
   const installs = new Map<WorkbenchSubscriptionProvider, Promise<void>>();
   const logins = new Map<WorkbenchSubscriptionProvider, { reply: Promise<WorkbenchSubscriptionReply>; stop: () => void }>();
+  const statusCache = new Map<WorkbenchSubscriptionProvider, { reply: WorkbenchSubscriptionReply; fetchedAt: number }>();
   let pendingCodexAccount: Promise<WorkbenchSubscriptionReply> | undefined;
 
   const managedBin = (folder: string, provider: WorkbenchSubscriptionProvider) =>
@@ -40,40 +61,73 @@ export function createWorkbenchSubscriptions(dataDir: string) {
 
   function binary(provider: WorkbenchSubscriptionProvider): string {
     const managed = managedBin(path.join(root, provider), provider);
-    return existsSync(managed) ? managed : providers[provider].command;
+    if (existsSync(managed)) return managed;
+    const envOverride = process.env[providers[provider].envKey]?.trim();
+    if (envOverride && existsSync(envOverride)) return envOverride;
+    const onPath = resolveOnPath(providers[provider].command);
+    if (onPath) return onPath;
+    if (provider === 'antigravity') {
+      const t3Binary = resolveT3AntigravityBinary();
+      if (t3Binary) return t3Binary;
+    }
+    return providers[provider].command;
   }
 
-  async function status(provider: WorkbenchSubscriptionProvider): Promise<WorkbenchSubscriptionReply> {
+  function invalidate(provider?: WorkbenchSubscriptionProvider) {
+    if (provider) statusCache.delete(provider);
+    else statusCache.clear();
+  }
+
+  async function status(
+    provider: WorkbenchSubscriptionProvider,
+    options?: { fresh?: boolean },
+  ): Promise<WorkbenchSubscriptionReply> {
+    if (!options?.fresh) {
+      const cached = statusCache.get(provider);
+      if (cached && cached.reply.state === 'connected' && Date.now() - cached.fetchedAt < CONNECTED_STATUS_CACHE_TTL_MS) {
+        return cached.reply;
+      }
+    }
     const env = workbenchSubscriptionEnv(provider);
     const bin = binary(provider);
+    let reply: WorkbenchSubscriptionReply;
     if (provider === 'codex') {
       try {
         const { stdout, stderr } = await exec(bin, ['login', 'status'], { cwd: dataDir, env, timeout: 7_000 });
-        return { state: /logged in using chatgpt/i.test(stdout + stderr) ? 'connected' : 'signed-out' };
+        reply = { state: /logged in using chatgpt/i.test(stdout + stderr) ? 'connected' : 'signed-out' };
       } catch (error) {
-        return { state: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'signed-out' };
+        reply = { state: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'signed-out' };
       }
-    }
-    if (provider === 'claude') {
+    } else if (provider === 'claude') {
       try {
         const { stdout } = await exec(bin, ['auth', 'status', '--json'], { cwd: dataDir, env, timeout: 7_000 });
-        const reply = JSON.parse(stdout);
-        if (reply.loggedIn !== true || reply.authMethod !== 'claude.ai') return { state: 'signed-out' };
-        return {
-          state: 'connected',
-          ...(typeof reply.email === 'string' ? { email: reply.email } : {}),
-          ...(typeof reply.subscriptionType === 'string' ? { plan: reply.subscriptionType } : {}),
-        };
+        const parsed = JSON.parse(stdout);
+        if (parsed.loggedIn !== true || parsed.authMethod !== 'claude.ai') {
+          reply = { state: 'signed-out' };
+        } else {
+          reply = {
+            state: 'connected',
+            ...(typeof parsed.email === 'string' ? { email: parsed.email } : {}),
+            ...(typeof parsed.subscriptionType === 'string' ? { plan: parsed.subscriptionType } : {}),
+          };
+        }
       } catch (error) {
-        return { state: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'signed-out' };
+        reply = { state: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'signed-out' };
+      }
+    } else {
+      try {
+        const { stdout, stderr } = await exec(bin, ['usage', '--json'], { cwd: dataDir, env, timeout: 8_000 });
+        reply = { state: !isAntigravityAuthFailureText(stdout + stderr) && JSON.parse(stdout) ? 'connected' : 'signed-out' };
+      } catch (error) {
+        reply = { state: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'signed-out' };
       }
     }
-    try {
-      const { stdout, stderr } = await exec(bin, ['usage', '--json'], { cwd: dataDir, env, timeout: 8_000 });
-      return { state: !isAntigravityAuthFailureText(stdout + stderr) && JSON.parse(stdout) ? 'connected' : 'signed-out' };
-    } catch (error) {
-      return { state: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'signed-out' };
+    if (reply.state === 'connected') {
+      statusCache.set(provider, { reply, fetchedAt: Date.now() });
+    } else {
+      statusCache.delete(provider);
     }
+    return reply;
   }
 
   function install(provider: WorkbenchSubscriptionProvider, signal: AbortSignal): Promise<void> {
@@ -235,9 +289,11 @@ export function createWorkbenchSubscriptions(dataDir: string) {
   ): Promise<WorkbenchSubscriptionReply> {
     if (action === 'cancel') {
       logins.get(provider)?.stop();
+      invalidate(provider);
       return {};
     }
     if (action === 'install') {
+      invalidate(provider);
       try { await install(provider, signal); }
       catch (error) {
         if (!signal.aborted) {
@@ -247,10 +303,13 @@ export function createWorkbenchSubscriptions(dataDir: string) {
         return { error: 'The agent could not be installed. Check your connection and try again.' };
       }
     }
-    if (action === 'start') return start(provider);
-    const result = await status(provider);
+    if (action === 'start') {
+      invalidate(provider);
+      return start(provider);
+    }
+    const result = await status(provider, { fresh: true });
     return provider === 'codex' && result.state === 'connected' ? codexAccount() : result;
   }
 
-  return { act, status, binary };
+  return { act, status, binary, invalidate };
 }

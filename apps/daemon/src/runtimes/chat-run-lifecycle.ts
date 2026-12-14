@@ -23,6 +23,49 @@ export function assertValidRuntimeDefFirstOutputTimeoutMs(agentDefault?: number)
   }
 }
 
+/**
+ * Shared watchdog for a spawned agent child: an inactivity timer that any
+ * output resets via `touch()`, plus an absolute ceiling so a run cannot live
+ * forever. Inactivity fires only after a full silent window; the ceiling
+ * fires at `maxMs` from start regardless of activity. `onTimeout` receives a
+ * ready-to-surface error message labelled with the provider/agent name.
+ */
+export function createRunWatchdog(input: {
+  label: string;
+  inactivityMs: number;
+  maxMs: number;
+  onTimeout: (error: string) => void;
+}): { touch: () => void; stop: () => void } {
+  const { label, inactivityMs, maxMs, onTimeout } = input;
+  let inactivityTimer: ReturnType<typeof setTimeout> | undefined;
+  const maxTimer = setTimeout(() => {
+    onTimeout(`${label} exceeded the maximum run time of ${formatWatchdogDurationMs(maxMs)}.`);
+  }, maxMs);
+  maxTimer.unref?.();
+  const armInactivity = () => {
+    if (inactivityTimer) clearTimeout(inactivityTimer);
+    inactivityTimer = setTimeout(() => {
+      onTimeout(`${label} produced no output for ${formatWatchdogDurationMs(inactivityMs)}.`);
+    }, inactivityMs);
+    inactivityTimer.unref?.();
+  };
+  armInactivity();
+  return {
+    touch: armInactivity,
+    stop: () => {
+      clearTimeout(maxTimer);
+      if (inactivityTimer) clearTimeout(inactivityTimer);
+    },
+  };
+}
+
+function formatWatchdogDurationMs(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes >= 1) return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+  const seconds = Math.max(1, Math.round(ms / 1_000));
+  return `${seconds} second${seconds === 1 ? '' : 's'}`;
+}
+
 export function resolveChatRunInactivityTimeoutMs(agentDefault?: number) {
   assertValidRuntimeDefInactivityTimeoutMs(agentDefault);
   const env = Number(process.env.OD_CHAT_RUN_INACTIVITY_TIMEOUT_MS);

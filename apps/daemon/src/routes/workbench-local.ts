@@ -33,6 +33,8 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { isAntigravityAuthFailureText } from '../runtimes/auth.js';
+import { createRunWatchdog } from '../runtimes/chat-run-lifecycle.js';
+import { parseAntigravityModels } from '../runtimes/defs/antigravity.js';
 import { sendApiError } from '../http/api-errors.js';
 import type { AuthorizeProjectRequest } from '../collab/project-request-authority.js';
 import {
@@ -73,7 +75,24 @@ const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif)$/i;
 const MAX_BRIDGE_FILES = 80;
 const MAX_BRIDGE_PROJECT_BYTES = 550_000;
 const MAX_ATTACHMENT_BYTES = 2_000_000;
-const RUN_TIMEOUT_MS = 180_000;
+// Watchdog for local bridge runs. A run is only killed when the agent goes
+// silent for the full inactivity window (any stdout/stderr resets it), or
+// when it exceeds an absolute ceiling. The historical fixed 180s cap killed
+// long generations mid-explore even while the agent was actively working.
+const DEFAULT_RUN_INACTIVITY_TIMEOUT_MS = 5 * 60 * 1000;
+const DEFAULT_RUN_MAX_TIMEOUT_MS = 30 * 60 * 1000;
+
+function envTimeoutMs(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
+}
+
+function runWatchdogTimeouts(): { inactivityMs: number; maxMs: number } {
+  return {
+    inactivityMs: envTimeoutMs('OD_WORKBENCH_RUN_INACTIVITY_TIMEOUT_MS', DEFAULT_RUN_INACTIVITY_TIMEOUT_MS),
+    maxMs: envTimeoutMs('OD_WORKBENCH_RUN_MAX_TIMEOUT_MS', DEFAULT_RUN_MAX_TIMEOUT_MS),
+  };
+}
 
 type BridgeRunState = { child?: ChildProcess; canceled: boolean };
 type PageBridgeRunRequest = BridgeRunRequest & { page?: { target: WorkbenchPageRunTarget; base: WorkbenchPageSnapshot | null } };
@@ -204,8 +223,8 @@ function requireWorkbenchStateRequest(req: Request, res: Response, next: NextFun
     : requireLocalDaemonRequest(req, res, next);
 }
 
-function beginCodexLogin(cwd: string) {
-  const child = spawn('codex', ['app-server'], { cwd, stdio: ['pipe', 'pipe', 'ignore'] });
+function beginCodexLogin(cwd: string, bin = 'codex') {
+  const child = spawn(bin, ['app-server'], { cwd, env: workbenchSubscriptionEnv('codex'), stdio: ['pipe', 'pipe', 'ignore'] });
   const lines = createInterface({ input: child.stdout });
   let timer: ReturnType<typeof setTimeout>;
   function stop() {
@@ -287,7 +306,7 @@ function formatEffortLabel(id: string): string {
  * catalog overrides like Magpie's `model_catalog_json` in `~/.codex/config.toml`)
  * so every model surfaced to Cloud Workbench is directly executable via `codex exec`.
  */
-async function probeCleanCodexModels(): Promise<BridgeModelOption[] | null> {
+async function probeCleanCodexModels(bin = 'codex'): Promise<BridgeModelOption[] | null> {
   const codexDir = process.env.CODEX_HOME || path.join(homedir(), '.codex');
   const authPath = path.join(codexDir, 'auth.json');
   if (!existsSync(authPath)) return null;
@@ -298,8 +317,8 @@ async function probeCleanCodexModels(): Promise<BridgeModelOption[] | null> {
     await symlink(authPath, path.join(tmpHome, 'auth.json'));
 
     return await new Promise<BridgeModelOption[] | null>((resolve) => {
-      const child = spawn('codex', ['app-server'], {
-        env: { ...process.env, CODEX_HOME: tmpHome },
+      const child = spawn(bin, ['app-server'], {
+        env: { ...workbenchSubscriptionEnv('codex'), CODEX_HOME: tmpHome },
         stdio: ['pipe', 'pipe', 'ignore'],
       });
       const rl = createInterface({ input: child.stdout });
@@ -490,6 +509,7 @@ export function registerWorkbenchLocalRoutes(
   const activePageRuns = new Set<string>();
   let login: ReturnType<typeof beginCodexLogin> | undefined;
   let cleanCodexModelsCache: { models: BridgeModelOption[]; fetchedAt: number } | null = null;
+  let antigravityModelsCache: { models: BridgeModelOption[]; fetchedAt: number } | null = null;
 
   const checkCodexStatus = (): Promise<BridgeProviderStatus> =>
     new Promise((resolve) => {
@@ -508,13 +528,23 @@ export function registerWorkbenchLocalRoutes(
 
   const checkAntigravityStatus = (): Promise<BridgeProviderStatus> =>
     new Promise((resolve) => {
-      execFile('agy', ['usage', '--json'], { cwd: dataDir, timeout: 8_000 }, (error, stdout, stderr) => {
+      execFile(subscriptions.binary('antigravity'), ['usage', '--json'], { cwd: dataDir, env: workbenchSubscriptionEnv('antigravity'), timeout: 8_000 }, (error, stdout, stderr) => {
         const code = (error as NodeJS.ErrnoException | null)?.code;
         let connected = false;
         if (!error && !isAntigravityAuthFailureText(`${stdout}\n${stderr}`)) {
           try { connected = Boolean(JSON.parse(stdout)); } catch { /* Keep authentication unconfirmed. */ }
         }
         resolve({ installed: code !== 'ENOENT', connected });
+      });
+    });
+
+  const probeAntigravityModels = (): Promise<BridgeModelOption[] | null> =>
+    new Promise((resolve) => {
+      execFile(subscriptions.binary('antigravity'), ['models'], { cwd: dataDir, env: workbenchSubscriptionEnv('antigravity'), timeout: 8_000, maxBuffer: 512 * 1024 }, (error, stdout) => {
+        if (error) return resolve(null);
+        const parsed = parseAntigravityModels(stdout);
+        if (!parsed || parsed.length === 0) return resolve(null);
+        resolve(parsed.map((item) => ({ id: item.id, label: item.label || item.id, enabled: true })));
       });
     });
 
@@ -543,10 +573,24 @@ export function registerWorkbenchLocalRoutes(
       if (cleanCodexModelsCache && now - cleanCodexModelsCache.fetchedAt < 5 * 60_000) {
         cleanCodexModels = cleanCodexModelsCache.models;
       } else if (await hasCustomCodexCatalogOverride()) {
-        const probed = await probeCleanCodexModels();
+        const probed = await probeCleanCodexModels(subscriptions.binary('codex'));
         if (probed && probed.length > 0) {
           cleanCodexModelsCache = { models: probed, fetchedAt: now };
           cleanCodexModels = probed;
+        }
+      }
+    }
+
+    let liveAntigravityModels: BridgeModelOption[] | null = null;
+    if (agyStatus.installed && agyStatus.connected) {
+      const now = Date.now();
+      if (antigravityModelsCache && now - antigravityModelsCache.fetchedAt < 5 * 60_000) {
+        liveAntigravityModels = antigravityModelsCache.models;
+      } else {
+        const probed = await probeAntigravityModels();
+        if (probed && probed.length > 0) {
+          antigravityModelsCache = { models: probed, fetchedAt: now };
+          liveAntigravityModels = probed;
         }
       }
     }
@@ -560,7 +604,11 @@ export function registerWorkbenchLocalRoutes(
           ? 'ok'
           : available ? 'missing' : 'unknown';
       const detectedModels = compactModelOptions(entry?.models);
-      const models = id === 'codex' && cleanCodexModels ? cleanCodexModels : detectedModels;
+      const models = id === 'codex' && cleanCodexModels
+        ? cleanCodexModels
+        : id === 'antigravity' && liveAntigravityModels
+          ? liveAntigravityModels
+          : detectedModels;
       const reasoningOptions = Array.isArray(entry?.reasoningOptions)
         ? entry.reasoningOptions
             .filter((r): r is { id: string; label: string; enabled?: boolean } =>
@@ -617,6 +665,11 @@ export function registerWorkbenchLocalRoutes(
       '--ephemeral',
       '--skip-git-repo-check',
       '--ignore-user-config',
+      '--ignore-rules',
+      '--disable',
+      'plugins',
+      '-c',
+      'approval_policy="never"',
       '--sandbox',
       req.mode === 'Build' ? 'workspace-write' : 'read-only',
       '-C',
@@ -647,22 +700,27 @@ export function registerWorkbenchLocalRoutes(
       const finish = (result: { ok: boolean; text: string; error?: string; modelNotFound?: boolean }) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        watchdog.stop();
         rl.close();
         resolve(result);
       };
 
-      const timer = setTimeout(() => {
-        try { child.kill('SIGTERM'); } catch { /* ignore */ }
-        finish({ ok: false, text: finalText, error: 'Codex timed out after 3 minutes.' });
-      }, RUN_TIMEOUT_MS);
-      timer.unref?.();
+      const watchdog = createRunWatchdog({
+        label: 'Codex',
+        ...runWatchdogTimeouts(),
+        onTimeout: (error) => {
+          try { child.kill('SIGTERM'); } catch { /* ignore */ }
+          finish({ ok: false, text: finalText, error });
+        },
+      });
 
       child.stderr.on('data', (chunk: Buffer) => {
+        watchdog.touch();
         stderrTail = (stderrTail + chunk.toString('utf8')).slice(-2000);
       });
 
       rl.on('line', (line) => {
+        watchdog.touch();
         const trimmed = line.trim();
         if (!trimmed.startsWith('{')) return;
         try {
@@ -796,22 +854,27 @@ export function registerWorkbenchLocalRoutes(
       const finish = (result: { ok: boolean; text: string; error?: string }) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        watchdog.stop();
         rl.close();
         resolve(result);
       };
 
-      const timer = setTimeout(() => {
-        try { child.kill('SIGTERM'); } catch { /* ignore */ }
-        finish({ ok: false, text: finalText, error: 'Claude Code timed out after 3 minutes.' });
-      }, RUN_TIMEOUT_MS);
-      timer.unref?.();
+      const watchdog = createRunWatchdog({
+        label: 'Claude Code',
+        ...runWatchdogTimeouts(),
+        onTimeout: (error) => {
+          try { child.kill('SIGTERM'); } catch { /* ignore */ }
+          finish({ ok: false, text: finalText, error });
+        },
+      });
 
       child.stderr.on('data', (chunk: Buffer) => {
+        watchdog.touch();
         stderrTail = (stderrTail + chunk.toString('utf8')).slice(-2000);
       });
 
       rl.on('line', (line) => {
+        watchdog.touch();
         const trimmed = line.trim();
         if (!trimmed.startsWith('{')) return;
         try {
@@ -903,35 +966,59 @@ export function registerWorkbenchLocalRoutes(
     state: BridgeRunState,
     onDelta: (patch: BridgeDeltaPatch) => void,
   ): Promise<{ ok: boolean; text: string; error?: string }> => {
-    const args = ['--input-format', 'stream-json', '--output-format', 'stream-json'];
+    const args = [
+      '--input-format',
+      'stream-json',
+      '--output-format',
+      'stream-json',
+      '--disable-slash-commands',
+    ];
+    if (req.mode === 'Build') {
+      args.push('--dangerously-skip-permissions');
+    } else {
+      args.push('--mode', 'plan');
+    }
+    if (req.model && req.model !== 'default') {
+      args.push('--model', req.model);
+    }
 
     return new Promise((resolve) => {
-      const child = spawn('agy', args, { cwd: tmpDir, stdio: ['pipe', 'pipe', 'pipe'] });
+      const child = spawn(subscriptions.binary('antigravity'), args, {
+        cwd: tmpDir,
+        env: workbenchSubscriptionEnv('antigravity'),
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
       state.child = child;
       const rl = createInterface({ input: child.stdout });
       let finalText = '';
+      let lastError = '';
       let stderrTail = '';
       let settled = false;
 
       const finish = (result: { ok: boolean; text: string; error?: string }) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        watchdog.stop();
         rl.close();
         resolve(result);
       };
 
-      const timer = setTimeout(() => {
-        try { child.kill('SIGTERM'); } catch { /* ignore */ }
-        finish({ ok: false, text: finalText, error: 'Antigravity timed out after 3 minutes.' });
-      }, RUN_TIMEOUT_MS);
-      timer.unref?.();
+      const watchdog = createRunWatchdog({
+        label: 'Antigravity',
+        ...runWatchdogTimeouts(),
+        onTimeout: (error) => {
+          try { child.kill('SIGTERM'); } catch { /* ignore */ }
+          finish({ ok: false, text: finalText, error });
+        },
+      });
 
       child.stderr.on('data', (chunk: Buffer) => {
+        watchdog.touch();
         stderrTail = (stderrTail + chunk.toString('utf8')).slice(-2000);
       });
 
       rl.on('line', (line) => {
+        watchdog.touch();
         const trimmed = line.trim();
         if (!trimmed.startsWith('{')) return;
         try {
@@ -941,7 +1028,95 @@ export function registerWorkbenchLocalRoutes(
             text?: string;
             delta?: string;
             message?: { content?: string };
+            step_update?: {
+              step_index?: number;
+              state?: string;
+              step_type?: string;
+              text_delta?: string;
+              tool_name?: string;
+              tool_info?: {
+                name?: string;
+                parameters?: Record<string, unknown>;
+              };
+            };
+            result?: {
+              status?: string;
+              response?: string;
+              error?: string;
+            };
           };
+
+          if (ev.event === 'init') {
+            onDelta({
+              stage: 'Thinking…',
+              trace: { id: 'agy-thought-0', kind: 'thought', label: 'Thinking', status: 'running' },
+            });
+            return;
+          }
+
+          if (ev.event === 'step_update' && ev.step_update) {
+            const step = ev.step_update;
+            if (step.step_type === 'agent_response') {
+              if (typeof step.text_delta === 'string' && step.text_delta.length > 0) {
+                finalText += step.text_delta;
+                onDelta({ text: finalText.trim() });
+              }
+              return;
+            }
+            if (step.step_type === 'tool') {
+              const name = typeof step.tool_info?.name === 'string'
+                ? step.tool_info.name
+                : typeof step.tool_name === 'string'
+                  ? step.tool_name
+                  : 'tool';
+              const params = step.tool_info?.parameters;
+              const rawPath =
+                (typeof params?.TargetFile === 'string' && params.TargetFile) ||
+                (typeof params?.AbsolutePath === 'string' && params.AbsolutePath) ||
+                (typeof params?.Path === 'string' && params.Path) ||
+                (typeof params?.file_path === 'string' && params.file_path) ||
+                (typeof params?.path === 'string' && params.path) ||
+                undefined;
+              const file = rawPath ? rawPath.replace(tmpDir, '').replace(/^\/+/, '') : undefined;
+              const done = step.state === 'DONE' || step.state === 'ERROR';
+              const isWrite = /^(write_to_file|replace_file_content|multi_replace_file_content|sed_file|write|edit)/i.test(name);
+              const isExplore = /^(view_file|list_dir|find_by_name|grep_search|run_command|read|glob|grep|ls|find|bash)/i.test(name);
+              onDelta({
+                stage: isWrite && file
+                  ? `${done ? 'Updated' : 'Writing'} ${path.basename(file)}`
+                  : isExplore
+                    ? done ? 'Explored project files' : 'Exploring project files…'
+                    : done ? `Ran ${name}` : `Running ${name}…`,
+                trace: {
+                  id: `agy-step-${step.step_index ?? name}`,
+                  kind: isWrite ? 'write' : isExplore ? 'explore' : 'tool',
+                  label: isWrite
+                    ? done ? 'Made changes' : 'Making changes'
+                    : isExplore
+                      ? done ? 'Explored files' : 'Exploring files'
+                      : name,
+                  ...(file ? { file } : {}),
+                  status: done ? 'done' : 'running',
+                },
+              });
+            }
+            return;
+          }
+
+          if (ev.event === 'result' && ev.result) {
+            if (ev.result.status && ev.result.status !== 'SUCCESS') {
+              lastError = typeof ev.result.error === 'string' && ev.result.error.trim()
+                ? ev.result.error.trim()
+                : `Antigravity ended with status ${ev.result.status}.`;
+              return;
+            }
+            if (!finalText.trim() && typeof ev.result.response === 'string' && ev.result.response.trim()) {
+              finalText = ev.result.response.trim();
+              onDelta({ text: finalText });
+            }
+            return;
+          }
+
           const chunk =
             typeof ev.delta === 'string'
               ? ev.delta
@@ -965,8 +1140,8 @@ export function registerWorkbenchLocalRoutes(
 
       child.once('close', (code) => {
         if (state.canceled) return finish({ ok: false, text: finalText, error: 'Stopped.' });
-        if (code === 0) return finish({ ok: true, text: finalText.trim() });
-        finish({ ok: false, text: finalText.trim(), error: stderrTail.trim() || `Antigravity exited with code ${code ?? 'unknown'}.` });
+        if (code === 0 && !lastError) return finish({ ok: true, text: finalText.trim() });
+        finish({ ok: false, text: finalText.trim(), error: lastError || stderrTail.trim() || `Antigravity exited with code ${code ?? 'unknown'}.` });
       });
 
       child.stdin.on('error', () => {});
@@ -1037,7 +1212,14 @@ export function registerWorkbenchLocalRoutes(
         return { ok: false, status: 'canceled', text: 'Stopped.', files: {} };
       }
 
-      const effectivePrompt = [req.page && workbenchPageRunGuidance(req.page.base, req.mode), req.prompt,
+      const stagedPaths = entries.map(([filePath]) => filePath);
+      const workspaceHint = stagedPaths.length > 0
+        ? `Workspace files already staged in current directory (${stagedPaths.length}): ${stagedPaths.join(', ')}. Read only the files you need and apply changes directly without running redundant directory scans or shell checks.`
+        : 'Current workspace directory is empty. Create the requested files directly without running redundant shell scans.';
+      const effectivePrompt = [
+        req.page && workbenchPageRunGuidance(req.page.base, req.mode),
+        workspaceHint,
+        req.prompt,
         attachmentRefs.length > 0 && `Attached files saved in workspace: ${attachmentRefs.join(', ')}. Inspect them as reference material.`,
       ].filter(Boolean).join('\n\n');
       const effectiveReq: BridgeRunRequest = { ...req, prompt: effectivePrompt };
@@ -1061,6 +1243,9 @@ export function registerWorkbenchLocalRoutes(
         return { ok: false, status: 'canceled', text: outcome.text || 'Stopped.', files: {} };
       }
       if (!outcome.ok) {
+        if (outcome.error && (isAntigravityAuthFailureText(outcome.error) || /not logged in|unauthorized|signed out|authentication required/i.test(outcome.error))) {
+          subscriptions.invalidate?.(req.agentId);
+        }
         return { ok: false, status: 'failed', text: outcome.text, files: {}, error: outcome.error };
       }
 
@@ -1095,7 +1280,7 @@ export function registerWorkbenchLocalRoutes(
     if (provider === 'codex') {
       try {
         login?.stop();
-        login = beginCodexLogin(dataDir);
+        login = beginCodexLogin(dataDir, subscriptions.binary('codex'));
         return { ok: true, status: 200, data: { url: await login.url } };
       } catch (error) {
         return { ok: false, status: 503, data: { error: (error as Error).message } };
@@ -1103,7 +1288,7 @@ export function registerWorkbenchLocalRoutes(
     }
     if (provider === 'claude') {
       return new Promise((resolve) => {
-        execFile('claude', ['--version'], { cwd: dataDir, timeout: 4_000 }, (error) => {
+        execFile(subscriptions.binary('claude'), ['--version'], { cwd: dataDir, env: workbenchSubscriptionEnv('claude'), timeout: 4_000 }, (error) => {
           const code = (error as NodeJS.ErrnoException | null)?.code;
           if (code === 'ENOENT') {
             resolve({
@@ -1130,7 +1315,7 @@ export function registerWorkbenchLocalRoutes(
       });
     }
     return new Promise((resolve) => {
-      execFile('agy', ['--version'], { cwd: dataDir, timeout: 4_000 }, (error) => {
+      execFile(subscriptions.binary('antigravity'), ['--version'], { cwd: dataDir, env: workbenchSubscriptionEnv('antigravity'), timeout: 4_000 }, (error) => {
         const code = (error as NodeJS.ErrnoException | null)?.code;
         if (code === 'ENOENT') {
           resolve({

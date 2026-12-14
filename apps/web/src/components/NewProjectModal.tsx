@@ -88,7 +88,7 @@ function NewProjectModalBody({
   onClose,
   initialTab,
 }: Omit<Props, 'open'>) {
-  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const t = useT();
@@ -104,8 +104,10 @@ function NewProjectModalBody({
 
   useEffect(() => lockWebModalScroll(), []);
 
+  // Land initial focus on the panel itself, not the close button: a focused
+  // button paints its :focus-visible ring the moment the modal opens.
   useEffect(() => {
-    closeRef.current?.focus();
+    panelRef.current?.focus({ preventScroll: true });
   }, []);
 
   async function handleCreate(input: CreateInput & { requestId?: string }) {
@@ -142,6 +144,8 @@ function NewProjectModalBody({
       exit="exit"
     >
       <motion.div
+        ref={panelRef}
+        tabIndex={-1}
         className="new-project-modal"
         variants={modalContent}
         initial="hidden"
@@ -151,7 +155,6 @@ function NewProjectModalBody({
         <header className="new-project-modal__head">
           <h2 className="new-project-modal__title">{title}</h2>
           <button
-            ref={closeRef}
             type="button"
             className="new-project-modal__close"
             onClick={onClose}

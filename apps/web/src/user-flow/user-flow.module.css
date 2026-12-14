@@ -195,7 +195,7 @@
   align-items: center;
   gap: 2px;
   padding: 4px;
-  border-radius: 10px;
+  border-radius: var(--radius-pill, 999px);
   border: 1px solid var(--ui-border, #3a3a3a);
   background: var(--ui-popover, #1d1d1d);
   box-shadow: 0 4px 16px #0006;
@@ -208,7 +208,7 @@
   min-height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-pill, 999px);
   background: transparent;
   color: var(--flow-text);
 }
@@ -236,7 +236,7 @@
   min-width: 48px;
   height: 32px;
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-pill, 999px);
   color: var(--flow-text);
   font-size: 13px;
   font-weight: 500;
@@ -284,6 +284,7 @@
 .fields textarea { resize: vertical; min-height: 110px; max-height: 40dvh; line-height: 1.5; }
 .fields p { margin: 0; color: var(--flow-muted); line-height: 1.5; text-wrap: pretty; }
 .dialog { width: min(540px, calc(100vw - 32px)); padding: 18px; border: 1px solid var(--flow-border); border-radius: 14px; background: var(--flow-surface); color: var(--flow-text); overscroll-behavior: contain; }
+.dialog:focus { outline: none; }
 .dialog::backdrop { background: var(--scrim-tint, rgba(0, 0, 0, 0.62)); -webkit-backdrop-filter: var(--scrim-backdrop, blur(12px) saturate(1.1)); backdrop-filter: var(--scrim-backdrop, blur(12px) saturate(1.1)); }
 .dialogActions { justify-content: end; }
 .changes { max-height: 42dvh; overflow: auto; overscroll-behavior: contain; padding-inline-start: 22px; margin: 0; }

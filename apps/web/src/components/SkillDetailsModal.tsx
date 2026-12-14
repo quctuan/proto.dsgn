@@ -54,10 +54,9 @@ export function SkillDetailsModal({ skillId, summary, onClose, onUse }: Props) {
     };
   }, [skillId, reloadToken, workspaceContext]);
 
-  useEffect(() => {
-    closeRef.current?.focus();
-  }, []);
-
+  // Initial focus stays on the Dialog panel (see the shared Dialog
+  // primitive); focusing the close button here would paint its
+  // :focus-visible ring over the modal as soon as it opens.
   useEffect(() => lockWebModalScroll(), []);
 
   const skill = loadError ? summary : detail ?? summary;

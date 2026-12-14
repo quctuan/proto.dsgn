@@ -27,6 +27,12 @@ export function WorkbenchEntry() {
   }>();
   const [localOnboarded, setLocalOnboarded] = useState<boolean>(false);
   const [showAiOnboarding, setShowAiOnboarding] = useState<boolean>(false);
+  const [onboardingProvider, setOnboardingProvider] = useState<WorkbenchSubscriptionProvider | null>(null);
+
+  function openAiAccounts(provider?: WorkbenchSubscriptionProvider) {
+    setOnboardingProvider(provider ?? null);
+    setShowAiOnboarding(true);
+  }
 
   useEffect(() => {
     let alreadyOnboarded = false;
@@ -67,8 +73,10 @@ export function WorkbenchEntry() {
     try {
       window.localStorage.setItem(LOCAL_AI_ONBOARDED_KEY, '1');
       if (preferredAgent) {
-        const existing = window.localStorage.getItem('proto.dsgn:model');
-        if (!existing) {
+        const existingRaw = window.localStorage.getItem('proto.dsgn:model');
+        let existingAgent: string | undefined;
+        try { existingAgent = JSON.parse(existingRaw ?? 'null')?.agentId; } catch { /* ignore */ }
+        if (!existingRaw || existingAgent !== preferredAgent) {
           window.localStorage.setItem(
             'proto.dsgn:model',
             JSON.stringify({ agentId: preferredAgent, modelId: '', reasoning: '', serviceTier: '' }),
@@ -78,6 +86,7 @@ export function WorkbenchEntry() {
     } catch { /* ignore storage errors */ }
     setLocalOnboarded(true);
     setShowAiOnboarding(false);
+    setOnboardingProvider(null);
     const url = new URL(window.location.href);
     if (url.searchParams.has('signin')) {
       url.searchParams.delete('signin');
@@ -94,14 +103,14 @@ export function WorkbenchEntry() {
     return (
       <LocalAiOnboarding
         canGoBack={localOnboarded}
-        initialProvider={route.localAgent}
+        initialProvider={onboardingProvider ?? route.localAgent}
         onContinue={(agent) => finishLocalOnboarding(agent)}
         onBack={() => finishLocalOnboarding(null)}
       />
     );
   }
   if (route.project === 'atlas' || (!route.project && route.demo)) {
-    return <Workbench initialTab={route.tab} onOpenAiAccounts={() => setShowAiOnboarding(true)} />;
+    return <Workbench initialTab={route.tab} onOpenAiAccounts={openAiAccounts} />;
   }
   if (route.project) {
     return (
@@ -109,9 +118,9 @@ export function WorkbenchEntry() {
         key={route.project}
         id={route.project}
         initialTab={route.tab}
-        onOpenAiAccounts={() => setShowAiOnboarding(true)}
+        onOpenAiAccounts={openAiAccounts}
       />
     );
   }
-  return <LocalDashboard onOpenAiAccounts={() => setShowAiOnboarding(true)} />;
+  return <LocalDashboard onOpenAiAccounts={() => openAiAccounts()} />;
 }

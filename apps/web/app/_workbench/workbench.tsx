@@ -43,7 +43,7 @@ import {
 import type { ManualEditTarget } from '../../src/edit-mode/types';
 import { isVisualEditAttribute, visualEditCssName, type VisualEditChange } from '../../src/edit-mode/visual-edit';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { AgentInfo, ChatMessage } from '@open-design/contracts';
+import type { AgentInfo, ChatMessage, WorkbenchSubscriptionProvider } from '@open-design/contracts';
 import { fetchAgents } from '../../src/providers/registry';
 import { onLocalCompanionDisconnect } from '../../src/runtime/local-ai-companion';
 import { buildCloudAgentList, probeCloudLocalBridge, readWorkbenchModel, resolvePreferredModelChoice, storeWorkbenchModel } from './agent-connection';
@@ -182,7 +182,7 @@ export function Workbench({
   initialTab?: Tab;
   source?: WorkbenchSource;
   supabase?: SupabaseClient;
-  onOpenAiAccounts?: () => void;
+  onOpenAiAccounts?: (provider?: WorkbenchSubscriptionProvider) => void;
   onSignOut?: () => void | Promise<void>;
 }) {
   const cloud = source?.cloud;
@@ -414,7 +414,12 @@ export function Workbench({
       }).finally(() => { agentCheck.current = null; });
       return;
     }
-    agentCheck.current = fetchAgents({ throwOnError: true }).then(next => {
+    agentCheck.current = probeCloudLocalBridge(true).then(({ agents: bridgeAgents }) => {
+      if (bridgeAgents.length > 0) {
+        return buildCloudAgentList(bridgeAgents, false, true);
+      }
+      return fetchAgents({ throwOnError: true });
+    }).catch(() => fetchAgents({ throwOnError: true })).then(next => {
       setAgents(next);
       const preferred = resolvePreferredModelChoice(next, modelChoiceRef.current, false);
       if (preferred !== modelChoiceRef.current) {
@@ -443,7 +448,7 @@ export function Workbench({
           : 'Connect Proto Local Agent in AI accounts to use this provider.'}
         {' '}
         {onOpenAiAccounts && status !== 'checking' && (
-          <button type="button" onClick={onOpenAiAccounts}>Open AI accounts</button>
+          <button type="button" onClick={() => onOpenAiAccounts(id === 'api' ? undefined : id)}>Open AI accounts</button>
         )}
         {status !== 'checking' && <> <button type="button" onClick={checkConnection}>Check again</button></>}
       </p>;
@@ -452,14 +457,19 @@ export function Workbench({
       {agentCheckFailed ? 'Could not check local agents.'
         : status === 'checking' ? 'Checking connection…'
         : status === 'signed-out' ? 'Sign in to use this agent.'
-        : id === 'api' ? 'Cloud AI is waiting for a provider connection.' : 'Install this CLI to connect.'}
+        : id === 'api' ? 'Cloud AI is waiting for a provider connection.' : 'Connect or install this CLI in AI accounts.'}
       {' '}
       {id === 'codex' && loginUrl ? <>
         <a href={loginUrl} target="_blank" rel="noreferrer">Continue to ChatGPT ↗</a>
         {' '}<button type="button" onClick={checkConnection}>Check sign-in</button>
       </> : id === 'codex' && status === 'signed-out'
         ? <button type="button" disabled={loginPending} onClick={() => void startLogin()}>{loginPending ? 'Opening sign-in…' : 'Sign in with ChatGPT'}</button>
-        : status !== 'checking' && <button type="button" onClick={checkConnection}>Check again</button>}
+        : <>
+            {onOpenAiAccounts && status !== 'checking' && id !== 'api' && (
+              <button type="button" onClick={() => onOpenAiAccounts(id)}>Open AI accounts</button>
+            )}
+            {status !== 'checking' && <> <button type="button" onClick={checkConnection}>Check again</button></>}
+          </>}
     </p>;
   }
 
@@ -1990,7 +2000,7 @@ export function Workbench({
               userName={cloud?.userName}
               activeAgentId={agentId}
               activeAgentReady={agentConnection === 'ready'}
-              onOpenAiAccounts={onOpenAiAccounts}
+              onOpenAiAccounts={onOpenAiAccounts ? () => onOpenAiAccounts() : undefined}
               homeHref={cloud ? '/?view=files' : '/'}
               onHomeClick={followCloudLink}
               onSignOut={onSignOut ?? (supabase ? async () => {

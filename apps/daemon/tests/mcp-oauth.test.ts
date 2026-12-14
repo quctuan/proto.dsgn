@@ -16,6 +16,7 @@ import {
   generateCodeVerifier,
   generateState,
   getOrRegisterClient,
+  MCP_CLIENT_IDENTITY_VERSION,
   refreshAccessToken,
 } from '../src/mcp-oauth.js';
 
@@ -204,7 +205,7 @@ describe('client registration cache', () => {
     await rm(dataDir, { recursive: true, force: true });
   });
 
-  it('registers a fresh client and persists it for reuse', async () => {
+  it('registers a fresh client with the proto.dsgn identity and persists it for reuse', async () => {
     let registerHits = 0;
     const fetchImpl = (async (input: FetchInput, init?: FetchInit) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -214,6 +215,9 @@ describe('client registration cache', () => {
         expect(body?.redirect_uris).toEqual([
           'https://app.example.com/api/mcp/oauth/callback',
         ]);
+        expect(body?.client_name).toBe('proto.dsgn');
+        expect(body?.logo_uri).toBe('https://proto-dsgn-cloud.vercel.app/app-icon.png');
+        expect(body?.client_uri).toBe('https://proto-dsgn-cloud.vercel.app');
         return new Response(
           JSON.stringify({ client_id: 'fresh-client-id' }),
           { status: 201, headers: { 'content-type': 'application/json' } },
@@ -254,6 +258,54 @@ describe('client registration cache', () => {
     expect(cacheFile.clients[0].clientId).toBe('fresh-client-id');
   });
 
+  it('re-registers when the cached client predates the current app identity', async () => {
+    await writeFile(
+      path.join(dataDir, 'mcp-oauth-clients.json'),
+      JSON.stringify({
+        clients: [
+          {
+            authServerIssuer: 'https://auth.example.com',
+            redirectUri: 'https://app.example.com/api/mcp/oauth/callback',
+            clientId: 'legacy-anonymous-client',
+            registeredAt: 0,
+          },
+        ],
+      }),
+    );
+    let registerHits = 0;
+    const fetchImpl = (async (input: FetchInput, init?: FetchInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === 'https://auth.example.com/register') {
+        registerHits++;
+        void init;
+        return new Response(
+          JSON.stringify({ client_id: 'proto-branded-client' }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('?', { status: 404 });
+    }) as typeof fetch;
+    const meta = {
+      issuer: 'https://auth.example.com',
+      authorization_endpoint: 'https://auth.example.com/authorize',
+      token_endpoint: 'https://auth.example.com/token',
+      registration_endpoint: 'https://auth.example.com/register',
+    };
+    const out = await getOrRegisterClient(
+      dataDir,
+      meta,
+      'https://app.example.com/api/mcp/oauth/callback',
+      fetchImpl,
+    );
+    expect(registerHits).toBe(1);
+    expect(out.clientId).toBe('proto-branded-client');
+    const cacheFile = JSON.parse(
+      await readFile(path.join(dataDir, 'mcp-oauth-clients.json'), 'utf8'),
+    );
+    expect(cacheFile.clients).toHaveLength(1);
+    expect(cacheFile.clients[0].clientId).toBe('proto-branded-client');
+  });
+
   it('does not register when the cache file already pins a matching client', async () => {
     await writeFile(
       path.join(dataDir, 'mcp-oauth-clients.json'),
@@ -263,6 +315,7 @@ describe('client registration cache', () => {
             authServerIssuer: 'https://auth.example.com',
             redirectUri: 'https://app.example.com/api/mcp/oauth/callback',
             clientId: 'pinned-client',
+            clientIdentityVersion: MCP_CLIENT_IDENTITY_VERSION,
             registeredAt: 0,
           },
         ],

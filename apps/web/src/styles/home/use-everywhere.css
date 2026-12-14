@@ -34,6 +34,12 @@
   overflow: hidden;
 }
 
+/* The panel receives initial focus on open (tabIndex -1); never paint a ring
+   around the whole modal for programmatic focus. */
+.use-everywhere-modal:focus {
+  outline: none;
+}
+
 .use-everywhere-modal__head {
   display: flex;
   align-items: flex-start;

@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -7,10 +8,33 @@ import {
 import { readFile as fsReadFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 
 import { DEFAULT_MODEL_OPTION } from './shared.js';
 import { agentCapabilities } from '../capabilities.js';
-import type { RuntimeAgentDef } from '../types.js';
+import type { RuntimeAgentDef, RuntimeModelOption } from '../types.js';
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * Parse tab-separated `id\tlabel` lines printed by `agy models`.
+ * Skips progress banners like "Fetching available models..." and preserves order.
+ */
+export function parseAntigravityModels(stdout: string): RuntimeModelOption[] | null {
+  const out: RuntimeModelOption[] = [];
+  const seen = new Set<string>();
+  for (const rawLine of String(stdout ?? '').split(/\r?\n/u)) {
+    const line = rawLine.trim();
+    if (!line || !line.includes('\t')) continue;
+    const [rawId, ...rest] = line.split('\t');
+    const id = rawId?.trim() ?? '';
+    const label = rest.join(' ').trim() || id;
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, label });
+  }
+  return out.length > 0 ? out : null;
+}
 
 const ANTIGRAVITY_SKIP_PERMISSIONS_FLAG = '--dangerously-skip-permissions';
 
@@ -214,6 +238,19 @@ export const antigravityAgentDef = {
     { id: 'Claude Opus 4.6 (Thinking)', label: 'Claude Opus 4.6 (Thinking)' },
     { id: 'GPT-OSS 120B (Medium)', label: 'GPT-OSS 120B (Medium)' },
   ],
+  fetchModels: async (resolvedBin, env) => {
+    try {
+      const { stdout } = await execFileAsync(resolvedBin, ['models'], {
+        env,
+        timeout: 8_000,
+        maxBuffer: 512 * 1024,
+      });
+      const parsed = parseAntigravityModels(stdout);
+      return parsed ? [DEFAULT_MODEL_OPTION, ...parsed] : null;
+    } catch {
+      return null;
+    }
+  },
   supportsCustomModel: false,
   // We deliberately do NOT opt into `resumesSessionViaCli` / agy's `-c`
   // resume flag on follow-up turns. Tested both shapes; `-c` activates

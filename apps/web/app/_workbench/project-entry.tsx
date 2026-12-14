@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import type { WorkbenchSubscriptionProvider } from '@open-design/contracts';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { getProject, listConversations } from '../../src/state/projects';
 import { Workbench, type Tab, type WorkbenchSource } from './workbench';
@@ -13,7 +14,7 @@ export function ProjectWorkbenchEntry({
 }: {
   id: string;
   initialTab: Tab;
-  onOpenAiAccounts?: () => void;
+  onOpenAiAccounts?: (provider?: WorkbenchSubscriptionProvider) => void;
 }) {
   const [source, setSource] = useState<WorkbenchSource>();
   const [error, setError] = useState('');

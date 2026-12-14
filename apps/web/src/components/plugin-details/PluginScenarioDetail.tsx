@@ -66,11 +66,9 @@ export function PluginScenarioDetail({
 
   useEffect(() => lockWebModalScroll(), []);
 
-  // Move focus to the close button on mount so keyboard users land
-  // somewhere sensible without trapping them inside the long body.
-  useEffect(() => {
-    closeRef.current?.focus();
-  }, []);
+  // Initial focus stays on the Dialog panel (see the shared Dialog
+  // primitive); focusing the close button on mount would paint its
+  // :focus-visible ring over the modal as soon as it opens.
 
   const manifest: PluginManifest = record.manifest ?? ({} as PluginManifest);
   const od = manifest.od ?? {};

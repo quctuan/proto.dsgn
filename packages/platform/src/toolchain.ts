@@ -116,6 +116,7 @@ export function wellKnownUserToolchainBins(
   }
   dirs.push(
     join(home, ".local", "bin"),
+    join(home, ".gemini", "bin"),
     join(home, ".vite-plus", "bin"),
     join(home, ".kimi-code", "bin"),
     join(home, ".opencode", "bin"),

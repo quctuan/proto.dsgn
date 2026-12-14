@@ -761,6 +761,8 @@ function ScreensBoardContent({ isolated = false, files, screens, active: boardVi
     if (!selected) return;
     setExporting(selected);
     dialog.current?.showModal();
+    // Focus the dialog, not its first control, so no focus ring paints on open.
+    dialog.current?.focus({ preventScroll: true });
     prepareExport(selected);
   }
 

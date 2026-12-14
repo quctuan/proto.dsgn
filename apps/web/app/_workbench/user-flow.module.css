@@ -28,8 +28,8 @@
 .importForm > span { color: #ffa3ab; }
 .importForm button { justify-self: start; background: var(--hover); }
 
-.flow .zoom { display: flex; align-items: center; gap: 3px; margin: 12px; padding: 4px; border: 1px solid var(--stroke); border-radius: 9px; background: var(--surface); }
-.zoom button { display: grid; place-items: center; width: 29px; height: 29px; padding: 0; border: 0; background: var(--raised); border-radius: 5px; }
+.flow .zoom { display: flex; align-items: center; gap: 3px; margin: 12px; padding: 4px; border: 1px solid var(--stroke); border-radius: var(--radius-pill, 999px); background: var(--surface); }
+.zoom button { display: grid; place-items: center; width: 29px; height: 29px; padding: 0; border: 0; background: var(--raised); border-radius: var(--radius-pill, 999px); }
 .zoom span { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
 @media (hover: hover) {
   .zoom button:hover:not(:disabled) { background: var(--hover); }

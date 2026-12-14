@@ -23,6 +23,14 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
+import {
+  APP_CLOUD_ORIGIN,
+  APP_LOGO_URI,
+  MCP_CLIENT_IDENTITY_VERSION,
+  MCP_CLIENT_NAME,
+} from './app-identity.js';
+
+export { MCP_CLIENT_IDENTITY_VERSION };
 
 // ───────────────────────────────────────────────────────────────────────
 // Types — narrow subsets of the relevant RFC payloads.
@@ -54,6 +62,9 @@ export interface RegisteredClient {
   redirectUri: string;
   clientId: string;
   clientSecret?: string;
+  /** Identity version the client was registered under. Absent on entries
+   * registered before app-identity versioning; those are always stale. */
+  clientIdentityVersion?: string;
   registeredAt: number;
 }
 
@@ -253,7 +264,9 @@ export async function registerClient(
     token_endpoint_auth_method: 'none',
     grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'],
-    client_name: 'OpenDesign',
+    client_name: MCP_CLIENT_NAME,
+    client_uri: APP_CLOUD_ORIGIN,
+    logo_uri: APP_LOGO_URI,
     application_type: 'web',
   };
   const res = await fetchImpl(registrationEndpoint, {
@@ -292,7 +305,10 @@ export async function getOrRegisterClient(
 ): Promise<RegisteredClient> {
   const cache = await readClientCache(dataDir);
   const cached = cache.clients.find(
-    (c) => c.authServerIssuer === authServer.issuer && c.redirectUri === redirectUri,
+    (c) =>
+      c.authServerIssuer === authServer.issuer &&
+      c.redirectUri === redirectUri &&
+      c.clientIdentityVersion === MCP_CLIENT_IDENTITY_VERSION,
   );
   if (cached) return cached;
   if (!authServer.registration_endpoint) {
@@ -309,10 +325,19 @@ export async function getOrRegisterClient(
     authServerIssuer: authServer.issuer,
     redirectUri,
     clientId: reg.clientId,
+    clientIdentityVersion: MCP_CLIENT_IDENTITY_VERSION,
     registeredAt: Date.now(),
   };
   if (reg.clientSecret) next.clientSecret = reg.clientSecret;
-  cache.clients.push(next);
+  // Replace any stale entry for this (issuer, redirectUri) — e.g. one
+  // registered anonymously under the pre-rebrand identity — instead of
+  // accumulating a dead registration beside the current one.
+  cache.clients = [
+    ...cache.clients.filter(
+      (c) => !(c.authServerIssuer === authServer.issuer && c.redirectUri === redirectUri),
+    ),
+    next,
+  ];
   await writeClientCache(dataDir, cache);
   return next;
 }

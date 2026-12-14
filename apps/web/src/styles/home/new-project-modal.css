@@ -31,6 +31,12 @@
   min-height: 0;
   overflow: hidden;
 }
+/* The panel receives initial focus on open (tabIndex -1); never paint a ring
+   around the whole modal for programmatic focus. Keyboard users tab into
+   controls from here and those keep their own indicators. */
+.new-project-modal:focus {
+  outline: none;
+}
 .new-project-modal__head {
   display: flex;
   align-items: center;

@@ -105,6 +105,7 @@
   background: var(--bg-panel, #fff);
   color: var(--text-strong, #222);
 }
+.projectSettings:focus { outline: none; }
 .projectSettings::backdrop { background: var(--scrim-tint, rgba(0, 0, 0, 0.62)); -webkit-backdrop-filter: var(--scrim-backdrop, blur(12px) saturate(1.1)); backdrop-filter: var(--scrim-backdrop, blur(12px) saturate(1.1)); }
 .projectSettings h2 { margin: 0 0 16px; font-size: 16px; }
 .projectSettings label { display: flex; align-items: center; gap: 8px; font-weight: 600; }

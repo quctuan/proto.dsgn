@@ -234,7 +234,10 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profil
     const opening = !modal.open;
     if (opening) modal.showModal();
     if (opening || document.activeElement === modal || document.activeElement === document.body) {
-      modal.querySelector<HTMLElement>('[data-dialog-primary]')?.focus();
+      // Keep focus on the dialog itself so no control paints a focus ring
+      // when the modal opens or the phase advances underneath the user.
+      // Tab from the dialog reaches the primary control.
+      modal.focus({ preventScroll: true });
     }
   }, [phase, provider]);
 

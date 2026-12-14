@@ -116,6 +116,8 @@ export function ExportMenu({
     if (dialog && !dialog.open) {
       if (typeof dialog.showModal === 'function') dialog.showModal();
       else dialog.setAttribute('open', '');
+      // Focus the dialog, not its first control, so no focus ring paints on open.
+      dialog.focus({ preventScroll: true });
     }
 
     const activeFrame = getActivePreviewIframe();

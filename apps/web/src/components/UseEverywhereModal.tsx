@@ -65,7 +65,7 @@ export function UseEverywhereModal({
   versionHint,
 }: Props) {
   const t = useT();
-  const closeRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -77,8 +77,10 @@ export function UseEverywhereModal({
 
   useEffect(() => lockWebModalScroll(), []);
 
+  // Land initial focus on the panel itself, not the close button: a focused
+  // button paints its :focus-visible ring the moment the modal opens.
   useEffect(() => {
-    closeRef.current?.focus();
+    panelRef.current?.focus({ preventScroll: true });
   }, []);
 
   return (
@@ -97,6 +99,8 @@ export function UseEverywhereModal({
       exit="exit"
     >
       <motion.div
+        ref={panelRef}
+        tabIndex={-1}
         className="use-everywhere-modal"
         variants={modalContent}
         initial="hidden"
@@ -114,7 +118,6 @@ export function UseEverywhereModal({
             </p>
           </div>
           <button
-            ref={closeRef}
             type="button"
             className="use-everywhere-modal__close"
             onClick={onClose}

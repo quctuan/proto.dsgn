@@ -42,6 +42,11 @@ export function ResourceDialog({ kind, onClose, onImported, onSkill, canLink }: 
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
+    // Native showModal() focuses the first focusable descendant (the close
+    // button), which paints its :focus-visible ring on open. Focus the
+    // dialog itself so the modal opens ring-free; Tab moves into controls.
+    el.tabIndex = -1;
+    el.focus({ preventScroll: true });
     return () => el.close();
   }, []);
   function close() {
