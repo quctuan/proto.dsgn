@@ -2,6 +2,7 @@
 
 import { XIcon } from '@phosphor-icons/react/dist/ssr/X';
 import { StarIcon } from '@phosphor-icons/react/dist/ssr/Star';
+import { FolderIcon } from '@phosphor-icons/react/dist/ssr/Folder';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   type AgentInfo,
@@ -20,6 +21,12 @@ import {
   type LocalBridgeStatus,
 } from '../../src/runtime/local-ai-bridge';
 import { connectLocalCompanion, onLocalCompanionDisconnect, requestLocalBridge } from '../../src/runtime/local-ai-companion';
+import {
+  fetchProjectLocations,
+  openProjectLocationFolderDialog,
+  scanProjectLocations,
+  updateProjectLocations,
+} from '../../src/state/project-locations';
 import type { WorkbenchAgentId } from './agent-options';
 import styles from './local-ai-onboarding.module.css';
 
@@ -32,6 +39,14 @@ interface LocalAiOnboardingProps {
   profile?: { userId: string; label: string } | undefined;
   initialProvider?: WorkbenchSubscriptionProvider | null;
   preferredAgent?: WorkbenchSubscriptionProvider | undefined;
+  /**
+   * First-run only: show the projects-folder picker above the agent list.
+   * The picked folder (typically `Proto Projects/` inside the team repo just
+   * cloned) becomes a configured Project Location AND the default, so the
+   * flow is folder → local agent → app with no Settings detour. Account
+   * management re-openings of this screen leave it off.
+   */
+  showProjectsFolder?: boolean;
   onContinue: (preferredAgent: WorkbenchAgentId | null) => void;
   onBack: () => void;
 }
@@ -68,7 +83,7 @@ function planLabel(provider: WorkbenchSubscriptionProvider, plan: string) {
   return providers[provider].title + ' ' + name.charAt(0).toUpperCase() + name.slice(1) + ' plan';
 }
 
-export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profile, initialProvider, preferredAgent, onContinue, onBack }: LocalAiOnboardingProps) {
+export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profile, initialProvider, preferredAgent, showProjectsFolder = false, onContinue, onBack }: LocalAiOnboardingProps) {
   const [bridge, setBridge] = useState<LocalBridgeStatus | null>(null);
   const connection = useRef<LocalBridgeStatus | null>(null);
   const discovery = useRef(0);
@@ -80,6 +95,9 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profil
   const [recovery, setRecovery] = useState(false);
   const [openedLauncher, setOpenedLauncher] = useState(false);
   const [copyState, setCopyState] = useState('Copy');
+  const [folderPath, setFolderPath] = useState<string | null>(null);
+  const [folderBusy, setFolderBusy] = useState(false);
+  const [folderError, setFolderError] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const active = useRef<AbortController | null>(null);
@@ -301,6 +319,51 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profil
     trigger.current?.focus();
   }
 
+  async function chooseProjectsFolder() {
+    setFolderBusy(true);
+    setFolderError(false);
+    try {
+      const picked = await openProjectLocationFolderDialog();
+      if (!picked) return;
+      const normalize = (p: string) => p.replace(/[\\/]+$/, '');
+      const current = await fetchProjectLocations();
+      const external = current.filter((loc) => !loc.builtIn);
+      const existing = external.find((loc) => normalize(loc.path) === normalize(picked));
+      let locationId = existing?.id ?? null;
+      if (!existing) {
+        const saved = await updateProjectLocations([
+          ...external.map((loc) => ({ id: loc.id, name: loc.name, path: loc.path })),
+          { path: picked },
+        ]);
+        if (!saved) {
+          setFolderError(true);
+          return;
+        }
+        locationId =
+          saved.find((loc) => !loc.builtIn && normalize(loc.path) === normalize(picked))?.id ??
+          null;
+      }
+      if (locationId) {
+        try {
+          await fetch('/api/app-config', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ defaultProjectLocationId: locationId }),
+          });
+        } catch {
+          // Best effort: the location is registered either way, and the
+          // daemon config read-back converges on the next load.
+        }
+      }
+      await scanProjectLocations({ includeBuiltIn: true }).catch(() => null);
+      setFolderPath(picked);
+    } catch {
+      setFolderError(true);
+    } finally {
+      setFolderBusy(false);
+    }
+  }
+
   async function copyCommand(command: string) {
     try {
       await navigator.clipboard.writeText(command);
@@ -342,6 +405,39 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profil
           <div className={styles.headingBlock}>
             <h1 ref={heading} tabIndex={profile ? -1 : undefined} className={styles.title}>Use your own AI</h1>
           </div>
+          {showProjectsFolder ? (
+            <section className={styles.folderCard} aria-label="Projects folder">
+              <div className={styles.folderHeading}>
+                <span className={styles.iconTile} aria-hidden="true"><FolderIcon size={18} /></span>
+                <div className={styles.folderMeta}>
+                  <span className={styles.providerName}>Projects folder</span>
+                  <span className={styles.folderHint}>
+                    Pick the folder in the team repo you cloned. Proto saves every project there.
+                  </span>
+                </div>
+              </div>
+              <div className={styles.folderActions}>
+                <button
+                  type="button"
+                  className={styles.helperAction}
+                  onClick={() => void chooseProjectsFolder()}
+                  disabled={folderBusy}
+                >
+                  Choose folder…
+                </button>
+                {folderPath ? (
+                  <span role="status" data-testid="onboarding-folder-saved" className={styles.folderSaved}>
+                    Projects will be saved in {folderPath}
+                  </span>
+                ) : null}
+                {folderError ? (
+                  <span role="alert" className={styles.folderError}>
+                    Couldn&apos;t use that folder. Pick another folder or continue with the default.
+                  </span>
+                ) : null}
+              </div>
+            </section>
+          ) : null}
           <ul className={styles.providerCard} aria-label="AI account providers">
             {defaultProviders.map(id => {
               const ready = readyAgents.includes(id);

@@ -237,6 +237,7 @@ function CloudWorkspace({
     return (
       <LocalAiOnboarding
         key={sessionUser.id}
+        showProjectsFolder={!desktop && !onboarded && aiStep !== 'menu'}
         cloudMode={!desktop}
         initialProvider={required ? initialProvider ?? null : null}
         preferredAgent={desktop ? readDesktopAgent(sessionUser.id) : undefined}

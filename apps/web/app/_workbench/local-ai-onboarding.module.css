@@ -96,6 +96,55 @@
 
 .title:focus { outline: none; }
 
+/* Projects-folder picker (first run only), above the provider card. */
+.folderCard {
+  border-radius: 12px;
+  border: 1px solid var(--proto-neutral-800, #262626);
+  background: var(--proto-neutral-900, #141414);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.folderHeading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.folderMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.folderHint {
+  color: var(--proto-neutral-400, #a3a3a3);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.folderActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.folderSaved {
+  color: var(--proto-neutral-300, #d4d4d4);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.folderError {
+  color: #fca5a5;
+  font-size: 0.8125rem;
+}
+
 /* better-typography: Body copy -> weight 400, unitless line-height 1.55 */
 /* Grouped provider card (concentric 12px outer -> 8px inner tiles/buttons) */
 .providerCard {

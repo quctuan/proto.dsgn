@@ -93,6 +93,7 @@ export function WorkbenchEntry() {
   if (showAiOnboarding) {
     return (
       <LocalAiOnboarding
+        showProjectsFolder={!localOnboarded}
         canGoBack={localOnboarded}
         initialProvider={route.localAgent}
         onContinue={(agent) => finishLocalOnboarding(agent)}

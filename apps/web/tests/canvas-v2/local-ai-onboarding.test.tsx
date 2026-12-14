@@ -69,6 +69,55 @@ afterEach(() => {
 });
 
 describe('Local AI subscriptions', () => {
+  it('offers the projects folder picker above the agents on first run and makes it the default location', async () => {
+    const teamPath = '/home/u/proto-team-projects/Proto Projects';
+    const appConfigBodies: Array<Record<string, unknown>> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith('/api/dialog/open-folder') && init?.method === 'POST') {
+        return Response.json({ path: teamPath });
+      }
+      if (url.endsWith('/api/project-locations') && init?.method === 'PUT') {
+        return Response.json({
+          locations: [
+            { id: 'default', name: 'OpenDesign projects', path: '/data/projects', builtIn: true },
+            { id: 'loc_docs', name: 'Proto Projects', path: '/home/u/Documents/Proto Projects' },
+            { id: 'loc_team_1', name: 'Proto Projects', path: teamPath },
+          ],
+        });
+      }
+      if (url.endsWith('/api/project-locations') && !init?.method) {
+        return Response.json({
+          locations: [
+            { id: 'default', name: 'OpenDesign projects', path: '/data/projects', builtIn: true },
+            { id: 'loc_docs', name: 'Proto Projects', path: '/home/u/Documents/Proto Projects' },
+          ],
+        });
+      }
+      if (url.endsWith('/api/app-config') && init?.method === 'PUT') {
+        appConfigBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return Response.json({ config: {} });
+      }
+      if (url.endsWith('/api/project-locations/scan')) {
+        return Response.json({ scanned: 1, imported: [], existing: [], skipped: [] });
+      }
+      throw new TypeError('Browser access unavailable');
+    });
+    render(<LocalAiOnboarding showProjectsFolder onContinue={vi.fn()} onBack={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Choose folder/i }));
+    expect(await screen.findByTestId('onboarding-folder-saved')).toHaveTextContent(teamPath);
+    expect(appConfigBodies).toContainEqual(
+      expect.objectContaining({ defaultProjectLocationId: 'loc_team_1' }),
+    );
+  });
+
+  it('hides the projects folder picker when not first run', async () => {
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Browser access unavailable'));
+    render(<LocalAiOnboarding onContinue={vi.fn()} onBack={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: /Choose folder/i })).not.toBeInTheDocument();
+  });
+
   it('starts from the provider row and keeps local setup out of the onboarding page', async () => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Browser access unavailable'));
     render(<LocalAiOnboarding cloudMode onContinue={vi.fn()} onBack={vi.fn()} />);
