@@ -123,6 +123,7 @@ export interface WorkbenchLocalRouteOptions {
     legacySource: (projectId: string) => LocalWorkbenchLegacySource | null;
     syncFiles?: (projectId: string, files: Record<string, string>) => Promise<void>;
     projectDir?: (projectId: string) => string | null;
+    designSystemDir?: (projectId: string) => { id: string; dir: string } | null;
   };
 }
 
@@ -1220,9 +1221,13 @@ export function registerWorkbenchLocalRoutes(
       const localDirHint = localProjectDir
         ? ` Local project folder on disk (auto-synced on commit): ${localProjectDir}. If the user explicitly asks for git operations (status/commit/push), run git inside that local folder's repository.`
         : '';
+      const linkedDs = req.page ? options?.pageProjects?.designSystemDir?.(req.page.target.projectId) : null;
+      const dsDirHint = linkedDs
+        ? ` Linked Design System "${linkedDs.id}" files on disk: ${linkedDs.dir} (contains DESIGN.md, tokens.css, tailwind-v4.css, design-tokens.json, USAGE.md, components.html, source-evidence/). You MUST map colors, typography, spacing, radii, shadows, and UI components accurately from this Design System rather than inventing generic defaults.`
+        : '';
       const workspaceHint = stagedPaths.length > 0
-        ? `Workspace files already staged in current directory (${stagedPaths.length}): ${stagedPaths.join(', ')}. Read only the files you need and apply changes directly without running redundant directory scans or shell checks.${localDirHint}`
-        : `Current workspace directory is empty. Create the requested files directly without running redundant shell scans.${localDirHint}`;
+        ? `Workspace files already staged in current directory (${stagedPaths.length}): ${stagedPaths.join(', ')}. Read only the files you need and apply changes directly without running redundant directory scans or shell checks.${localDirHint}${dsDirHint}`
+        : `Current workspace directory is empty. Create the requested files directly without running redundant shell scans.${localDirHint}${dsDirHint}`;
       const userSkills = await listSkills([path.join(dataDir, 'skills')]).catch(() => []);
       const skillsCatalogHint = userSkills.length > 0
         ? [

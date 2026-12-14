@@ -60,14 +60,19 @@ export async function importGitHubDesignSystemProject(
   if (branch) cloneArgs.push('--branch', branch);
   cloneArgs.push(parsed.cloneUrl, cloneDir);
 
+  let lastProgressKey = '';
   const report = (phase: GitHubDesignSystemImportProgress['phase'], message: string, percent: number) => {
-    options.onProgress?.({ phase, message, percent: Math.max(0, Math.min(100, Math.round(percent))) });
+    const rounded = Math.max(0, Math.min(100, Math.round(percent)));
+    const key = `${phase}|${message}|${rounded}`;
+    if (key === lastProgressKey) return;
+    lastProgressKey = key;
+    options.onProgress?.({ phase, message, percent: rounded });
   };
 
   try {
     report('connecting', `Connecting to ${parsed.owner}/${parsed.repo}…`, 6);
     await execGitClone(gitBin, cloneArgs, {
-      timeout: 120_000,
+      timeout: 600_000,
       ...(options.signal ? { signal: options.signal } : {}),
       onProgress: (message, fraction) => {
         // Clone phase spans 10% -> 58%
@@ -233,7 +238,7 @@ async function execGitClone(
     opts.signal?.addEventListener('abort', onAbort, { once: true });
     const timer = setTimeout(() => {
       killChild();
-      finish(new Error('Git clone timed out after 120 seconds.'));
+      finish(new Error(`Git clone timed out after ${Math.round(opts.timeout / 1000)} seconds.`));
     }, opts.timeout);
 
     child.stderr.on('data', (chunk: Buffer) => {

@@ -9047,6 +9047,17 @@ export async function startServer({
         const baseDir = project?.metadata?.baseDir;
         return typeof baseDir === 'string' && baseDir.trim() ? baseDir : null;
       },
+      designSystemDir: (id) => {
+        const project = getProject(db, id);
+        const dsId = project?.designSystemId;
+        if (!dsId) return null;
+        const slug = dsId.startsWith('user:') ? dsId.slice('user:'.length) : dsId;
+        const userDir = path.join(USER_DESIGN_SYSTEMS_DIR, slug);
+        if (fs.existsSync(userDir)) return { id: dsId, dir: userDir };
+        const builtInDir = path.join(DESIGN_SYSTEMS_DIR, slug);
+        if (fs.existsSync(builtInDir)) return { id: dsId, dir: builtInDir };
+        return null;
+      },
     },
   });
   // Legacy registrars still receive the historical bound mutation-gate shape,

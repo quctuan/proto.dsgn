@@ -1402,7 +1402,7 @@ export function registerStaticResourceRoutes(app: Express, ctx: RegisterStaticRe
     if (!requireLocalOrigin(req, res)) return;
     const wantsStream = typeof req.headers.accept === 'string' && req.headers.accept.includes('text/event-stream');
     const abortController = new AbortController();
-    req.on('close', () => {
+    res.on('close', () => {
       if (!res.writableEnded) abortController.abort();
     });
     const sendSse = (event: string, data: unknown) => {
