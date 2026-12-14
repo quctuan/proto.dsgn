@@ -77,7 +77,7 @@ export function ResourceDialog({ kind, onClose, onImported, onSkill, canLink }: 
     aria-labelledby={title} data-kind={kind} onCancel={event => { event.preventDefault(); close(); }}
     onKeyDown={event => event.stopPropagation()}>
     <header><h2 id={title}>{skill ? 'New skill' : connector ? 'New connector' : 'Import a design system'}</h2>
-      <button type="button" className={[ui.button, ui.ghost, styles.close].join(' ')} aria-label="Close" disabled={busy} onClick={close}><XIcon size={17} /></button>
+      <button type="button" data-shape="square" className={[ui.button, ui.ghost, styles.close].join(' ')} aria-label="Close" disabled={busy} onClick={close}><XIcon size={17} /></button>
     </header>
     {connector ? <McpConnectorsPanel onDirtyChange={setDirty} /> : <form onSubmit={event => { event.preventDefault(); if (!busy) void submit(); }}>
       <fieldset disabled={busy}>
