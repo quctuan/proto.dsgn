@@ -65,6 +65,7 @@ import {
 import styles from './workbench.module.css';
 import { applyRemoteSnapshot, loadLocalState, saveLocalState } from './local-state';
 import { subscribeProjectRealtime, type OnlineCollaborator, type ProjectRealtimeHandle } from '../../src/runtime/cloud-realtime';
+import { patchProject } from '../../src/state/projects';
 import { followCloudLink } from './cloud-navigation';
 import { AccountMenu } from './account-menu';
 import { MemberAvatar } from './member-avatar';
@@ -193,7 +194,15 @@ export function Workbench({
   const [designSystemId, setDesignSystemId] = useState(source?.designSystemId);
   const [selectedSkill, setSelectedSkill] = useState<ComposerSkill | null>(null);
   const projectKey = source?.id ?? 'atlas';
-  const projectTitle = source?.title ?? 'Atlas Field Guide';
+  const [projectTitle, setProjectTitle] = useState(source?.title ?? 'Atlas Field Guide');
+  const [renamingProject, setRenamingProject] = useState(false);
+  const [projectTitleDraft, setProjectTitleDraft] = useState('');
+  const projectRenameCanceled = useRef(false);
+  const projectRenameSaving = useRef(false);
+  useEffect(() => {
+    setProjectTitle(source?.title ?? 'Atlas Field Guide');
+    setRenamingProject(false);
+  }, [source?.id, source?.title]);
   const legacyInputs = useMemo<WorkbenchPageLegacyInputs>(() => ({
     ...(source ? { legacyProjectId: source.id, entryFile: source.entry || undefined }
       : atlasLegacyInputs(projectTitle)),
@@ -1944,6 +1953,35 @@ export function Workbench({
     </main>
   );
 
+  const canRenameProject = Boolean(source?.id && !cloud && !readOnly);
+
+  function startProjectRename() {
+    if (!canRenameProject) return;
+    projectRenameCanceled.current = false;
+    setProjectTitleDraft(projectTitle);
+    setRenamingProject(true);
+  }
+
+  async function commitProjectRename() {
+    if (!source?.id || projectRenameSaving.current) return;
+    const nextName = projectTitleDraft.trim().slice(0, 120);
+    setRenamingProject(false);
+    if (!nextName || nextName === projectTitle) return;
+    const previousTitle = projectTitle;
+    setProjectTitle(nextName);
+    projectRenameSaving.current = true;
+    try {
+      const updated = await patchProject(source.id, { name: nextName });
+      if (!updated) throw new Error('unavailable');
+      showSystemToast('Project renamed.', { tone: 'success' });
+    } catch {
+      setProjectTitle(previousTitle);
+      showSystemToast('Could not rename project. Try again.', { tone: 'error' });
+    } finally {
+      projectRenameSaving.current = false;
+    }
+  }
+
   return (
     <main ref={workbenchRef} className={styles.shell} onKeyDown={event => {
       if (event.defaultPrevented || event.nativeEvent.isComposing || event.repeat || event.altKey || tab === 'User Flow') return;
@@ -1981,7 +2019,55 @@ export function Workbench({
       <header className={styles.header}>
         <div className={styles.breadcrumb}>
           <a href="/" onClick={followCloudLink} aria-label="Home" className={styles.brand}><ProtoWordmark size={19} fontSize={15} /></a>
-          <span className={styles.slash}>/</span><strong>{projectTitle}</strong>
+          <span className={styles.slash}>/</span>
+          {renamingProject ? (
+            <form
+              className={styles.projectRenameForm}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void commitProjectRename();
+              }}
+            >
+              <input
+                autoFocus
+                type="text"
+                aria-label="Rename project"
+                className={styles.projectRenameInput}
+                value={projectTitleDraft}
+                maxLength={120}
+                onFocus={(event) => event.currentTarget.select()}
+                onChange={(event) => setProjectTitleDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return;
+                  if (event.key === 'Escape') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    projectRenameCanceled.current = true;
+                    setRenamingProject(false);
+                  }
+                }}
+                onBlur={() => {
+                  if (projectRenameCanceled.current) {
+                    projectRenameCanceled.current = false;
+                    return;
+                  }
+                  void commitProjectRename();
+                }}
+              />
+            </form>
+          ) : (
+            <strong
+              className={canRenameProject ? styles.projectTitleEditable : undefined}
+              title={canRenameProject ? 'Double-click to rename project' : undefined}
+              onDoubleClick={(event) => {
+                if (!canRenameProject) return;
+                event.preventDefault();
+                startProjectRename();
+              }}
+            >
+              {projectTitle}
+            </strong>
+          )}
         </div>
             <div className={styles.tabs} role="tablist" aria-label="Workspace views">
               {tabs.map((item, index) => {
