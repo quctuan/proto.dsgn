@@ -103,7 +103,7 @@ describe('Local AI subscriptions', () => {
       }
       throw new TypeError('Browser access unavailable');
     });
-    render(<LocalAiOnboarding showProjectsFolder onContinue={vi.fn()} onBack={vi.fn()} />);
+    render(<LocalAiOnboarding onContinue={vi.fn()} onBack={vi.fn()} />);
 
     fireEvent.click(await screen.findByRole('button', { name: /Choose folder/i }));
     expect(await screen.findByTestId('onboarding-folder-saved')).toHaveTextContent(teamPath);
@@ -112,10 +112,27 @@ describe('Local AI subscriptions', () => {
     );
   });
 
-  it('hides the projects folder picker when not first run', async () => {
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Browser access unavailable'));
+  it('always shows the projects folder card with the current default folder and a way to change it', async () => {
+    const teamPath = '/home/u/proto-team-projects/Proto Projects';
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof Request ? input.url : String(input);
+      if (url.endsWith('/api/app-config')) {
+        return Response.json({ config: { defaultProjectLocationId: 'loc_team_1' } });
+      }
+      if (url.endsWith('/api/project-locations')) {
+        return Response.json({
+          locations: [
+            { id: 'default', name: 'OpenDesign projects', path: '/data/projects', builtIn: true },
+            { id: 'loc_team_1', name: 'Proto Projects', path: teamPath },
+          ],
+        });
+      }
+      throw new TypeError('Browser access unavailable');
+    });
     render(<LocalAiOnboarding onContinue={vi.fn()} onBack={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: /Choose folder/i })).not.toBeInTheDocument();
+
+    expect(await screen.findByTestId('onboarding-folder-saved')).toHaveTextContent(teamPath);
+    expect(screen.getByRole('button', { name: /Change folder/i })).toBeVisible();
   });
 
   it('starts from the provider row and keeps local setup out of the onboarding page', async () => {
@@ -223,7 +240,11 @@ describe('Local AI subscriptions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in to ChatGPT' }));
     fireEvent.click(screen.getByRole('button', { name: 'Connect in browser tab' }));
     const fallback = await screen.findByRole('button', { name: 'Use browser access' });
-    expect(fetchSpy).not.toHaveBeenCalled();
+    // No Local Agent (bridge) fetch yet — the app-config/project-locations
+    // reads that show the current projects folder are unrelated.
+    expect(
+      fetchSpy.mock.calls.filter(([input]) => String(input).includes('bridge')),
+    ).toEqual([]);
     fireEvent.click(fallback);
     expect(await screen.findByText('Signed in as test@example.com')).toBeVisible();
     expect(fetchSpy).toHaveBeenCalledWith(

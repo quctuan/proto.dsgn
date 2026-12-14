@@ -39,14 +39,12 @@ interface LocalAiOnboardingProps {
   profile?: { userId: string; label: string } | undefined;
   initialProvider?: WorkbenchSubscriptionProvider | null;
   preferredAgent?: WorkbenchSubscriptionProvider | undefined;
-  /**
-   * First-run only: show the projects-folder picker above the agent list.
-   * The picked folder (typically `Proto Projects/` inside the team repo just
-   * cloned) becomes a configured Project Location AND the default, so the
-   * flow is folder → local agent → app with no Settings detour. Account
-   * management re-openings of this screen leave it off.
-   */
-  showProjectsFolder?: boolean;
+  // The projects-folder card always sits above the agent list on this
+  // screen: it shows the folder projects are saved in (the default Project
+  // Location, typically `Proto Projects/` inside the team repo just cloned)
+  // and lets the user change it any time — picking a folder registers it as
+  // a Project Location AND makes it the default, so the flow stays
+  // folder → local agent → app with no Settings detour.
   onContinue: (preferredAgent: WorkbenchAgentId | null) => void;
   onBack: () => void;
 }
@@ -83,7 +81,7 @@ function planLabel(provider: WorkbenchSubscriptionProvider, plan: string) {
   return providers[provider].title + ' ' + name.charAt(0).toUpperCase() + name.slice(1) + ' plan';
 }
 
-export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profile, initialProvider, preferredAgent, showProjectsFolder = false, onContinue, onBack }: LocalAiOnboardingProps) {
+export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profile, initialProvider, preferredAgent, onContinue, onBack }: LocalAiOnboardingProps) {
   const [bridge, setBridge] = useState<LocalBridgeStatus | null>(null);
   const connection = useRef<LocalBridgeStatus | null>(null);
   const discovery = useRef(0);
@@ -124,6 +122,33 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profil
     }
     return next;
   }, [cloudMode]);
+
+  // Show where projects currently land (the default Project Location) so the
+  // folder card is never empty — even when returning to this screen later.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [locations, configResp] = await Promise.all([
+          fetchProjectLocations(),
+          fetch('/api/app-config').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        ]);
+        const defaultId =
+          (configResp as { config?: { defaultProjectLocationId?: string } } | null)?.config
+            ?.defaultProjectLocationId ?? 'default';
+        const current =
+          locations.find((loc) => loc.id === defaultId) ??
+          locations.find((loc) => !loc.builtIn) ??
+          null;
+        if (!cancelled && current) setFolderPath(current.path);
+      } catch {
+        // Folder display is informational; the picker still works without it.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     void discover();
@@ -405,39 +430,37 @@ export function LocalAiOnboarding({ canGoBack = false, cloudMode = false, profil
           <div className={styles.headingBlock}>
             <h1 ref={heading} tabIndex={profile ? -1 : undefined} className={styles.title}>Use your own AI</h1>
           </div>
-          {showProjectsFolder ? (
-            <section className={styles.folderCard} aria-label="Projects folder">
-              <div className={styles.folderHeading}>
-                <span className={styles.iconTile} aria-hidden="true"><FolderIcon size={18} /></span>
-                <div className={styles.folderMeta}>
-                  <span className={styles.providerName}>Projects folder</span>
-                  <span className={styles.folderHint}>
-                    Pick the folder in the team repo you cloned. Proto saves every project there.
-                  </span>
-                </div>
+          <section className={styles.folderCard} aria-label="Projects folder">
+            <div className={styles.folderHeading}>
+              <span className={styles.iconTile} aria-hidden="true"><FolderIcon size={18} /></span>
+              <div className={styles.folderMeta}>
+                <span className={styles.providerName}>Projects folder</span>
+                <span className={styles.folderHint}>
+                  Pick the folder in the team repo you cloned. Proto saves every project there.
+                </span>
               </div>
-              <div className={styles.folderActions}>
-                <button
-                  type="button"
-                  className={styles.helperAction}
-                  onClick={() => void chooseProjectsFolder()}
-                  disabled={folderBusy}
-                >
-                  Choose folder…
-                </button>
-                {folderPath ? (
-                  <span role="status" data-testid="onboarding-folder-saved" className={styles.folderSaved}>
-                    Projects will be saved in {folderPath}
-                  </span>
-                ) : null}
-                {folderError ? (
-                  <span role="alert" className={styles.folderError}>
-                    Couldn&apos;t use that folder. Pick another folder or continue with the default.
-                  </span>
-                ) : null}
-              </div>
-            </section>
-          ) : null}
+            </div>
+            <div className={styles.folderActions}>
+              <button
+                type="button"
+                className={styles.helperAction}
+                onClick={() => void chooseProjectsFolder()}
+                disabled={folderBusy}
+              >
+                {folderPath ? 'Change folder…' : 'Choose folder…'}
+              </button>
+              {folderPath ? (
+                <span role="status" data-testid="onboarding-folder-saved" className={styles.folderSaved}>
+                  Projects will be saved in {folderPath}
+                </span>
+              ) : null}
+              {folderError ? (
+                <span role="alert" className={styles.folderError}>
+                  Couldn&apos;t use that folder. Pick another folder or continue with the default.
+                </span>
+              ) : null}
+            </div>
+          </section>
           <ul className={styles.providerCard} aria-label="AI account providers">
             {defaultProviders.map(id => {
               const ready = readyAgents.includes(id);
