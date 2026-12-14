@@ -14,6 +14,10 @@ import { mkdtempSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveDataDir } from '../src/server.js';
+import {
+  resolveDocumentsProjectsDir,
+  shouldProvisionDocumentsProjectsDir,
+} from '../src/daemon-paths.js';
 
 describe('resolveDataDir', () => {
   let fakeHome: string;
@@ -108,5 +112,36 @@ describe('resolveDataDir', () => {
   it('resolves relative paths against projectRoot', () => {
     const out = resolveDataDir('rel-od', projectRoot);
     expect(out).toBe(path.join(projectRoot, 'rel-od'));
+  });
+});
+
+describe('Documents projects folder provisioning', () => {
+  const baseEnv: NodeJS.ProcessEnv = { PATH: process.env.PATH };
+
+  it('provisions for packaged runs and for local dev on the default data root', () => {
+    expect(shouldProvisionDocumentsProjectsDir({ ...baseEnv, OD_RESOURCE_ROOT: '/app/resources' })).toBe(true);
+    expect(shouldProvisionDocumentsProjectsDir({ ...baseEnv, OD_RESOURCE_ROOT: '/app/resources', OD_DATA_DIR: '/data/ns/data' })).toBe(true);
+    expect(shouldProvisionDocumentsProjectsDir(baseEnv)).toBe(true);
+  });
+
+  it('never provisions in test or sandbox runtimes, or with a scratch OD_DATA_DIR', () => {
+    expect(shouldProvisionDocumentsProjectsDir({ ...baseEnv, NODE_ENV: 'test' })).toBe(false);
+    expect(shouldProvisionDocumentsProjectsDir({ ...baseEnv, VITEST: 'true' })).toBe(false);
+    expect(shouldProvisionDocumentsProjectsDir({ ...baseEnv, OD_SANDBOX_MODE: '1' })).toBe(false);
+    expect(shouldProvisionDocumentsProjectsDir({ ...baseEnv, OD_DATA_DIR: '/tmp/scratch' })).toBe(false);
+  });
+
+  it('honours the explicit override both ways', () => {
+    expect(shouldProvisionDocumentsProjectsDir({ ...baseEnv, NODE_ENV: 'test', OD_PROVISION_DOCUMENTS_PROJECTS: '1' })).toBe(true);
+    expect(shouldProvisionDocumentsProjectsDir({ ...baseEnv, OD_RESOURCE_ROOT: '/x', OD_PROVISION_DOCUMENTS_PROJECTS: '0' })).toBe(false);
+  });
+
+  it('resolves the Documents folder, with an env override', () => {
+    expect(resolveDocumentsProjectsDir(baseEnv)).toBe(
+      path.join(os.homedir(), 'Documents', 'Proto Projects'),
+    );
+    expect(resolveDocumentsProjectsDir({ ...baseEnv, OD_DOCUMENTS_PROJECTS_DIR: '/tmp/custom projects' })).toBe(
+      '/tmp/custom projects',
+    );
   });
 });

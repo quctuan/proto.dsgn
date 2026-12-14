@@ -9,6 +9,52 @@ const require = createRequire(import.meta.url);
 
 export const DAEMON_CLI_PATH_ENV = 'OD_DAEMON_CLI_PATH';
 export const RESOURCE_ROOT_ENV = 'OD_RESOURCE_ROOT';
+export const PROVISION_DOCUMENTS_PROJECTS_ENV = 'OD_PROVISION_DOCUMENTS_PROJECTS';
+
+/** True in the packaged desktop runtime (bundled resources / resourcesPath). */
+export function isPackagedDaemonRuntime(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (typeof env[RESOURCE_ROOT_ENV] === 'string' && env[RESOURCE_ROOT_ENV].trim().length > 0) {
+    return true;
+  }
+  return resolveProcessResourcesPath() != null;
+}
+
+/**
+ * Whether daemon startup should provision the user-visible Documents projects
+ * folder. True for real user runtimes: the packaged app, and local dev runs
+ * using the default data root (no OD_DATA_DIR). Ephemeral/test runtimes
+ * (vitest, sandbox mode, or an explicit scratch OD_DATA_DIR as the test
+ * harness sets) must not create folders in the developer's real Documents.
+ * OD_PROVISION_DOCUMENTS_PROJECTS=1 forces it, =0 disables it.
+ */
+export function shouldProvisionDocumentsProjectsDir(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const override = env[PROVISION_DOCUMENTS_PROJECTS_ENV]?.trim().toLowerCase();
+  if (override === '0' || override === 'false' || override === 'no' || override === 'off') {
+    return false;
+  }
+  if (override === '1' || override === 'true' || override === 'yes' || override === 'on') {
+    return true;
+  }
+  if (env.NODE_ENV === 'test' || env.VITEST != null) return false;
+  const sandbox = env.OD_SANDBOX_MODE?.trim().toLowerCase();
+  if (sandbox === '1' || sandbox === 'true' || sandbox === 'yes' || sandbox === 'on') {
+    return false;
+  }
+  if (isPackagedDaemonRuntime(env)) return true;
+  // Local dev / direct daemon run on the default (.od) data root.
+  return !(typeof env.OD_DATA_DIR === 'string' && env.OD_DATA_DIR.trim().length > 0);
+}
+
+/** `<Documents>/Proto Projects` — the user-visible default projects folder. */
+export function resolveDocumentsProjectsDir(
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const override = env.OD_DOCUMENTS_PROJECTS_DIR?.trim();
+  if (override) return path.resolve(override);
+  return path.join(os.homedir(), 'Documents', 'Proto Projects');
+}
 
 function cleanOptionalPath(value: string | undefined): string | null {
   return typeof value === 'string' && value.trim().length > 0

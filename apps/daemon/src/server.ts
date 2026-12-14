@@ -80,7 +80,9 @@ import {
   resolveDaemonResourceDir,
   resolveDaemonResourceRoot,
   resolveDataDir,
+  resolveDocumentsProjectsDir,
   resolveProcessResourcesPath,
+  shouldProvisionDocumentsProjectsDir,
 } from './daemon-paths.js';
 export {
   resolveDaemonCliPath,
@@ -928,7 +930,7 @@ import { registerSocialShareRoutes } from './routes/social-share.js';
 import { registerOpenDesignPublicMetadataRoutes } from './routes/open-design-public-metadata.js';
 import { registerWhatsNewRoutes } from './routes/whats-new.js';
 import { registerMemoryRoutes } from './routes/memory.js';
-import { allProjectLocations } from './project-locations.js';
+import { allProjectLocations, ensureProjectLocation } from './project-locations.js';
 import {
   reconcilePortableProjectsOnStartup,
   scheduleProjectConversationsSync,
@@ -18829,7 +18831,70 @@ export async function startServer({
   //  2. Auto-scan built-in and configured external locations so folders copied
   //     from another device appear immediately on startup with full chat history.
   try {
-    const startupConfig = await readAppConfig(RUNTIME_DATA_DIR);
+    let startupConfig = await readAppConfig(RUNTIME_DATA_DIR);
+    // First launch in the packaged app: provision the user-visible
+    // Documents projects folder and make it the default location so every
+    // new project lands in a folder the user can see, copy and back up.
+    // Existing custom locations/defaults are respected; only a missing
+    // default (or a default still pointing at the built-in) is upgraded,
+    // and only when the Documents folder does not overlap daemon data.
+    if (shouldProvisionDocumentsProjectsDir(process.env)) {
+      try {
+        const runtimeRootForDocs = RUNTIME_DATA_DIR_CANONICAL || RUNTIME_DATA_DIR;
+        const docsDir = resolveDocumentsProjectsDir(process.env);
+        const insideOrSame = (rel: string) =>
+          rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+        const overlapsDocs =
+          insideOrSame(path.relative(runtimeRootForDocs, docsDir))
+          || insideOrSame(path.relative(docsDir, runtimeRootForDocs));
+        const configured = startupConfig.projectLocations ?? [];
+        const alreadyThere = configured.some(
+          (loc) => path.normalize(loc.path) === path.normalize(docsDir),
+        );
+        if (!overlapsDocs && !alreadyThere) {
+          const canonicalDocs = await ensureProjectLocation(docsDir);
+          const validatedDocs = validateLinkedDirs([canonicalDocs]);
+          if (!validatedDocs.error && validatedDocs.dirs[0]) {
+            const existingIds = new Set(configured.map((loc) => loc.id));
+            let docsId = `loc_${Buffer.from(canonicalDocs).toString('base64url').slice(0, 16)}`;
+            // Mirror app-config's id derivation so read-back keeps this id.
+            const { createHash } = await import('node:crypto');
+            docsId = `loc_${createHash('sha256').update(canonicalDocs).digest('base64url').slice(0, 16)}`;
+            while (existingIds.has(docsId)) docsId = `${docsId}x`;
+            const nextLocations = [
+              ...configured,
+              { id: docsId, name: 'Proto Projects', path: validatedDocs.dirs[0] },
+            ];
+            const patch: Record<string, unknown> = { projectLocations: nextLocations };
+            const currentDefault =
+              typeof startupConfig.defaultProjectLocationId === 'string'
+                ? startupConfig.defaultProjectLocationId.trim()
+                : '';
+            if (!currentDefault || currentDefault === 'default') {
+              patch.defaultProjectLocationId = docsId;
+            }
+            startupConfig = await writeAppConfig(RUNTIME_DATA_DIR, patch);
+          }
+        } else if (!overlapsDocs && alreadyThere) {
+          const currentDefault =
+            typeof startupConfig.defaultProjectLocationId === 'string'
+              ? startupConfig.defaultProjectLocationId.trim()
+              : '';
+          if (!currentDefault || currentDefault === 'default') {
+            const found = configured.find(
+              (loc) => path.normalize(loc.path) === path.normalize(docsDir),
+            );
+            if (found) {
+              startupConfig = await writeAppConfig(RUNTIME_DATA_DIR, {
+                defaultProjectLocationId: found.id,
+              });
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[od] Documents projects folder provisioning failed:', String(err));
+      }
+    }
     const startupAll = allProjectLocations(PROJECTS_DIR, startupConfig.projectLocations);
     const startupLocations = startupAll[0] ? [startupAll[0]] : [];
     const runtimeRoot = RUNTIME_DATA_DIR_CANONICAL || RUNTIME_DATA_DIR;

@@ -834,6 +834,22 @@ export function registerMediaRoutes(app: Express, ctx: RegisterMediaRoutesDeps) 
     }
     try {
       const config = await readAppConfig(RUNTIME_DATA_DIR);
+      // An install that already has projects has, by definition, been set
+      // up before — even if onboarding completion was only ever recorded in
+      // a browser profile that no longer exists (new dev port, cleared
+      // storage, second browser). Reporting it here lets the web ratchet
+      // persist it back to both stores instead of trapping the user in
+      // first-run onboarding on every Home visit.
+      if (config.onboardingCompleted !== true) {
+        try {
+          const row = db
+            .prepare('SELECT COUNT(*) AS n FROM projects')
+            .get() as { n?: number } | undefined;
+          if ((row?.n ?? 0) > 0) config.onboardingCompleted = true;
+        } catch {
+          // Read-only derivation; never fail config for it.
+        }
+      }
       res.json({ config });
     } catch (err: any) {
       res

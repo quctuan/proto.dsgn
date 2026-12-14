@@ -12,6 +12,24 @@
   margin: 0;
 }
 
+.projectsFolderActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.projectsFolderStatus {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary, inherit);
+}
+
+.projectsFolderStatusError {
+  color: var(--danger, inherit);
+}
+
 /* Inherit the shared shell and rail materials so macOS vibrancy stays visible. */
 :global(html[data-theme="light"]) .memberFrame :global(.entry-local-mode-tip) {
   box-sizing: border-box;

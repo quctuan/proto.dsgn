@@ -148,6 +148,12 @@ import {
 import type { OnboardingEntry } from '../onboarding/onboarding-entry';
 import type { PluginUseAction } from './plugins-home/useActions';
 import { Icon } from './Icon';
+import {
+  fetchProjectLocations,
+  openProjectLocationFolderDialog,
+  scanProjectLocations,
+  updateProjectLocations,
+} from '../state/project-locations';
 import { Button } from '@open-design/components';
 import styles from './EntryShell.module.css';
 import {
@@ -2438,14 +2444,18 @@ export function EntryShell({
                   <CenteredLoader label={t('common.loading')} />
                 </div>
               ) : projectSearchProjects.length === 0 ? (
-                <EntryBlankState
-                  heading={t('entry.navDrafts')}
-                  description={t('entry.blankDraftsDescription')}
-                  actionLabel={t('entry.blankCreate')}
-                  onCreate={() => startBlankProjectFromRail()}
-                />
+                <div className="entry-section">
+                  <ProjectsFolderActions onProjectsRefresh={onProjectsRefresh} />
+                  <EntryBlankState
+                    heading={t('entry.navDrafts')}
+                    description={t('entry.blankDraftsDescription')}
+                    actionLabel={t('entry.blankCreate')}
+                    onCreate={() => startBlankProjectFromRail()}
+                  />
+                </div>
               ) : (
                 <div className="entry-section">
+                  <ProjectsFolderActions onProjectsRefresh={onProjectsRefresh} />
                   <RecentProjectsStrip
                     projects={projectSearchProjects}
                     designSystems={designSystems}
@@ -2509,6 +2519,98 @@ export function EntryShell({
         }}
         onClose={() => setNewProjectOpen(false)}
       />
+    </div>
+  );
+}
+
+/**
+ * Folder actions on the Projects page: add a projects folder (e.g. copied
+ * from another device) or rescan the known folders, without hunting through
+ * Settings. Adding a folder registers it as a project location and scans it
+ * immediately, so copied project folders appear in the list.
+ */
+export function ProjectsFolderActions({
+  onProjectsRefresh,
+}: {
+  onProjectsRefresh?: () => Promise<void> | void;
+}) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const runScan = useCallback(async () => {
+    const result = await scanProjectLocations({ includeBuiltIn: true });
+    if (!result) {
+      setError(t('settings.projectLocationsScanError'));
+      return null;
+    }
+    setStatus(t('settings.projectLocationsScanComplete', {
+      imported: result.imported.length,
+      existing: result.existing.length,
+    }));
+    void onProjectsRefresh?.();
+    return result;
+  }, [onProjectsRefresh, t]);
+
+  const handleAddFolder = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    setStatus(null);
+    try {
+      const selected = await openProjectLocationFolderDialog();
+      if (!selected) {
+        setStatus(t('settings.projectLocationsNoFolderSelected'));
+        return;
+      }
+      const locations = await fetchProjectLocations();
+      const external = locations.filter((loc) => !loc.builtIn);
+      if (external.some((loc) => loc.path === selected)) {
+        setStatus(t('settings.projectLocationsDuplicate'));
+        await runScan();
+        return;
+      }
+      const saved = await updateProjectLocations([
+        ...external.map((loc) => ({ id: loc.id, name: loc.name, path: loc.path })),
+        { path: selected },
+      ]);
+      if (!saved) {
+        setError(t('settings.projectLocationsSaveError'));
+        return;
+      }
+      await runScan();
+    } finally {
+      setBusy(false);
+    }
+  }, [runScan, t]);
+
+  const handleRescan = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    setStatus(null);
+    try {
+      await runScan();
+    } finally {
+      setBusy(false);
+    }
+  }, [runScan]);
+
+  return (
+    <div className={styles.projectsFolderActions}>
+      <Button variant="ghost" size="sm" onClick={() => void handleAddFolder()} disabled={busy}>
+        <Icon name="plus" size={14} />
+        {t('settings.projectLocationsAddFolder')}
+      </Button>
+      <Button variant="ghost" size="sm" onClick={() => void handleRescan()} disabled={busy}>
+        <Icon name="refresh" size={14} />
+        {t('settings.rescan').replace(/^↻\s*/, '')}
+      </Button>
+      {status ? (
+        <p className={styles.projectsFolderStatus} role="status" aria-live="polite">{status}</p>
+      ) : null}
+      {error ? (
+        <p className={`${styles.projectsFolderStatus} ${styles.projectsFolderStatusError}`} role="alert">{error}</p>
+      ) : null}
     </div>
   );
 }

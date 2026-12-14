@@ -146,7 +146,12 @@ export interface ProjectConversationsSnapshot {
    - Always imports unregistered manifest-backed folders from external locations and built-in `PROJECTS_DIR`, restoring full metadata and conversations/messages (creating one empty conversation only if `conversations.json` is absent/empty).
    - Only counts already-registered built-in projects in `scanned`/`existing` when `includeBuiltIn === true`, keeping backward compatibility with callers scanning external roots.
 
-### 4. Dual-Track Surface Exposure (UI + CLI)
+### 4. Default Documents Folder & First-Run Routing (follow-up fix)
+- **Provision on entry:** On daemon startup, real user runtimes (packaged app; local dev on the default data root — never vitest/sandbox/scratch `OD_DATA_DIR`) provision `<Documents>/Proto Projects` (`OD_DOCUMENTS_PROJECTS_DIR` overrides; `OD_PROVISION_DOCUMENTS_PROJECTS=0` opts out). If that folder is not yet a configured location, it is added and made the default when no explicit default exists (or the default is still the built-in). Existing explicit defaults and custom locations are never overridden, and folders overlapping daemon data are rejected. From then on every new project is created inside it.
+- **No onboarding trap:** `GET /api/app-config` reports `onboardingCompleted: true` when the daemon already holds at least one project, even if completion was only ever recorded in a browser profile that no longer exists (new dev port, cleared storage). The web ratchet merges and persists this back to both stores, so pressing Home never bounces an existing install into first-run onboarding.
+- **Projects page folder actions:** The Projects (drafts/all-projects) page shows **Add folder…** and **Rescan** actions (`ProjectsFolderActions` in `EntryShell.tsx`) above the project list — add registers the folder as a project location and scans immediately (including built-in); rescan re-imports copied folders without restarting or opening Settings.
+
+### 5. Dual-Track Surface Exposure (UI + CLI)
 - **Web UI (`Settings → Project locations`):** Adds a **Rescan** button (`ProjectLocationsSection.tsx`) alongside **Add folder…** to scan configured locations (including built-in) on demand and refresh the project list.
 - **CLI (`od project locations …`):**
   - `od project locations list [--json]` — `GET /api/project-locations`
