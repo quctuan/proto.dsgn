@@ -27,10 +27,11 @@ import {
   APP_CLOUD_ORIGIN,
   APP_LOGO_URI,
   MCP_CLIENT_IDENTITY_VERSION,
+  MCP_CLIENT_METADATA_DOCUMENT_URI,
   MCP_CLIENT_NAME,
 } from './app-identity.js';
 
-export { MCP_CLIENT_IDENTITY_VERSION };
+export { MCP_CLIENT_IDENTITY_VERSION, MCP_CLIENT_METADATA_DOCUMENT_URI };
 
 // ───────────────────────────────────────────────────────────────────────
 // Types — narrow subsets of the relevant RFC payloads.
@@ -49,6 +50,7 @@ export interface AuthorizationServerMetadata {
   authorization_endpoint: string;
   token_endpoint: string;
   registration_endpoint?: string;
+  client_id_metadata_document_supported?: boolean;
   scopes_supported?: string[];
   response_types_supported?: string[];
   grant_types_supported?: string[];
@@ -249,6 +251,34 @@ async function writeClientCache(
   await rename(tmp, file);
 }
 
+function isLoopbackRedirectUri(redirectUri: string): boolean {
+  try {
+    const parsed = new URL(redirectUri);
+    return (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isCimdSupportedRedirectUri(redirectUri: string): boolean {
+  try {
+    const parsed = new URL(redirectUri);
+    if (parsed.pathname !== '/api/mcp/oauth/callback') return false;
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
+    ) {
+      return true;
+    }
+    return parsed.origin === APP_CLOUD_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * POST to the auth server's `registration_endpoint` per RFC 7591. Returns
  * a freshly issued client_id (and optional client_secret). Caller is
@@ -267,7 +297,7 @@ export async function registerClient(
     client_name: MCP_CLIENT_NAME,
     client_uri: APP_CLOUD_ORIGIN,
     logo_uri: APP_LOGO_URI,
-    application_type: 'web',
+    application_type: isLoopbackRedirectUri(redirectUri) ? 'native' : 'web',
   };
   const res = await fetchImpl(registrationEndpoint, {
     method: 'POST',
@@ -303,6 +333,18 @@ export async function getOrRegisterClient(
   redirectUri: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<RegisteredClient> {
+  if (
+    authServer.client_id_metadata_document_supported === true &&
+    isCimdSupportedRedirectUri(redirectUri)
+  ) {
+    return {
+      authServerIssuer: authServer.issuer,
+      redirectUri,
+      clientId: MCP_CLIENT_METADATA_DOCUMENT_URI,
+      clientIdentityVersion: MCP_CLIENT_IDENTITY_VERSION,
+      registeredAt: Date.now(),
+    };
+  }
   const cache = await readClientCache(dataDir);
   const cached = cache.clients.find(
     (c) =>

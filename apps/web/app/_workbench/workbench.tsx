@@ -2258,7 +2258,18 @@ export function Workbench({
 
           <div id="workbench-content" role="tabpanel" aria-labelledby={`workbench-tab-${tab}`} className={styles.content}>
             {!tabHasContent && (
-              pageShell.ready && !pageShell.error && !pageShell.notFound && !pageShell.archived && tab === 'Preview' && runningPageId !== pageId ? (
+              pageShell.ready && !pageShell.error && !pageShell.notFound && !pageShell.archived && runningPageId === pageId ? (
+                <div className={styles.previewShell}>
+                  <div className={styles.previewArea}>
+                    <div className={`${styles.previewFrame} ${styles.previewFrameBuilding}`}>
+                      <DotMatrixLoader
+                        label={pageShell.metadata?.name || projectTitle}
+                        stage={agentActivity || 'Generating UI & prototype…'}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : pageShell.ready && !pageShell.error && !pageShell.notFound && !pageShell.archived && tab === 'Preview' ? (
                 <PreviewEmptyWorkspace
                   pageName={pageShell.metadata?.name}
                   onOpenAgent={openAgent}
@@ -2275,7 +2286,7 @@ export function Workbench({
                     <p>{pageShell.metadata?.name} is archived</p>
                     {pageShell.canManage && pageId && <ArcButton variant="secondary" onClick={() => void restorePage(pageId).catch(reportPageError)}>Restore</ArcButton>}
                   </> : !pageShell.ready ? <ProtoLoadingOverlay label="Opening Page…" /> : <>
-                    <p role="status">{runningPageId === pageId ? 'Building this Page…' : emptyPageLabel[tab]}</p>
+                    <p role="status">{emptyPageLabel[tab]}</p>
                     <ArcButton variant="secondary" onClick={openAgent}>Open Agent</ArcButton>
                   </>}
                 </div>

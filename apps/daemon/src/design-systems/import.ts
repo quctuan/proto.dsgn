@@ -197,6 +197,22 @@ export async function importLocalDesignSystemProject(
     )}\n`,
     'utf8',
   );
+  await writeFile(
+    path.join(outDir, 'metadata.json'),
+    `${JSON.stringify(
+      {
+        title: displayName,
+        category: 'Imported',
+        status: 'published',
+        createdAt: now,
+        updatedAt: now,
+      },
+      null,
+      2,
+    )}\n`,
+    'utf8',
+  );
+  files.push('metadata.json');
 
   const copiedAssets = await copyAssets(scan.assets, outDir);
   const copiedFonts = await copyFonts(scan.fonts, outDir);

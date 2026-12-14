@@ -1,0 +1,23 @@
+{
+  "client_id": "https://cdn.jsdelivr.net/gh/quctuan/proto.dsgn@main/apps/web/public/mcp-oauth-client.json",
+  "client_name": "Proto",
+  "client_uri": "https://github.com/quctuan/proto.dsgn",
+  "logo_uri": "https://cdn.jsdelivr.net/gh/quctuan/proto.dsgn@main/assets/brand-kit/png/app-icon-dark-512.png",
+  "redirect_uris": [
+    "http://127.0.0.1/api/mcp/oauth/callback",
+    "http://localhost/api/mcp/oauth/callback",
+    "http://127.0.0.1:52718/api/mcp/oauth/callback",
+    "http://localhost:52718/api/mcp/oauth/callback",
+    "http://127.0.0.1:4177/api/mcp/oauth/callback",
+    "http://localhost:4177/api/mcp/oauth/callback",
+    "https://proto-dsgn-cloud.vercel.app/api/mcp/oauth/callback"
+  ],
+  "grant_types": [
+    "authorization_code",
+    "refresh_token"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none"
+}

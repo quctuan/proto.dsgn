@@ -17,6 +17,7 @@ import {
   generateState,
   getOrRegisterClient,
   MCP_CLIENT_IDENTITY_VERSION,
+  MCP_CLIENT_METADATA_DOCUMENT_URI,
   refreshAccessToken,
 } from '../src/mcp-oauth.js';
 
@@ -215,8 +216,10 @@ describe('client registration cache', () => {
         expect(body?.redirect_uris).toEqual([
           'https://app.example.com/api/mcp/oauth/callback',
         ]);
-        expect(body?.client_name).toBe('proto.dsgn');
-        expect(body?.logo_uri).toBe('https://proto-dsgn-cloud.vercel.app/app-icon.png');
+        expect(body?.client_name).toBe('Proto');
+        expect(body?.logo_uri).toBe(
+          'https://cdn.jsdelivr.net/gh/quctuan/proto.dsgn@main/assets/brand-kit/png/app-icon-dark-512.png',
+        );
         expect(body?.client_uri).toBe('https://proto-dsgn-cloud.vercel.app');
         return new Response(
           JSON.stringify({ client_id: 'fresh-client-id' }),
@@ -336,6 +339,25 @@ describe('client registration cache', () => {
       fetchImpl,
     );
     expect(out.clientId).toBe('pinned-client');
+  });
+
+  it('uses the Proto CIMD URL directly when the auth server supports client_id_metadata_document', async () => {
+    const fetchImpl = (async () => {
+      throw new Error('DCR registration_endpoint should not be called when CIMD is supported');
+    }) as unknown as typeof fetch;
+    const out = await getOrRegisterClient(
+      dataDir,
+      {
+        issuer: 'https://mcp-auth.granola.ai',
+        authorization_endpoint: 'https://mcp-auth.granola.ai/oauth2/authorize',
+        token_endpoint: 'https://mcp-auth.granola.ai/oauth2/token',
+        registration_endpoint: 'https://mcp-auth.granola.ai/oauth2/register',
+        client_id_metadata_document_supported: true,
+      },
+      'http://127.0.0.1:52718/api/mcp/oauth/callback',
+      fetchImpl,
+    );
+    expect(out.clientId).toBe(MCP_CLIENT_METADATA_DOCUMENT_URI);
   });
 });
 

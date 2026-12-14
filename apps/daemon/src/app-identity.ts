@@ -11,20 +11,29 @@ export const APP_DISPLAY_NAME = 'proto.dsgn';
  * app's `protoCloudOrigin` (`apps/web/src/runtime/workbench-cloud.ts`). */
 export const APP_CLOUD_ORIGIN = 'https://proto-dsgn-cloud.vercel.app';
 
-/** 1024×1024 app icon served from the public origin. OAuth providers fetch
- * this URL to render the consent screen, so it must stay a stable HTTPS URL. */
-export const APP_LOGO_URI = `${APP_CLOUD_ORIGIN}/app-icon.png`;
+/** Public 512×512 Proto XOR Frames brand icon served over HTTPS with CORS
+ * and `image/png`. OAuth providers fetch this URL to render the consent
+ * screen, so it must stay a stable HTTPS URL. */
+export const APP_LOGO_URI =
+  'https://cdn.jsdelivr.net/gh/quctuan/proto.dsgn@main/assets/brand-kit/png/app-icon-dark-512.png';
+
+/** Public OAuth Client ID Metadata Document (CIMD) used when an MCP
+ * authorization server advertises `client_id_metadata_document_supported: true`.
+ * Lets providers such as WorkOS AuthKit / Granola verify and render Proto's
+ * brand name and XOR Frames logo instead of an anonymous `?` placeholder. */
+export const MCP_CLIENT_METADATA_DOCUMENT_URI =
+  'https://cdn.jsdelivr.net/gh/quctuan/proto.dsgn@main/apps/web/public/mcp-oauth-client.json';
 
 /** MCP `serverInfo.name` presented to MCP hosts. */
 export const MCP_SERVER_NAME = 'proto-dsgn';
 
 /** RFC 7591 `client_name` presented when registering this app as an OAuth
  * client of an external MCP server. */
-export const MCP_CLIENT_NAME = APP_DISPLAY_NAME;
+export const MCP_CLIENT_NAME = 'Proto';
 
 /**
  * Bump when the OAuth client identity above changes in a way that must not
  * reuse previously registered clients (name, logo, or URI). Cached
  * registrations stamped with an older (or no) version are re-registered.
  */
-export const MCP_CLIENT_IDENTITY_VERSION = 'proto-dsgn-client-v1';
+export const MCP_CLIENT_IDENTITY_VERSION = 'proto-dsgn-client-v2';
