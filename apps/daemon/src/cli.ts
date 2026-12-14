@@ -7779,6 +7779,9 @@ async function runProjectLocations(args) {
   od project locations remove <id-or-path> [--json]
   od project locations set-default <id> [--json]
   od project locations scan [--include-built-in] [--json]
+  od project locations git <status|pull|push> [--location <id>] [--message "<text>"] [--json]
+                    Sync the projects folder with its Git repository
+                    (pull = fast-forward + rescan, push = commit + push).
 
 Common options:
   --daemon-url <url>   OpenDesign daemon HTTP base.
@@ -7919,6 +7922,57 @@ Common options:
       );
       return;
     }
+    case 'git': {
+      const gitSub = positionals[0];
+      const locationId = typeof flags.location === 'string' ? flags.location : undefined;
+      if (gitSub === 'status') {
+        const qs = locationId ? `?locationId=${encodeURIComponent(locationId)}` : '';
+        const resp = await fetch(`${base}/api/project-locations/git/status${qs}`, { headers: workspaceHeaders });
+        if (!resp.ok) return structuredHttpFailure(resp);
+        const data = await resp.json();
+        if (flags.json) return process.stdout.write(JSON.stringify(data, null, 2) + '\n');
+        const s = data?.status ?? {};
+        if (!s.isRepo) {
+          console.log('[project-locations git] not a Git repository');
+        } else {
+          console.log(
+            `[project-locations git] branch=${s.branch ?? '?'} ahead=${s.ahead ?? 0} behind=${s.behind ?? 0} dirty=${s.dirtyCount ?? 0} root=${s.repoRoot ?? ''}`,
+          );
+        }
+        return;
+      }
+      if (gitSub === 'pull') {
+        const resp = await fetch(`${base}/api/project-locations/git/pull`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...workspaceHeaders },
+          body: JSON.stringify({ ...(locationId ? { locationId } : {}) }),
+        });
+        if (!resp.ok) return structuredHttpFailure(resp);
+        const data = await resp.json();
+        if (flags.json) return process.stdout.write(JSON.stringify(data, null, 2) + '\n');
+        console.log(`[project-locations git] pulled. imported=${data.scan?.imported?.length ?? 0} refreshed=${data.scan?.refreshed?.length ?? 0}`);
+        if (data.output) console.log(data.output);
+        return;
+      }
+      if (gitSub === 'push') {
+        const resp = await fetch(`${base}/api/project-locations/git/push`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...workspaceHeaders },
+          body: JSON.stringify({
+            ...(locationId ? { locationId } : {}),
+            ...(typeof flags.message === 'string' && flags.message.trim() ? { message: flags.message } : {}),
+          }),
+        });
+        if (!resp.ok) return structuredHttpFailure(resp);
+        const data = await resp.json();
+        if (flags.json) return process.stdout.write(JSON.stringify(data, null, 2) + '\n');
+        console.log(`[project-locations git] pushed${data.committed ? ` (commit ${data.commit ?? ''})` : ' (nothing to commit)'}`);
+        if (data.output) console.log(data.output);
+        return;
+      }
+      console.error('Usage: od project locations git <status|pull|push> [--location <id>] [--message "<text>"] [--json]');
+      process.exit(2);
+    }
     default: {
       console.error(`Unknown subcommand: od project locations ${sub}`);
       process.exit(2);
@@ -7936,8 +7990,9 @@ async function runProject(args) {
                     [--location <id>] [--plugin <id>] [--inputs <json>]
                     [--metadata-json <path|->] [--mode design|chat|plan]
                     [--task-type motion-design] [--prompt-file <path|->] [--json]
-  od project locations [list|add|remove|set-default|scan] [--json]
-                    Manage local project storage folders and scan portable projects.
+  od project locations [list|add|remove|set-default|scan|git] [--json]
+                    Manage local project storage folders, scan portable
+                    projects, and sync a Git-backed projects folder.
   od project create-design-system <id> [--name "<title>"]
                     [--prompt "<text>" | --prompt-file <path|->] [--json]
                     Duplicate a project as a design-system workspace and seed

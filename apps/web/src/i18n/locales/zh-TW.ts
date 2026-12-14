@@ -4347,6 +4347,12 @@ export const zhTW: Dict = {
   "settings.projectLocationsWorkBaseMeta":
     "工作基目錄 · 專案會在這裡建立為子資料夾",
   "settings.projectLocationsAddFolder": "新增資料夾…",
+  "settings.projectLocationsGitMeta": "Git：分支 {branch} · {dirty} 處變更 · 領先 {ahead} · 落後 {behind}",
+  "settings.projectLocationsGitPull": "拉取最新",
+  "settings.projectLocationsGitPush": "推送到 Git",
+  "settings.projectLocationsGitPullDone": "已拉取最新版本：新增 {imported}，刷新 {refreshed}。",
+  "settings.projectLocationsGitPushDone": "已推送到 Git。",
+  "settings.projectLocationsGitError": "Git 操作失敗，請確認該資料夾是帶遠端倉庫的 Git 倉庫。",
   "settings.projectLocationsDefaultBadge": "預設位置",
   "settings.projectLocationsMakeDefault": "設為預設",
   "settings.projectLocationsDefaultSaved": "預設專案位置已更新。",

@@ -131,11 +131,17 @@ import {
   writeProjectManifest,
 } from '../../project-locations.js';
 import {
+  drainPortableProjectSync,
   removeExternalProjectLocationDir,
   scanLocationsIntoDb,
   scheduleProjectManifestSync,
   syncProjectSnapshotToDisk,
 } from '../../portable-project-store.js';
+import {
+  getProjectLocationGitStatus,
+  pullProjectLocationGit,
+  pushProjectLocationGit,
+} from '../../project-git.js';
 import { auditDesignSystemPackage } from '../../tools-connectors-cli.js';
 import { parseOrchestratorWorkspace } from '../../workspace-contract.js';
 import { registerProjectConversationRoutes } from './conversations.js';
@@ -3239,8 +3245,19 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
   app.get('/api/project-locations', async (_req, res) => {
     try {
       const locations = await configuredProjectLocations();
+      const enriched = await Promise.all(
+        locations.map(async (loc: any) => {
+          if (loc.builtIn) return loc;
+          try {
+            const git = await getProjectLocationGitStatus(loc.path);
+            return git.isRepo ? { ...loc, git } : loc;
+          } catch {
+            return loc;
+          }
+        }),
+      );
       /** @type {import('@open-design/contracts').ProjectLocationsResponse} */
-      const body = { locations };
+      const body = { locations: enriched };
       res.json(body);
     } catch (err: any) {
       sendApiError(res, 500, 'INTERNAL_ERROR', String(err));
@@ -3291,6 +3308,7 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
         projectsDir: PROJECTS_DIR,
         locations,
         includeBuiltIn,
+        refreshExisting: req.body?.refreshExisting === true,
         createHome,
         randomId,
       });
@@ -3301,6 +3319,7 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
         existing: result.existing,
         skipped: result.skipped,
         ...(result.relocated.length > 0 ? { relocated: result.relocated } : {}),
+        ...(result.refreshed.length > 0 ? { refreshed: result.refreshed } : {}),
       };
       res.json(body);
     } catch (err: any) {
@@ -3314,6 +3333,91 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
         );
       }
       sendApiError(res, 400, 'BAD_REQUEST', String(err));
+    }
+  });
+
+  async function resolveGitLocation(locationId: unknown) {
+    const locations = await configuredProjectLocations();
+    const external = locations.filter((loc: any) => !loc.builtIn);
+    if (typeof locationId === 'string' && locationId.trim()) {
+      return external.find((loc: any) => loc.id === locationId) ?? null;
+    }
+    return external.length === 1 ? external[0] : null;
+  }
+
+  app.get('/api/project-locations/git/status', async (req, res) => {
+    try {
+      const location = await resolveGitLocation(req.query.locationId);
+      if (!location) {
+        return sendApiError(res, 400, 'BAD_REQUEST', 'unknown or ambiguous project location');
+      }
+      const status = await getProjectLocationGitStatus(location.path);
+      res.json({ status });
+    } catch (err: any) {
+      sendApiError(res, 400, 'BAD_REQUEST', String(err?.message ?? err));
+    }
+  });
+
+  app.post('/api/project-locations/git/pull', async (req, res) => {
+    try {
+      const createHome = await resolveCreatedProjectHome(req);
+      const location = await resolveGitLocation(req.body?.locationId);
+      if (!location) {
+        return sendApiError(res, 400, 'BAD_REQUEST', 'unknown or ambiguous project location');
+      }
+      await drainPortableProjectSync().catch(() => {});
+      const output = await pullProjectLocationGit(location.path);
+      const result = await scanLocationsIntoDb({
+        db,
+        projectsDir: PROJECTS_DIR,
+        locations: [location],
+        includeBuiltIn: false,
+        refreshExisting: true,
+        createHome,
+        randomId,
+      });
+      const status = await getProjectLocationGitStatus(location.path);
+      const body = {
+        status,
+        output: output.slice(-2000),
+        scan: {
+          scanned: result.scanned,
+          imported: result.imported,
+          existing: result.existing,
+          skipped: result.skipped,
+          ...(result.relocated.length > 0 ? { relocated: result.relocated } : {}),
+          ...(result.refreshed.length > 0 ? { refreshed: result.refreshed } : {}),
+        },
+      };
+      res.json(body);
+    } catch (err: any) {
+      if (err instanceof CreatedProjectWorkspaceResolutionError) {
+        return sendApiError(res, err.status, err.code, err.message, err.retryable ? { retryable: true } : {});
+      }
+      sendApiError(res, 400, 'BAD_REQUEST', String(err?.message ?? err));
+    }
+  });
+
+  app.post('/api/project-locations/git/push', async (req, res) => {
+    try {
+      const location = await resolveGitLocation(req.body?.locationId);
+      if (!location) {
+        return sendApiError(res, 400, 'BAD_REQUEST', 'unknown or ambiguous project location');
+      }
+      await drainPortableProjectSync().catch(() => {});
+      const result = await pushProjectLocationGit(
+        location.path,
+        typeof req.body?.message === 'string' ? req.body.message : undefined,
+      );
+      const status = await getProjectLocationGitStatus(location.path);
+      res.json({
+        status,
+        committed: result.committed,
+        commit: result.commit,
+        output: result.output.slice(-2000),
+      });
+    } catch (err: any) {
+      sendApiError(res, 400, 'BAD_REQUEST', String(err?.message ?? err));
     }
   });
 

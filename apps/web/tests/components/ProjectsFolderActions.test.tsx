@@ -66,7 +66,7 @@ describe('ProjectsFolderActions', () => {
       locations: [{ path: '/Users/me/Documents/Proto Projects' }],
     });
     const scan = calls.find((c) => c.url === '/api/project-locations/scan');
-    expect(scan?.body).toEqual({ includeBuiltIn: true });
+    expect(scan?.body).toEqual({ includeBuiltIn: true, refreshExisting: true });
     expect(onProjectsRefresh).toHaveBeenCalled();
   });
 });

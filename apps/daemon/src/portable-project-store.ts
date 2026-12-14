@@ -11,12 +11,14 @@ import type {
 } from '@open-design/contracts';
 import {
   ensureWorkspaceProject,
+  getConversation,
   getProject,
   insertConversation,
   insertProject,
   listConversations,
   listMessages,
   listProjects,
+  updateConversation,
   updateProject,
   upsertMessage,
 } from './db.js';
@@ -371,6 +373,15 @@ export interface ScanLocationsIntoDbOptions {
   projectsDir: string;
   locations: ProjectLocation[];
   includeBuiltIn?: boolean;
+  /**
+   * When true, projects that are already registered are refreshed from
+   * their on-disk `.open-design/` snapshot (Git pull flow: a teammate's
+   * pushed rename/settings/chat turns become visible locally). Snapshot
+   * data is merged in — conversations/messages are upserted, local
+   * conversations absent from the snapshot are kept, and the project's
+   * sqlite `updatedAt` is never rewound below its current value.
+   */
+  refreshExisting?: boolean;
   createHome?: WorkspaceResourceContext | null;
   randomId?: () => string;
 }
@@ -380,12 +391,138 @@ export interface ScanLocationsIntoDbResult {
   imported: any[];
   existing: string[];
   relocated: string[];
+  refreshed: string[];
   skipped: Array<{ path: string; reason: string }>;
 }
 
 function normalizePathForCompare(p: string): string {
   const normalized = path.normalize(p);
   return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+}
+
+/**
+ * Refresh one already-registered project from its on-disk snapshot.
+ * Manifest fields win when present in the snapshot; machine-local
+ * metadata keys (`baseDir`, `projectLocationId`, …) are preserved from
+ * the local row. Conversations/messages are upserted by id; local
+ * conversations missing from the snapshot are kept (never deleted).
+ * Returns true when anything actually changed.
+ */
+async function refreshProjectFromSnapshot(
+  db: SqliteDb,
+  projectId: string,
+  manifest: ProjectManifest,
+  dir: string,
+): Promise<boolean> {
+  const current = getProject(db, projectId);
+  if (!current) return false;
+  let changed = false;
+
+  const portableMetadata = sanitizePortableProjectMetadata(manifest.metadata) ?? null;
+  const mergedMetadata = {
+    ...(current.metadata ?? {}),
+    ...(portableMetadata ?? {}),
+  };
+  // Machine-local keys must survive a refresh from a snapshot written on
+  // another device (they are stripped from portable snapshots already,
+  // but stay explicit about the ones this location scan depends on).
+  for (const key of ['baseDir', 'projectLocationId', 'importedFrom'] as const) {
+    const localValue = (current.metadata as Record<string, unknown> | null)?.[key];
+    if (localValue !== undefined) {
+      (mergedMetadata as Record<string, unknown>)[key] = localValue;
+    }
+  }
+  const patch: Record<string, unknown> = { metadata: mergedMetadata };
+  if (typeof manifest.name === 'string' && manifest.name !== current.name) {
+    patch.name = manifest.name;
+    changed = true;
+  }
+  if (manifest.skillId !== undefined && manifest.skillId !== (current.skillId ?? null)) {
+    patch.skillId = manifest.skillId;
+    changed = true;
+  }
+  if (
+    manifest.designSystemId !== undefined
+    && manifest.designSystemId !== (current.designSystemId ?? null)
+  ) {
+    patch.designSystemId = manifest.designSystemId;
+    changed = true;
+  }
+  if (
+    manifest.customInstructions !== undefined
+    && (manifest.customInstructions ?? null) !== (current.customInstructions ?? null)
+  ) {
+    patch.customInstructions = manifest.customInstructions ?? null;
+    changed = true;
+  }
+  if (JSON.stringify(mergedMetadata) !== JSON.stringify(current.metadata ?? {})) {
+    changed = true;
+  }
+  const snapshotUpdatedAt =
+    typeof manifest.updatedAt === 'number' ? manifest.updatedAt : current.updatedAt;
+  patch.updatedAt = Math.max(snapshotUpdatedAt, current.updatedAt ?? 0);
+
+  const snapshot = await readProjectConversationsSnapshot(dir);
+  const conversations =
+    snapshot && snapshot.projectId === projectId ? snapshot.conversations : [];
+
+  db.transaction(() => {
+    updateProject(db, projectId, patch);
+    for (const conv of conversations) {
+      const existingConv = getConversation(db, conv.id);
+      if (existingConv) {
+        if (
+          existingConv.title !== (conv.title ?? null)
+          || existingConv.sessionMode !== conv.sessionMode
+        ) {
+          updateConversation(db, conv.id, {
+            title: conv.title ?? null,
+            sessionMode: conv.sessionMode,
+            updatedAt: conv.updatedAt,
+          });
+          changed = true;
+        }
+      } else {
+        insertConversation(db, {
+          id: conv.id,
+          projectId,
+          title: conv.title ?? null,
+          sessionMode: conv.sessionMode,
+          createdAt: conv.createdAt,
+          updatedAt: conv.updatedAt,
+        });
+        changed = true;
+      }
+      for (const msg of conv.messages) {
+        const before = db
+          .prepare(`SELECT content FROM messages WHERE id = ?`)
+          .get(msg.id) as { content?: string } | undefined;
+        upsertMessage(db, conv.id, {
+          id: msg.id,
+          role: msg.role,
+          content: msg.content,
+          agentId: msg.agentId ?? null,
+          agentName: msg.agentName ?? null,
+          runStatus: msg.runStatus ?? null,
+          events: msg.events,
+          attachments: msg.attachments,
+          commentAttachments: msg.commentAttachments,
+          producedFiles: msg.producedFiles,
+          traceObjectFiles: msg.traceObjectFiles,
+          feedback: msg.feedback,
+          preTurnFileNames: msg.preTurnFileNames,
+          sessionMode: msg.sessionMode ?? null,
+          forkedInto: msg.forkedInto ?? null,
+          cancelOrigin: msg.cancelOrigin ?? null,
+          createdAt: msg.createdAt,
+          startedAt: msg.startedAt ?? null,
+          endedAt: msg.endedAt ?? null,
+        });
+        if (!before || before.content !== msg.content) changed = true;
+      }
+    }
+  })();
+  return changed;
 }
 
 export async function scanLocationsIntoDb(
@@ -395,12 +532,14 @@ export async function scanLocationsIntoDb(
     db,
     locations,
     includeBuiltIn = false,
+    refreshExisting = false,
     createHome = null,
     randomId = () => randomUUID(),
   } = opts;
   const imported: any[] = [];
   const existing: string[] = [];
   const relocated: string[] = [];
+  const refreshed: string[] = [];
   const skipped: Array<{ path: string; reason: string }> = [];
   let scanned = 0;
   const now = Date.now();
@@ -463,6 +602,15 @@ export async function scanLocationsIntoDb(
             });
           }
           continue;
+        }
+        if (refreshExisting) {
+          try {
+            if (await refreshProjectFromSnapshot(db, manifest.id, manifest, entry.dir)) {
+              refreshed.push(manifest.id);
+            }
+          } catch (err: any) {
+            skipped.push({ path: entry.dir, reason: String(err?.message ?? err) });
+          }
         }
         existing.push(manifest.id);
         continue;
@@ -588,7 +736,7 @@ export async function scanLocationsIntoDb(
     }
   }
 
-  return { scanned, imported, existing, relocated, skipped };
+  return { scanned, imported, existing, relocated, refreshed, skipped };
 }
 
 export interface BackfillPortableProjectsResult {

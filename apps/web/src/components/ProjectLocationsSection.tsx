@@ -5,6 +5,8 @@ import type { AppConfig } from '../types';
 import {
   fetchProjectLocations,
   openProjectLocationFolderDialog,
+  pullProjectLocationGit,
+  pushProjectLocationGit,
   scanProjectLocations,
   updateProjectLocations,
 } from '../state/project-locations';
@@ -45,6 +47,7 @@ export function ProjectLocationsSection({ cfg, setCfg, onProjectsRefresh }: Prop
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [gitBusyId, setGitBusyId] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const draftsRef = useRef<DraftLocation[]>(drafts);
@@ -165,6 +168,52 @@ export function ProjectLocationsSection({ cfg, setCfg, onProjectsRefresh }: Prop
     else await runScan();
   }
 
+  async function refreshLocations() {
+    const next = await fetchProjectLocations();
+    if (next.length > 0) {
+      setLocations(next);
+      setDrafts(externalLocations(next));
+    }
+  }
+
+  async function handleGitPull(locationId: string) {
+    setGitBusyId(locationId);
+    setError(null);
+    setStatus(null);
+    try {
+      const result = await pullProjectLocationGit(locationId);
+      if (!result) {
+        setError(t('settings.projectLocationsGitError'));
+        return;
+      }
+      setStatus(t('settings.projectLocationsGitPullDone', {
+        imported: result.scan.imported.length,
+        refreshed: result.scan.refreshed?.length ?? 0,
+      }));
+      void onProjectsRefresh?.();
+      await refreshLocations();
+    } finally {
+      setGitBusyId(null);
+    }
+  }
+
+  async function handleGitPush(locationId: string) {
+    setGitBusyId(locationId);
+    setError(null);
+    setStatus(null);
+    try {
+      const result = await pushProjectLocationGit(locationId);
+      if (!result) {
+        setError(t('settings.projectLocationsGitError'));
+        return;
+      }
+      setStatus(t('settings.projectLocationsGitPushDone'));
+      await refreshLocations();
+    } finally {
+      setGitBusyId(null);
+    }
+  }
+
   async function removeDraft(index: number) {
     const previous = draftsRef.current;
     const next = previous.filter((_, i) => i !== index);
@@ -232,6 +281,38 @@ export function ProjectLocationsSection({ cfg, setCfg, onProjectsRefresh }: Prop
               <strong>{locationLabel(draft.path)}</strong>
               <code>{draft.path}</code>
               <small>{t('settings.projectLocationsWorkBaseMeta')}</small>
+              {draft.id && locations.find((loc) => loc.id === draft.id)?.git?.isRepo ? (
+                <>
+                  <small>
+                    {t('settings.projectLocationsGitMeta', {
+                      branch: locations.find((loc) => loc.id === draft.id)!.git!.branch ?? '—',
+                      dirty: locations.find((loc) => loc.id === draft.id)!.git!.dirtyCount ?? 0,
+                      ahead: locations.find((loc) => loc.id === draft.id)!.git!.ahead ?? 0,
+                      behind: locations.find((loc) => loc.id === draft.id)!.git!.behind ?? 0,
+                    })}
+                  </small>
+                  <span>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => void handleGitPull(draft.id!)}
+                      disabled={gitBusyId !== null}
+                    >
+                      <Icon name="refresh" size={14} />
+                      {t('settings.projectLocationsGitPull')}
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={() => void handleGitPush(draft.id!)}
+                      disabled={gitBusyId !== null}
+                    >
+                      <Icon name="upload" size={14} />
+                      {t('settings.projectLocationsGitPush')}
+                    </button>
+                  </span>
+                </>
+              ) : null}
             </div>
             {draft.id ? (
               <label className="project-location-default-control">

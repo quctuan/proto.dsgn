@@ -718,6 +718,8 @@ export interface ProjectLocation {
   name: string;
   path: string;
   builtIn?: boolean;
+  /** Present when the location folder lives inside a Git worktree. */
+  git?: ProjectLocationGitStatus;
 }
 
 export interface ProjectLocationsResponse {
@@ -783,6 +785,8 @@ export interface ProjectConversationsSnapshot {
 
 export interface ScanProjectLocationsRequest {
   includeBuiltIn?: boolean;
+  /** Refresh already-registered projects from their on-disk snapshot (e.g. after a manual `git pull`). */
+  refreshExisting?: boolean;
 }
 
 export interface ScanProjectLocationsResponse {
@@ -791,6 +795,42 @@ export interface ScanProjectLocationsResponse {
   existing: string[];
   skipped: Array<{ path: string; reason: string }>;
   relocated?: string[];
+  refreshed?: string[];
+}
+
+/** Git state of a project location that lives inside a Git worktree. */
+export interface ProjectLocationGitStatus {
+  isRepo: boolean;
+  repoRoot?: string;
+  branch?: string | null;
+  upstream?: string | null;
+  ahead?: number;
+  behind?: number;
+  dirtyCount?: number;
+  dirtyFiles?: string[];
+  untrackedCount?: number;
+}
+
+export interface ProjectLocationGitPullRequest {
+  locationId?: string;
+}
+
+export interface ProjectLocationGitPullResponse {
+  status: ProjectLocationGitStatus;
+  output: string;
+  scan: ScanProjectLocationsResponse;
+}
+
+export interface ProjectLocationGitPushRequest {
+  locationId?: string;
+  message?: string;
+}
+
+export interface ProjectLocationGitPushResponse {
+  status: ProjectLocationGitStatus;
+  committed: boolean;
+  commit?: string | null;
+  output: string;
 }
 
 // POST /api/import/folder — create a project rooted at an existing local

@@ -43,6 +43,8 @@ Mỗi project trong Proto phải là **một thư mục (folder) độc lập, t
 | **Trùng ID project** (ví dụ nhấn Cmd+D nhân bản folder bằng Finder) | Nếu ID trong `project.json` đã thuộc về một folder *khác* vẫn đang tồn tại trên đĩa, Proto không ghi đè project gốc mà bỏ qua và ghi rõ lý do trong kết quả scan (`skipped`). |
 | **File lịch sử chat thiếu hoặc hỏng** | Proto vẫn khôi phục project cùng toàn bộ file thiết kế và tạo một cuộc hội thoại trống mới; không bao giờ làm sập quá trình khởi động app. |
 | **Gỡ một Project Location khỏi Settings** | Chỉ ẩn các project thuộc vị trí đó khỏi danh sách (unmount), **không** xoá file trên đĩa và giữ nguyên dữ liệu để gắn lại bất cứ lúc nào. |
+| **Làm việc nhóm qua Git** (team dùng chung 1 repo Git) | Mỗi member cài Proto trên máy mình, app tự sinh thư mục `Proto Projects` trên device. Team clone **một repo Git dùng chung** về máy (bất kỳ vị trí nào), đặt thư mục project nằm trong repo đó rồi thêm thư mục đó làm Project Location. Khi cần đồng bộ: nói Agent “push lên Git” (hoặc bấm **Push to Git** / chạy `od project locations git push`) để đưa toàn bộ project lên repo làm “bộ nhớ online” chung; member khác chạy **Pull latest** (`od project locations git pull`, hoặc `git pull` trong terminal rồi bấm **Rescan**) để nhận toàn bộ project mới nhất — gồm cả thay đổi của project đã có (tên, cài đặt, lịch sử chat), không chỉ project mới. |
+| **Pull khi chưa push / xung đột** | Pull chỉ dùng fast-forward: nếu nhánh local đã đi trước hoặc bị phân kỳ, Proto dừng lại và báo lỗi rõ ràng, **không** tự merge ép buộc, không force-push bao giờ. Push chỉ gom đúng thư mục project của Proto, không quét các thay đổi ngoài thư mục đó trong repo. |
 | **Xoá vĩnh viễn một project** | Với project do Proto quản lý (built-in hoặc project-location), xoá cả bản ghi lẫn folder để project không tự "sống lại" ở lần quét kế tiếp. Với thư mục code bên ngoài (*Import Folder*), chỉ gỡ khỏi Proto, không xoá folder gốc của người dùng. |
 
 ---
@@ -151,7 +153,15 @@ export interface ProjectConversationsSnapshot {
 - **No onboarding trap:** `GET /api/app-config` reports `onboardingCompleted: true` when the daemon already holds at least one project, even if completion was only ever recorded in a browser profile that no longer exists (new dev port, cleared storage). The web ratchet merges and persists this back to both stores, so pressing Home never bounces an existing install into first-run onboarding.
 - **Projects page folder actions:** The Projects (drafts/all-projects) page shows **Add folder…** and **Rescan** actions (`ProjectsFolderActions` in `EntryShell.tsx`) above the project list — add registers the folder as a project location and scans immediately (including built-in); rescan re-imports copied folders without restarting or opening Settings.
 
-### 5. Dual-Track Surface Exposure (UI + CLI)
+### 5. Team Git Sync (`project-git.ts`)
+- **Model:** One shared Git repository is the team's online memory. On each member's device the Proto Projects folder lives inside a clone of that repo and is registered as a Project Location, so every project folder (files + `.open-design/`) is versioned by Git. The daemon SQLite index stays a rebuildable local cache (`app.sqlite` is never committed as a project artifact of this flow).
+- **Status (`GET /api/project-locations/git/status`, `git` field on `GET /api/project-locations`):** repo root via `git rev-parse --show-toplevel`, branch/upstream from `git status --porcelain=v1 --branch` scoped to the location path, ahead/behind counts, dirty + untracked counts (capped sample of 50 paths). Locations outside a worktree report `isRepo: false` and show no Git controls.
+- **Pull (`POST /api/project-locations/git/pull`):** drains pending portable syncs, runs `git pull --ff-only` at the repo root, then re-scans that location with `refreshExisting: true` — importing new folders and refreshing already-registered projects from their on-disk snapshots (manifest fields win; machine-local metadata `baseDir`/`projectLocationId`/`importedFrom` preserved; conversations/messages upserted by id, local-only conversations kept; sqlite `updatedAt` never rewound). A non-fast-forward situation fails loudly with git's message; never merges automatically.
+- **Push (`POST /api/project-locations/git/push`):** drains pending syncs, `git add -A -- <location-relative-path>`, commits only when something is staged under that scope (default message `proto: update projects (YYYY-MM-DD)`, overridable via `message`), then plain `git push`. No force, no `--amend`, no sweeping unrelated worktree changes outside the location scope.
+- **Agent/CLI parity:** `od project locations git <status|pull|push> [--location <id>] [--message "<text>"] [--json]` maps 1:1 onto the HTTP routes, so a user can ask the in-app Agent to push/pull and the Agent runs the same auditable daemon operations. A manual terminal `git pull` followed by Rescan (scan with `refreshExisting: true`, which is what the Projects-page Rescan now sends) reaches the same end state.
+- **Settings UI:** locations inside a Git worktree show branch/ahead/behind/dirty summary with **Pull latest** / **Push to Git** actions, and refresh their status after each operation.
+
+### 6. Dual-Track Surface Exposure (UI + CLI)
 - **Web UI (`Settings → Project locations`):** Adds a **Rescan** button (`ProjectLocationsSection.tsx`) alongside **Add folder…** to scan configured locations (including built-in) on demand and refresh the project list.
 - **CLI (`od project locations …`):**
   - `od project locations list [--json]` — `GET /api/project-locations`
@@ -159,3 +169,4 @@ export interface ProjectConversationsSnapshot {
   - `od project locations remove <id-or-path> [--json]` — `PUT /api/project-locations`
   - `od project locations set-default <id> [--json]` — `PUT /api/app-config`
   - `od project locations scan [--include-built-in] [--json]` — `POST /api/project-locations/scan`
+  - `od project locations git <status|pull|push> [--location <id>] [--message "<text>"] [--json]` — `GET/POST /api/project-locations/git/*`

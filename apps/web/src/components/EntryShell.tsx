@@ -2540,7 +2540,7 @@ export function ProjectsFolderActions({
   const [error, setError] = useState<string | null>(null);
 
   const runScan = useCallback(async () => {
-    const result = await scanProjectLocations({ includeBuiltIn: true });
+    const result = await scanProjectLocations({ includeBuiltIn: true, refreshExisting: true });
     if (!result) {
       setError(t('settings.projectLocationsScanError'));
       return null;

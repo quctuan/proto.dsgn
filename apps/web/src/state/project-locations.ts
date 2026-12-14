@@ -1,5 +1,7 @@
 import type {
   ProjectLocation,
+  ProjectLocationGitPullResponse,
+  ProjectLocationGitPushResponse,
   ProjectLocationsResponse,
   ScanProjectLocationsResponse,
   UpdateProjectLocationsRequest,
@@ -34,16 +36,51 @@ export async function updateProjectLocations(
 }
 
 export async function scanProjectLocations(
-  options?: { includeBuiltIn?: boolean },
+  options?: { includeBuiltIn?: boolean; refreshExisting?: boolean },
 ): Promise<ScanProjectLocationsResponse | null> {
   try {
     const resp = await fetch('/api/project-locations/scan', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(options?.includeBuiltIn ? { includeBuiltIn: true } : {}),
+      body: JSON.stringify({
+        ...(options?.includeBuiltIn ? { includeBuiltIn: true } : {}),
+        ...(options?.refreshExisting ? { refreshExisting: true } : {}),
+      }),
     });
     if (!resp.ok) return null;
     return (await resp.json()) as ScanProjectLocationsResponse;
+  } catch {
+    return null;
+  }
+}
+
+export async function pullProjectLocationGit(
+  locationId: string,
+): Promise<ProjectLocationGitPullResponse | null> {
+  try {
+    const resp = await fetch('/api/project-locations/git/pull', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ locationId }),
+    });
+    if (!resp.ok) return null;
+    return (await resp.json()) as ProjectLocationGitPullResponse;
+  } catch {
+    return null;
+  }
+}
+
+export async function pushProjectLocationGit(
+  locationId: string,
+): Promise<ProjectLocationGitPushResponse | null> {
+  try {
+    const resp = await fetch('/api/project-locations/git/push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ locationId }),
+    });
+    if (!resp.ok) return null;
+    return (await resp.json()) as ProjectLocationGitPushResponse;
   } catch {
     return null;
   }

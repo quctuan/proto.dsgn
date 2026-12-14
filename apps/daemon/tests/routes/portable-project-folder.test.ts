@@ -1,6 +1,6 @@
 import type http from 'node:http';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -13,8 +13,17 @@ import {
   writeProjectConversationsSnapshot,
   writeProjectManifest,
 } from '../../src/project-locations.js';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { drainPortableProjectSync } from '../../src/portable-project-store.js';
 import { startServer } from '../../src/server.js';
+
+const execFileAsync = promisify(execFile);
+
+async function git(cwd: string, ...args: string[]): Promise<string> {
+  const { stdout } = await execFileAsync('git', args, { cwd });
+  return String(stdout).trim();
+}
 
 describe('portable self-contained project folder (HTTP routes)', () => {
   let server: http.Server;
@@ -204,8 +213,101 @@ describe('portable self-contained project folder (HTTP routes)', () => {
 
     await fetch(`${baseUrl}/api/project-locations`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ locations: [] }),
     });
   });
+
+  it('syncs a Git-backed projects folder: status, push, teammate edit, pull+refresh', async () => {
+    const bare = makeTempDir('od-git-bare-');
+    const memberA = makeTempDir('od-git-member-a-');
+    const projectsDirPath = path.join(memberA, 'Proto Projects');
+    await mkdir(projectsDirPath, { recursive: true });
+    await git(bare, 'init', '--bare');
+    await git(memberA, 'init', '-b', 'main');
+    await git(memberA, 'config', 'user.email', 'a@test.dev');
+    await git(memberA, 'config', 'user.name', 'Member A');
+    await git(memberA, 'remote', 'add', 'origin', bare);
+    await writeFile(path.join(memberA, '.gitignore'), '.open-design/*.tmp\n', 'utf8');
+    await git(memberA, 'add', '.gitignore');
+    await git(memberA, 'commit', '-m', 'init');
+    await git(memberA, 'push', '-u', 'origin', 'main');
+
+    const put = await fetch(`${baseUrl}/api/project-locations`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        locations: [{ id: 'git-team', name: 'Team Git', path: projectsDirPath }],
+      }),
+    });
+    expect(put.status).toBe(200);
+
+    const projectId = `gitproj-${Date.now()}`;
+    const createResp = await fetch(`${baseUrl}/api/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: projectId,
+        name: 'Team Project v1',
+        projectLocationId: 'git-team',
+      }),
+    });
+    expect(createResp.status).toBe(200);
+    await drainPortableProjectSync(projectId);
+
+    const status1 = (await (
+      await fetch(`${baseUrl}/api/project-locations/git/status?locationId=git-team`)
+    ).json()) as { status: { isRepo: boolean; branch: string | null; dirtyCount: number } };
+    expect(status1.status.isRepo).toBe(true);
+    expect(status1.status.branch).toBe('main');
+    expect(status1.status.dirtyCount).toBeGreaterThan(0);
+
+    const pushResp = await fetch(`${baseUrl}/api/project-locations/git/push`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ locationId: 'git-team', message: 'add team project' }),
+    });
+    expect(pushResp.status).toBe(200);
+    const pushBody = (await pushResp.json()) as { committed: boolean; commit: string | null };
+    expect(pushBody.committed).toBe(true);
+    expect(pushBody.commit).toBeTruthy();
+
+    // Teammate: clone, rename the project in its manifest, push back.
+    const memberB = makeTempDir('od-git-member-b-');
+    await git(memberB, 'clone', '-b', 'main', bare, 'repo');
+    const repoB = path.join(memberB, 'repo');
+    await git(repoB, 'config', 'user.email', 'b@test.dev');
+    await git(repoB, 'config', 'user.name', 'Member B');
+    const manifestB = path.join(repoB, 'Proto Projects', projectId, '.open-design', 'project.json');
+    const manifestData = JSON.parse(await readFile(manifestB, 'utf8'));
+    manifestData.name = 'Team Project v2 (renamed by B)';
+    await writeFile(manifestB, JSON.stringify(manifestData, null, 2), 'utf8');
+    await git(repoB, 'add', '-A');
+    await git(repoB, 'commit', '-m', 'rename by B');
+    await git(repoB, 'push');
+
+    const pullResp = await fetch(`${baseUrl}/api/project-locations/git/pull`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ locationId: 'git-team' }),
+    });
+    expect(pullResp.status).toBe(200);
+    const pullBody = (await pullResp.json()) as {
+      scan: { refreshed?: string[]; imported: Array<{ id: string }> };
+    };
+    expect(pullBody.scan.refreshed ?? []).toContain(projectId);
+
+    const list = (await (await fetch(`${baseUrl}/api/projects`)).json()) as {
+      projects: Array<{ id: string; name: string }>;
+    };
+    expect(list.projects.find((p) => p.id === projectId)?.name).toBe(
+      'Team Project v2 (renamed by B)',
+    );
+
+    await fetch(`${baseUrl}/api/project-locations`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ locations: [] }),
+    });
+  }, 60_000);
 });

@@ -4339,6 +4339,12 @@ export const zhCN: Dict = {
   "settings.projectLocationsWorkBaseMeta":
     "工作基目录 · 项目会作为子文件夹创建在这里",
   "settings.projectLocationsAddFolder": "添加文件夹…",
+  "settings.projectLocationsGitMeta": "Git：分支 {branch} · {dirty} 处更改 · 领先 {ahead} · 落后 {behind}",
+  "settings.projectLocationsGitPull": "拉取最新",
+  "settings.projectLocationsGitPush": "推送到 Git",
+  "settings.projectLocationsGitPullDone": "已拉取最新版本：新增 {imported}，刷新 {refreshed}。",
+  "settings.projectLocationsGitPushDone": "已推送到 Git。",
+  "settings.projectLocationsGitError": "Git 操作失败，请确认该文件夹是带远程仓库的 Git 仓库。",
   "settings.projectLocationsDefaultBadge": "默认位置",
   "settings.projectLocationsMakeDefault": "设为默认",
   "settings.projectLocationsDefaultSaved": "默认项目位置已更新。",

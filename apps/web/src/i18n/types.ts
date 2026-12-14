@@ -825,6 +825,12 @@ export interface Dict {
   'settings.projectLocationsDefaultBadge': string;
   'settings.projectLocationsMakeDefault': string;
   'settings.projectLocationsDefaultSaved': string;
+  'settings.projectLocationsGitMeta': string;
+  'settings.projectLocationsGitPull': string;
+  'settings.projectLocationsGitPush': string;
+  'settings.projectLocationsGitPullDone': string;
+  'settings.projectLocationsGitPushDone': string;
+  'settings.projectLocationsGitError': string;
   'settings.librarySkills': string;
   'settings.libraryDesignSystems': string;
   'settings.librarySearch': string;
