@@ -13,7 +13,9 @@ import nodePath from 'node:path';
 import os from 'node:os';
 import { readFile, rm } from 'node:fs/promises';
 import type { Readable } from 'node:stream';
-import { isBlocked as isBlockedSystemDir } from './linked-dirs.js';
+import { isBlocked as isBlockedSystemDir, validateLinkedDirs } from './linked-dirs.js';
+import { readAppConfig } from './app-config.js';
+import { syncProjectSnapshotToDisk } from './portable-project-store.js';
 import type { RouteDeps } from './server-context.js';
 import type {
   AuthorizedProjectToolRequest,
@@ -92,6 +94,37 @@ export function registerImportRoutes(app: Express, ctx: RegisterImportRoutesDeps
     }
     return null;
   }
+  /**
+   * When a working-dir rebind target is exactly `<configured location>/<projectId>`,
+   * the project joins that Project Location as a portable project: label it
+   * `project-location` with the location id so `.open-design/` snapshots keep
+   * syncing into the folder (and the project stays visible while the location
+   * is mounted) instead of becoming a plain `folder` import whose snapshot
+   * sync would be skipped.
+   */
+  async function projectLocationIdForRebindTarget(
+    normalizedPath: string,
+    projectId: string,
+  ): Promise<string | null> {
+    if (path.basename(normalizedPath) !== projectId) return null;
+    try {
+      const config = await readAppConfig(ctx.paths.RUNTIME_DATA_DIR);
+      for (const loc of config.projectLocations ?? []) {
+        const validated = validateLinkedDirs([loc.path]);
+        if (validated.error) continue;
+        const canonical = validated.dirs?.[0];
+        if (!canonical) continue;
+        const rel = path.relative(canonical, normalizedPath);
+        if (rel && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)) {
+          return loc.id;
+        }
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
   const { importClaudeDesignZip, projectDir, detectEntryFile } = ctx.imports;
   const {
     consumedImportNonces,
@@ -323,6 +356,7 @@ export function registerImportRoutes(app: Express, ctx: RegisterImportRoutesDeps
       }
 
       const entryFile = await detectEntryFile(normalizedPath);
+      const rebindLocationId = await projectLocationIdForRebindTarget(normalizedPath, projectId);
       const previousRoot = await fs.promises.realpath(existing.metadata?.baseDir ?? projectDir(PROJECTS_DIR, projectId)).catch(() => null);
       const replacing = previousRoot !== normalizedPath;
       const pendingRetirements = pendingCommentFileRetirements(db, projectId);
@@ -336,7 +370,8 @@ export function registerImportRoutes(app: Express, ctx: RegisterImportRoutesDeps
           ...preservedMeta,
           kind: existingMeta.kind ?? 'prototype',
           baseDir: normalizedPath,
-          importedFrom: 'folder' as const,
+          importedFrom: rebindLocationId ? ('project-location' as const) : ('folder' as const),
+          ...(rebindLocationId ? { projectLocationId: rebindLocationId } : {}),
           entryFile,
           ...(normalizedOrchestratorWorkspace
             ? { orchestratorWorkspace: normalizedOrchestratorWorkspace }
@@ -361,6 +396,12 @@ export function registerImportRoutes(app: Express, ctx: RegisterImportRoutesDeps
       // the imported folder's artifacts. Persist an empty saved tab state so
       // ProjectView does not auto-open the detected primary file on hydration.
       setTabs(db, projectId, [], null);
+      if (rebindLocationId) {
+        // Portable project-location project: materialize `.open-design/`
+        // into the location folder so the folder is self-describing
+        // (committable to Git) immediately after the move.
+        await syncProjectSnapshotToDisk(db, PROJECTS_DIR, projectId, { createDir: true }).catch(() => {});
+      }
       /** @type {import('@open-design/contracts').ReplaceProjectWorkingDirResponse} */
       const body = { project: updated, baseDir: normalizedPath, entryFile };
       res.json(body);

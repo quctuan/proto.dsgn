@@ -310,4 +310,62 @@ describe('portable self-contained project folder (HTTP routes)', () => {
       body: JSON.stringify({ locations: [] }),
     });
   }, 60_000);
+
+  it('rebinds a built-in project into a configured location as a portable project-location project', async () => {
+    const locDir = makeTempDir('od-rebind-location-');
+    const put = await fetch(`${baseUrl}/api/project-locations`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        locations: [{ id: 'team-loc', name: 'Team', path: locDir }],
+      }),
+    });
+    expect(put.status).toBe(200);
+
+    const projectId = `rebind-${Date.now()}`;
+    const createResp = await fetch(`${baseUrl}/api/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: projectId, name: 'Built-in To Move' }),
+    });
+    expect(createResp.status).toBe(200);
+    await drainPortableProjectSync(projectId);
+
+    const targetDir = path.join(locDir, projectId);
+    await mkdir(targetDir, { recursive: true });
+    await writeFile(path.join(targetDir, 'index.html'), '<h1>moved</h1>', 'utf8');
+
+    const rebindResp = await fetch(`${baseUrl}/api/projects/${projectId}/working-dir`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ baseDir: targetDir }),
+    });
+    expect(rebindResp.status).toBe(200);
+    const rebound = (await rebindResp.json()) as {
+      project: { metadata?: Record<string, unknown> };
+    };
+    expect(rebound.project.metadata?.importedFrom).toBe('project-location');
+    expect(rebound.project.metadata?.projectLocationId).toBe('team-loc');
+
+    // Portable snapshot now materializes into the team folder.
+    await drainPortableProjectSync(projectId);
+    expect(existsSync(manifestPath(targetDir))).toBe(true);
+    expect(existsSync(conversationsSnapshotPath(targetDir))).toBe(true);
+
+    const patchResp = await fetch(`${baseUrl}/api/projects/${projectId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Moved And Renamed' }),
+    });
+    expect(patchResp.status).toBe(200);
+    await drainPortableProjectSync(projectId);
+    const manifest = await readProjectManifest(targetDir);
+    expect(manifest?.name).toBe('Moved And Renamed');
+
+    await fetch(`${baseUrl}/api/project-locations`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ locations: [] }),
+    });
+  }, 60_000);
 });
