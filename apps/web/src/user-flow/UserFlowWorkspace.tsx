@@ -27,6 +27,7 @@ interface Props {
   files: ProjectFile[];
   browserStorageKey?: string;
   renderThumbnail: (screen: FlowScreen) => string;
+  renderAsyncThumbnail?: (screen: FlowScreen) => Promise<string | undefined>;
   screens: FlowScreen[];
   workspaceContext?: WorkspaceCollabContext | null;
   openScreen: (id: string) => void;
@@ -67,17 +68,38 @@ const ScreenContext = createContext<{
   screens: FlowScreen[];
   openScreen: Props['openScreen'];
   renderThumbnail: Props['renderThumbnail'];
+  renderAsyncThumbnail?: Props['renderAsyncThumbnail'];
 } | null>(null);
 
+function resolveStepScreen(step: FlowStep, screens: readonly FlowScreen[]): FlowScreen | undefined {
+  return screens.find(item => item.id === step.screenId)
+    ?? (step.kind === 'screen' ? screens.find(item => item.id === step.id) : undefined);
+}
+
 function ScreenThumbnail({ screen }: { screen: FlowScreen }) {
-  const { openScreen, renderThumbnail } = useContext(ScreenContext)!;
-  const html = useMemo(() => renderThumbnail(screen), [renderThumbnail, screen]);
+  const { openScreen, renderThumbnail, renderAsyncThumbnail } = useContext(ScreenContext)!;
+  const syncHtml = useMemo(() => renderThumbnail(screen), [renderThumbnail, screen]);
+  const [asyncHtml, setAsyncHtml] = useState<string | null>(null);
+  useEffect(() => {
+    if (syncHtml || !renderAsyncThumbnail) {
+      setAsyncHtml(null);
+      return;
+    }
+    let active = true;
+    setAsyncHtml(null);
+    void renderAsyncThumbnail(screen).then(doc => {
+      if (active) setAsyncHtml(doc ?? '');
+    });
+    return () => { active = false; };
+  }, [syncHtml, renderAsyncThumbnail, screen]);
+  const html = syncHtml || asyncHtml;
+  const isScripted = !syncHtml && Boolean(asyncHtml);
   const scale = Math.min(thumbnailWidth / screen.width, thumbnailHeight / screen.height);
   return <div className={styles.thumbnail}>
     {html ? <iframe
-      title={`${screen.label} thumbnail`} srcDoc={html} sandbox="" referrerPolicy="no-referrer" tabIndex={-1} aria-hidden="true"
+      title={`${screen.label} thumbnail`} srcDoc={html} sandbox={isScripted ? 'allow-scripts' : ''} referrerPolicy="no-referrer" tabIndex={-1} aria-hidden="true"
       style={{ width: screen.width, height: screen.height, transform: `scale(${scale})` }}
-    /> : <span>Thumbnail unavailable</span>}
+    /> : asyncHtml === null && !syncHtml && renderAsyncThumbnail ? <span>Loading preview…</span> : <span>Thumbnail unavailable</span>}
     <button type="button" className={`${styles.openScreen} nodrag nopan`} aria-label={`Open ${screen.label} in Preview`} onClick={event => {
       event.stopPropagation();
       openScreen(screen.id);
@@ -87,7 +109,7 @@ function ScreenThumbnail({ screen }: { screen: FlowScreen }) {
 
 function StepCard({ data: { step }, selected }: NodeProps<StepNode>) {
   const { screens } = useContext(ScreenContext)!;
-  const screen = screens.find(item => item.id === step.screenId);
+  const screen = resolveStepScreen(step, screens);
   const subtitle = step.kind === 'business'
     ? 'Decision & routing'
     : screen
@@ -226,7 +248,7 @@ export function UserFlowWorkspace(props: Props) {
   return <UserFlowWorkspaceContent key={props.pageAdapter?.scopeKey} {...props} />;
 }
 
-function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey, renderThumbnail, screens, workspaceContext, openScreen, pageAdapter }: Props) {
+function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey, renderThumbnail, renderAsyncThumbnail, screens, workspaceContext, openScreen, pageAdapter }: Props) {
   const [flow, setFlow] = useState<UserFlow>(emptyFlow);
   const [ready, setReady] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -258,7 +280,7 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
   const flowInstance = useRef<ReactFlowInstance<StepNode> | null>(null);
   const viewportControlUsed = useRef(false);
   const readOnly = pageAdapter !== undefined && (!pageAdapter.save || !pageAdapter.base);
-  const context = useMemo(() => ({ screens, openScreen, renderThumbnail }), [screens, openScreen, renderThumbnail]);
+  const context = useMemo(() => ({ screens, openScreen, renderThumbnail, renderAsyncThumbnail }), [screens, openScreen, renderThumbnail, renderAsyncThumbnail]);
   const selectedStep = selection?.type === 'step' ? flow.steps.find(step => step.id === selection.id) : undefined;
   const selectedBranch = selection?.type === 'branch' ? flow.branches.find(branch => branch.id === selection.id) : undefined;
   const changes = useMemo(() => proposal ? flowChanges(flow, proposal) : [], [flow, proposal]);
@@ -654,13 +676,13 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
             event.currentTarget.value = label;
             if (label !== effectiveSelectedStep.label) updateStep(effectiveSelectedStep.id, step => ({ ...step, label, manual: { ...step.manual, label: true } }));
           }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
-          {effectiveSelectedStep.kind === 'screen' && <label>Screen<select value={screens.some(screen => screen.id === effectiveSelectedStep.screenId) ? effectiveSelectedStep.screenId! : ''} onChange={event => {
+          {effectiveSelectedStep.kind === 'screen' && <label>Screen<select value={resolveStepScreen(effectiveSelectedStep, screens)?.id ?? ''} onChange={event => {
             const screenId = event.target.value || null;
             updateStep(effectiveSelectedStep.id, step => ({ ...step, screenId, manual: { ...step.manual, screen: true } }));
           }}>
             <option value="">{effectiveSelectedStep.candidates.length > 1 ? 'Choose a matching screen' : 'Needs design'}</option>
-            {effectiveSelectedStep.candidates.length > 1 && <optgroup label="Suggested screens">{screens.filter(screen => effectiveSelectedStep.candidates.includes(screen.id)).map(screen => <option key={screen.id} value={screen.id}>{screen.id}</option>)}</optgroup>}
-            <optgroup label="Project screens">{screens.filter(screen => effectiveSelectedStep.candidates.length <= 1 || !effectiveSelectedStep.candidates.includes(screen.id)).map(screen => <option key={screen.id} value={screen.id}>{screen.id}</option>)}</optgroup>
+            {effectiveSelectedStep.candidates.length > 1 && <optgroup label="Suggested screens">{screens.filter(screen => effectiveSelectedStep.candidates.includes(screen.id)).map(screen => <option key={screen.id} value={screen.id}>{screen.label || screen.id}</option>)}</optgroup>}
+            <optgroup label="Project screens">{screens.filter(screen => effectiveSelectedStep.candidates.length <= 1 || !effectiveSelectedStep.candidates.includes(screen.id)).map(screen => <option key={screen.id} value={screen.id}>{screen.label || screen.id}</option>)}</optgroup>
           </select></label>}
           <form key={effectiveSelectedStep.id} className={styles.fields} onSubmit={event => {
             event.preventDefault();

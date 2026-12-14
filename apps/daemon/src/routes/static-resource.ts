@@ -515,10 +515,12 @@ export function registerStaticResourceRoutes(app: Express, ctx: RegisterStaticRe
       // Strip full body + on-disk dir from the listing — frontend fetches the
       // body via /api/skills/:id when needed (keeps the listing payload small).
       res.json({
-        skills: skills.filter(isPrototypeSkill).map(({ body, dir: _dir, ...rest }) => ({
-          ...rest,
-          hasBody: typeof body === 'string' && body.length > 0,
-        })),
+        skills: skills
+          .filter((skill) => skill.source === 'user' || isPrototypeSkill(skill))
+          .map(({ body, dir: _dir, ...rest }) => ({
+            ...rest,
+            hasBody: typeof body === 'string' && body.length > 0,
+          })),
       });
     } catch (err: any) {
       res.status(500).json({ error: String(err) });
@@ -1344,17 +1346,50 @@ export function registerStaticResourceRoutes(app: Express, ctx: RegisterStaticRe
 
   app.post('/api/design-systems/import/sources', async (req, res) => {
     if (!requireLocalOrigin(req, res)) return;
+    const wantsStream = typeof req.headers.accept === 'string' && req.headers.accept.includes('text/event-stream');
+    const sendSse = (event: string, data: unknown) => {
+      if (!wantsStream || res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
     try {
       const workspaceContext = await resolveWorkspaceAuthority(req, res);
       if (workspaceContext === undefined) return;
+      if (wantsStream) {
+        res.status(200);
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Connection', 'keep-alive');
+        res.flushHeaders();
+        sendSse('progress', { phase: 'preparing', message: 'Fetching and preparing source files…', percent: 25 });
+      }
       const before = await listAllDesignSystems();
+      sendSse('progress', { phase: 'scanning', message: 'Extracting tokens, styles, and components…', percent: 62 });
       const result = await importDesignSystemSources(req.body, RUNTIME_DATA_DIR_CANONICAL,
         USER_DESIGN_SYSTEMS_DIR, reservedDesignSystemDirIds(before));
+      sendSse('progress', { phase: 'finalizing', message: 'Registering design system…', percent: 90 });
       await claimImportedDesignSystem(result.id, workspaceContext);
       const system = findUserDesignSystemInCatalog(await listAllDesignSystems(), result.id);
-      if (!system) return sendApiError(res, 500, 'INTERNAL_ERROR', 'Imported design system is missing from the catalog.');
-      res.status(201).json(await importedDesignSystemResponse(system));
+      if (!system) {
+        if (wantsStream) {
+          sendSse('error', { error: { code: 'INTERNAL_ERROR', message: 'Imported design system is missing from the catalog.' } });
+          return res.end();
+        }
+        return sendApiError(res, 500, 'INTERNAL_ERROR', 'Imported design system is missing from the catalog.');
+      }
+      const payload = await importedDesignSystemResponse(system);
+      if (wantsStream) {
+        sendSse('progress', { phase: 'done', message: 'Import complete.', percent: 100 });
+        sendSse('result', payload);
+        return res.end();
+      }
+      res.status(201).json(payload);
     } catch (err) {
+      if (wantsStream) {
+        const message = err instanceof LocalDesignSystemImportError ? err.message : 'Could not import the design system.';
+        const code = err instanceof LocalDesignSystemImportError ? err.code : 'INTERNAL_ERROR';
+        sendSse('error', { error: { code, message } });
+        return res.end();
+      }
       if (sendWorkspaceScopeError(res, err)) return;
       if (err instanceof LocalDesignSystemImportError) {
         return sendApiError(res, err.code === 'BAD_REQUEST' ? 400 : 500, err.code, err.message);
@@ -1365,6 +1400,15 @@ export function registerStaticResourceRoutes(app: Express, ctx: RegisterStaticRe
 
   app.post('/api/design-systems/import/github', async (req, res) => {
     if (!requireLocalOrigin(req, res)) return;
+    const wantsStream = typeof req.headers.accept === 'string' && req.headers.accept.includes('text/event-stream');
+    const abortController = new AbortController();
+    req.on('close', () => {
+      if (!res.writableEnded) abortController.abort();
+    });
+    const sendSse = (event: string, data: unknown) => {
+      if (!wantsStream || res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
     try {
       const workspaceContext = await resolveWorkspaceAuthority(req, res);
       if (workspaceContext === undefined) return;
@@ -1375,6 +1419,14 @@ export function registerStaticResourceRoutes(app: Express, ctx: RegisterStaticRe
           : typeof body.url === 'string'
             ? body.url
             : '';
+      if (wantsStream) {
+        res.status(200);
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Connection', 'keep-alive');
+        res.flushHeaders();
+        sendSse('progress', { phase: 'connecting', message: 'Starting GitHub import…', percent: 4 });
+      }
       const before = await listAllDesignSystems();
       const importMode = normalizeDesignSystemImportMode(body.importMode);
       const craftApplies = normalizeDesignSystemCraftApplies(body.craftApplies);
@@ -1388,21 +1440,35 @@ export function registerStaticResourceRoutes(app: Express, ctx: RegisterStaticRe
           ...(importMode ? { importMode } : {}),
           ...(craftApplies ? { craftApplies } : {}),
           reservedIds: reservedDesignSystemDirIds(before),
+          signal: abortController.signal,
+          onProgress: (progress) => sendSse('progress', progress),
         },
       );
       await claimImportedDesignSystem(result.id, workspaceContext);
       const systems = await listAllDesignSystems();
       const designSystem = findUserDesignSystemInCatalog(systems, result.id);
       if (!designSystem) {
-        return sendApiError(
-          res,
-          500,
-          'INTERNAL_ERROR',
-          `imported GitHub design system was not found in catalog: ${result.dir}`,
-        );
+        const message = `imported GitHub design system was not found in catalog: ${result.dir}`;
+        if (wantsStream) {
+          sendSse('error', { error: { code: 'INTERNAL_ERROR', message } });
+          return res.end();
+        }
+        return sendApiError(res, 500, 'INTERNAL_ERROR', message);
       }
-      res.status(201).json(await importedDesignSystemResponse(designSystem));
+      const payload = await importedDesignSystemResponse(designSystem);
+      if (wantsStream) {
+        sendSse('progress', { phase: 'done', message: 'Import complete.', percent: 100 });
+        sendSse('result', payload);
+        return res.end();
+      }
+      res.status(201).json(payload);
     } catch (err: any) {
+      if (wantsStream) {
+        const message = err instanceof LocalDesignSystemImportError ? err.message : String(err);
+        const code = err instanceof LocalDesignSystemImportError ? err.code : 'INTERNAL_ERROR';
+        sendSse('error', { error: { code, message } });
+        return res.end();
+      }
       if (sendWorkspaceScopeError(res, err)) return;
       if (err instanceof LocalDesignSystemImportError) {
         return sendApiError(res, err.code === 'BAD_REQUEST' ? 400 : 500, err.code, err.message);

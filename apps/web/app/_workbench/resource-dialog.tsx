@@ -6,7 +6,12 @@ import { GithubLogoIcon } from '@phosphor-icons/react/dist/ssr/GithubLogo';
 import { PackageIcon } from '@phosphor-icons/react/dist/ssr/Package';
 import { UploadSimpleIcon } from '@phosphor-icons/react/dist/ssr/UploadSimple';
 import { XIcon } from '@phosphor-icons/react/dist/ssr/X';
-import { importGitHubDesignSystem, importLocalDesignSystem, importSkill } from '../../src/providers/registry';
+import {
+  importGitHubDesignSystem,
+  importLocalDesignSystem,
+  importSkill,
+  type DesignSystemImportProgress,
+} from '../../src/providers/registry';
 import { McpConnectorsPanel } from './mcp-connectors-panel';
 import ui from './proto-ui.module.css';
 import styles from './resource-dialog.module.css';
@@ -18,6 +23,12 @@ const sources = [
 ] as const;
 export type Resource = 'design' | 'github' | 'skill' | 'connector';
 
+function formatElapsed(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
 export function ResourceDialog({ kind, onClose, onImported, onSkill, canLink }: {
   kind: Resource;
   canLink: boolean;
@@ -26,6 +37,7 @@ export function ResourceDialog({ kind, onClose, onImported, onSkill, canLink }: 
   onSkill: (name: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const title = useId();
   const [source, setSource] = useState<typeof sources[number][0]>('github');
   const [name, setName] = useState('');
@@ -35,10 +47,13 @@ export function ResourceDialog({ kind, onClose, onImported, onSkill, canLink }: 
   const [fallback, setFallback] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<DesignSystemImportProgress | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [dirty, setDirty] = useState(false);
   const skill = kind === 'skill';
   const connector = kind === 'connector';
   const summary = source === 'upload' ? files.map(file => file.name) : [urls[source].trim()].filter(Boolean);
+
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -47,42 +62,106 @@ export function ResourceDialog({ kind, onClose, onImported, onSkill, canLink }: 
     // dialog itself so the modal opens ring-free; Tab moves into controls.
     el.tabIndex = -1;
     el.focus({ preventScroll: true });
-    return () => el.close();
+    return () => {
+      abortRef.current?.abort();
+      el.close();
+    };
   }, []);
-  function close() {
-    if (busy || (dirty && !window.confirm('Discard unsaved connector changes?'))) return;
+
+  useEffect(() => {
+    if (!busy) {
+      setElapsedSec(0);
+      return;
+    }
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [busy]);
+
+  function cancelOrClose() {
+    if (busy) {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      return;
+    }
+    if (dirty && !window.confirm('Discard unsaved connector changes?')) return;
     onClose();
   }
+
   async function submit() {
     setError('');
     setBusy(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setProgress(
+      skill
+        ? { phase: 'saving', message: 'Validating and saving skill…', percent: 45 }
+        : source === 'github'
+          ? { phase: 'connecting', message: 'Connecting to GitHub repository…', percent: 8 }
+          : source === 'npm'
+            ? { phase: 'preparing', message: 'Downloading npm package…', percent: 20 }
+            : { phase: 'preparing', message: 'Reading uploaded files…', percent: 25 },
+    );
     try {
       if (skill) {
         const data = parseSkillMarkdown(text.trim(), fallback);
         if (!data.name || !data.body) throw new Error('Add a name in the frontmatter and instructions below it.');
         const result = await importSkill(data);
         if ('error' in result) throw new Error(result.error.message);
+        setProgress({ phase: 'done', message: 'Skill added.', percent: 100 });
         onSkill(result.skill.name);
       } else {
-        const title = name.trim();
+        const titleValue = name.trim();
+        const requestOptions = {
+          signal: controller.signal,
+          onProgress: (next: DesignSystemImportProgress) => {
+            setProgress(prev => ({
+              ...next,
+              percent: Math.max(prev?.percent ?? 0, next.percent),
+            }));
+          },
+        };
         const result = source === 'github'
-          ? await importGitHubDesignSystem({ githubUrl: urls.github.trim(), name: title })
-          : await importLocalDesignSystem(source === 'npm'
-            ? { source, name: title, packageSpec: urls.npm.trim() }
-            : { source, name: title, files: await Promise.all(files.map(async file => ({ name: file.name, content: await file.text() }))) });
-        if ('error' in result) throw new Error(result.error.message);
+          ? await importGitHubDesignSystem({ githubUrl: urls.github.trim(), name: titleValue }, requestOptions)
+          : await importLocalDesignSystem(
+            source === 'npm'
+              ? { source, name: titleValue, packageSpec: urls.npm.trim() }
+              : { source, name: titleValue, files: await Promise.all(files.map(async file => ({ name: file.name, content: await file.text() }))) },
+            requestOptions,
+          );
+        if ('error' in result) {
+          if (result.error.code === 'ABORTED') {
+            setError('Import canceled.');
+            return;
+          }
+          throw new Error(result.error.message);
+        }
+        setProgress({ phase: 'linking', message: canLink ? 'Linking design system to project…' : 'Finishing import…', percent: 98 });
         await onImported(result.designSystem);
       }
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Import failed. Try again.');
-    } finally { setBusy(false); }
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setError('Import canceled.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Import failed. Try again.');
+      }
+    } finally {
+      abortRef.current = null;
+      setBusy(false);
+      setProgress(null);
+    }
   }
+
+  const percent = progress ? Math.max(4, Math.min(100, progress.percent)) : 0;
+
   return <dialog className={[ui.theme, ui.dialog, styles.dialog].join(' ')} ref={dialog}
-    aria-labelledby={title} data-kind={kind} onCancel={event => { event.preventDefault(); close(); }}
+    aria-labelledby={title} data-kind={kind} onCancel={event => { event.preventDefault(); cancelOrClose(); }}
     onKeyDown={event => event.stopPropagation()}>
     <header><h2 id={title}>{skill ? 'New skill' : connector ? 'New connector' : 'Import a design system'}</h2>
-      <button type="button" data-shape="square" className={[ui.button, ui.ghost, styles.close].join(' ')} aria-label="Close" disabled={busy} onClick={close}><XIcon size={17} /></button>
+      <button type="button" data-shape="square" className={[ui.button, ui.ghost, styles.close].join(' ')} aria-label="Close" onClick={cancelOrClose}><XIcon size={17} /></button>
     </header>
     {connector ? <McpConnectorsPanel onDirtyChange={setDirty} /> : <form onSubmit={event => { event.preventDefault(); if (!busy) void submit(); }}>
       <fieldset disabled={busy}>
@@ -139,8 +218,33 @@ export function ResourceDialog({ kind, onClose, onImported, onSkill, canLink }: 
           </div>
         </div>}
       </fieldset>
+      {busy && progress && (
+        <div className={styles.progressPanel} role="status" aria-live="polite">
+          <div className={styles.progressHeader}>
+            <span className={styles.progressMessage}>{progress.message}</span>
+            <span className={styles.progressMeta}>
+              <span>{percent}%</span>
+              <span aria-hidden="true">·</span>
+              <span>{formatElapsed(elapsedSec)}</span>
+            </span>
+          </div>
+          <div
+            className={styles.progressTrack}
+            role="progressbar"
+            aria-label={progress.message}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+          >
+            <div
+              className={styles.progressFill}
+              style={{ transform: `scaleX(${percent / 100})` }}
+            />
+          </div>
+        </div>
+      )}
       {error && <p role="alert" className={styles.error}>{error}</p>}
-      <footer><button type="button" className={ui.button + ' ' + ui.ghost} disabled={busy} onClick={close}>Cancel</button>
+      <footer><button type="button" className={ui.button + ' ' + ui.ghost} onClick={cancelOrClose}>{busy ? 'Cancel import' : 'Cancel'}</button>
         <button type="submit" className={ui.button + ' ' + ui.primary}
           disabled={busy || (skill ? !text.trim() : !name.trim() || !summary.length)}>
           {busy ? 'Importing…' : skill ? 'Add skill' : canLink ? 'Import and link' : 'Import'}

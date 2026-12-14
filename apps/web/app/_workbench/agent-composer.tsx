@@ -20,7 +20,8 @@ import styles from './workbench.module.css';
 
 export type ElementMention = { pageId?: string; file: FileName; id: string; tag: string; label: string; revision: number };
 export type ComposerMode = 'Build' | 'Ask' | 'Plan';
-type Skill = Awaited<ReturnType<typeof fetchSkills>>[number];
+export type ComposerSkill = Awaited<ReturnType<typeof fetchSkills>>[number];
+type Skill = ComposerSkill;
 type Model = { id: string; label: string; detail: string };
 export type ComposerOptions = { agentId: WorkbenchAgentId; mode: ComposerMode; model: Model; reasoning?: string; serviceTier?: string; skill: Skill | null; files: File[] };
 
@@ -45,7 +46,7 @@ const modes = [
 const slashQuery = /^\/([^\s/]*)$/;
 
 export function AgentComposer({ inputRef, value, onChange, onSubmit, mentions,
-  onRemoveMention, context, onRemoveContext, readOnly, ready, runState, onStop, agents, choice, onChoiceChange, renderConnection, cloud = false, newProject = false, pageScope, canPick = true, active = true }: {
+  onRemoveMention, context, onRemoveContext, readOnly, ready, runState, onStop, agents, choice, onChoiceChange, renderConnection, selectedSkill, onSkillChange, cloud = false, newProject = false, pageScope, canPick = true, active = true }: {
   active?: boolean;
   pageScope?: string | null;
   canPick?: boolean;
@@ -67,6 +68,8 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, mentions,
   choice: WorkbenchModelChoice;
   onChoiceChange: (choice: WorkbenchModelChoice) => void;
   renderConnection: (id: WorkbenchAgentId) => ReactNode;
+  selectedSkill?: Skill | null;
+  onSkillChange?: (skill: Skill | null) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -85,7 +88,12 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, mentions,
   } : autoModel;
   const reasoning = options.reasoning.find(item => item.id === choice.reasoning);
   const serviceTier = options.serviceTiers.find(item => item.id === choice.serviceTier);
-  const [skill, setSkill] = useState<Skill | null>(null);
+  const [internalSkill, setInternalSkill] = useState<Skill | null>(null);
+  const skill = selectedSkill !== undefined ? selectedSkill : internalSkill;
+  const setSkill = (next: Skill | null) => {
+    setInternalSkill(next);
+    onSkillChange?.(next);
+  };
   const [files, setFiles] = useState<{ id: number; file: File }[]>([]);
   const draftScope = useRef(pageScope);
   const pageDrafts = useRef(new Map<string, { files: typeof files; mode: ComposerMode; skill: Skill | null }>());

@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -13,12 +13,20 @@ import {
 
 const execFileAsync = promisify(execFile);
 
+export type GitHubDesignSystemImportProgress = {
+  phase: 'connecting' | 'cloning' | 'verifying' | 'scanning' | 'finalizing';
+  message: string;
+  percent: number;
+};
+
 export type GitHubDesignSystemImportOptions = Pick<
   LocalDesignSystemImportOptions,
   'craftApplies' | 'importMode' | 'name' | 'now' | 'reservedIds'
 > & {
   branch?: string;
   gitBin?: string;
+  signal?: AbortSignal;
+  onProgress?: (progress: GitHubDesignSystemImportProgress) => void;
 };
 
 export type ParsedGitHubRepoUrl = {
@@ -47,13 +55,29 @@ export async function importGitHubDesignSystemProject(
     `${parsed.owner}-${parsed.repo}-${importedAt.replace(/[^0-9a-z]/gi, '')}`,
   );
   const gitBin = options.gitBin ?? 'git';
-  const cloneArgs = ['clone', '--depth', '1'];
+  const cloneArgs = ['clone', '--depth', '1', '--single-branch', '--progress'];
   const branch = cleanBranch(options.branch);
   if (branch) cloneArgs.push('--branch', branch);
   cloneArgs.push(parsed.cloneUrl, cloneDir);
 
+  const report = (phase: GitHubDesignSystemImportProgress['phase'], message: string, percent: number) => {
+    options.onProgress?.({ phase, message, percent: Math.max(0, Math.min(100, Math.round(percent))) });
+  };
+
   try {
-    await execGit(gitBin, cloneArgs, undefined, 120_000);
+    report('connecting', `Connecting to ${parsed.owner}/${parsed.repo}…`, 6);
+    await execGitClone(gitBin, cloneArgs, {
+      timeout: 120_000,
+      ...(options.signal ? { signal: options.signal } : {}),
+      onProgress: (message, fraction) => {
+        // Clone phase spans 10% -> 58%
+        report('cloning', message, 10 + fraction * 48);
+      },
+    });
+    if (options.signal?.aborted) {
+      throw new LocalDesignSystemImportError('BAD_REQUEST', 'Import canceled.');
+    }
+    report('verifying', 'Verifying repository files…', 62);
     // Refuse a clone that contains symbolic links: the design-system readers and
     // this importer follow symlinks, so a committed in-tree symlink pointing
     // outside the clone (e.g. `README.md -> /etc/passwd`) would exfiltrate an
@@ -69,7 +93,8 @@ export async function importGitHubDesignSystemProject(
       readGitStdout(gitBin, ['-C', cloneDir, 'rev-parse', 'HEAD']),
     ]);
     const sourceBranch = branch ?? normalizeDetachedBranch(detectedBranch);
-    return await importLocalDesignSystemProject(cloneDir, userDesignSystemsRoot, {
+    report('scanning', 'Extracting tokens, styles, and components…', 74);
+    const result = await importLocalDesignSystemProject(cloneDir, userDesignSystemsRoot, {
       now: new Date(importedAt),
       fallbackName: parsed.repo,
       ...(options.name ? { name: options.name } : {}),
@@ -84,6 +109,9 @@ export async function importGitHubDesignSystemProject(
         ...(sourceBranch ? { branch: sourceBranch } : {}),
       },
     });
+    report('finalizing', 'Registering design system…', 94);
+    await rm(cloneDir, { recursive: true, force: true }).catch(() => {});
+    return result;
   } catch (err) {
     await rm(cloneDir, { recursive: true, force: true });
     if (err instanceof LocalDesignSystemImportError) throw err;
@@ -160,6 +188,85 @@ async function execGit(
     cwd,
     timeout,
     maxBuffer: 1024 * 1024,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+  });
+}
+
+async function execGitClone(
+  gitBin: string,
+  args: string[],
+  opts: {
+    timeout: number;
+    signal?: AbortSignal;
+    onProgress?: (message: string, fraction: number) => void;
+  },
+): Promise<void> {
+  if (opts.signal?.aborted) {
+    throw new LocalDesignSystemImportError('BAD_REQUEST', 'Import canceled.');
+  }
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(gitBin, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    });
+    let stderrText = '';
+    let settled = false;
+    const finish = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      opts.signal?.removeEventListener('abort', onAbort);
+      if (err) reject(err);
+      else resolve();
+    };
+    const killChild = () => {
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        // Ignore kill failures on already-exited processes.
+      }
+    };
+    const onAbort = () => {
+      killChild();
+      finish(new LocalDesignSystemImportError('BAD_REQUEST', 'Import canceled.'));
+    };
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => {
+      killChild();
+      finish(new Error('Git clone timed out after 120 seconds.'));
+    }, opts.timeout);
+
+    child.stderr.on('data', (chunk: Buffer) => {
+      const text = chunk.toString('utf8');
+      stderrText = (stderrText + text).slice(-16_000);
+      const lines = text.split(/[\r\n]+/).filter(Boolean);
+      for (const line of lines) {
+        const receiving = line.match(/Receiving objects:\s+(\d+)%/i);
+        if (receiving) {
+          const pct = Number(receiving[1]);
+          opts.onProgress?.(`Downloading repository (${pct}%)…`, 0.1 + (pct / 100) * 0.65);
+          continue;
+        }
+        const resolving = line.match(/Resolving deltas:\s+(\d+)%/i);
+        if (resolving) {
+          const pct = Number(resolving[1]);
+          opts.onProgress?.(`Unpacking repository (${pct}%)…`, 0.75 + (pct / 100) * 0.25);
+          continue;
+        }
+        if (/Counting objects|Compressing objects|Cloning into/i.test(line)) {
+          opts.onProgress?.('Cloning repository…', 0.08);
+        }
+      }
+    });
+
+    child.on('error', (err) => finish(err));
+    child.on('close', (code) => {
+      if (code === 0) finish();
+      else {
+        const err = Object.assign(new Error(`git exited with code ${code ?? 'unknown'}`), { stderr: stderrText });
+        finish(err);
+      }
+    });
   });
 }
 

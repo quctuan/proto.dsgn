@@ -1243,22 +1243,108 @@ export async function deleteDesignSystemDraft(
   }
 }
 
+export interface DesignSystemImportProgress {
+  phase: string;
+  message: string;
+  percent: number;
+}
+
+export interface DesignSystemImportRequestOptions {
+  signal?: AbortSignal;
+  onProgress?: (progress: DesignSystemImportProgress) => void;
+}
+
+async function readDesignSystemImportStream<T>(
+  resp: Response,
+  onProgress?: (progress: DesignSystemImportProgress) => void,
+): Promise<T | { error: SkillImportError }> {
+  const reader = resp.body?.getReader();
+  if (!reader) {
+    return { error: { message: 'Import stream ended unexpectedly.' } };
+  }
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let result: T | null = null;
+  let streamError: SkillImportError | null = null;
+
+  const processBlock = (block: string) => {
+    let eventName = 'message';
+    const dataLines: string[] = [];
+    for (const rawLine of block.split(/\r?\n/)) {
+      if (rawLine.startsWith('event:')) eventName = rawLine.slice(6).trim();
+      else if (rawLine.startsWith('data:')) dataLines.push(rawLine.slice(5).trim());
+    }
+    if (!dataLines.length) return;
+    try {
+      const payload = JSON.parse(dataLines.join('\n')) as Record<string, unknown>;
+      if (eventName === 'progress' && onProgress) {
+        const phase = typeof payload.phase === 'string' ? payload.phase : 'importing';
+        const message = typeof payload.message === 'string' ? payload.message : 'Importing…';
+        const percent = typeof payload.percent === 'number' ? payload.percent : 0;
+        onProgress({ phase, message, percent });
+      } else if (eventName === 'result') {
+        result = payload as T;
+      } else if (eventName === 'error') {
+        const err = (payload.error && typeof payload.error === 'object' ? payload.error : payload) as SkillImportError;
+        streamError = {
+          code: typeof err.code === 'string' ? err.code : undefined,
+          message: typeof err.message === 'string' ? err.message : 'Import failed.',
+        };
+      }
+    } catch {
+      // Ignore malformed SSE chunks.
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let boundary = buffer.indexOf('\n\n');
+    while (boundary !== -1) {
+      processBlock(buffer.slice(0, boundary));
+      buffer = buffer.slice(boundary + 2);
+      boundary = buffer.indexOf('\n\n');
+    }
+  }
+  if (buffer.trim()) processBlock(buffer);
+  if (streamError) return { error: streamError };
+  if (result) {
+    noteDesignSystemCatalogMutation();
+    return result;
+  }
+  return { error: { message: 'Import ended before returning a design system.' } };
+}
+
 export async function importLocalDesignSystem(
   input: ImportLocalDesignSystemRequest | ImportDesignSystemSourcesRequest,
+  options?: DesignSystemImportRequestOptions,
 ): Promise<ImportLocalDesignSystemResponse | { error: SkillImportError }> {
   try {
     const endpoint = 'source' in input ? 'sources' : 'local';
+    const wantsStream = endpoint === 'sources' && Boolean(options?.onProgress);
     const resp = await fetch('/api/design-systems/import/' + endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(wantsStream ? { Accept: 'text/event-stream, application/json' } : {}),
+      },
       body: JSON.stringify(input),
+      signal: options?.signal,
     });
     if (!resp.ok) {
       return { error: await readImportError(resp) };
     }
+    const contentType = resp.headers.get('content-type') ?? '';
+    if (contentType.includes('text/event-stream')) {
+      return await readDesignSystemImportStream<ImportLocalDesignSystemResponse>(resp, options?.onProgress);
+    }
     noteDesignSystemCatalogMutation();
     return (await resp.json()) as ImportLocalDesignSystemResponse;
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return { error: { code: 'ABORTED', message: 'Import canceled.' } };
+    }
     return {
       error: {
         message: err instanceof Error ? err.message : 'Import request failed.',
@@ -1269,17 +1355,30 @@ export async function importLocalDesignSystem(
 
 export async function importGitHubDesignSystem(
   input: ImportGitHubDesignSystemRequest,
+  options?: DesignSystemImportRequestOptions,
 ): Promise<ImportGitHubDesignSystemResponse | { error: SkillImportError }> {
   try {
+    const wantsStream = Boolean(options?.onProgress);
     const resp = await fetch('/api/design-systems/import/github', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(wantsStream ? { Accept: 'text/event-stream, application/json' } : {}),
+      },
       body: JSON.stringify(input),
+      signal: options?.signal,
     });
     if (!resp.ok) return { error: await readImportError(resp) };
+    const contentType = resp.headers.get('content-type') ?? '';
+    if (contentType.includes('text/event-stream')) {
+      return await readDesignSystemImportStream<ImportGitHubDesignSystemResponse>(resp, options?.onProgress);
+    }
     noteDesignSystemCatalogMutation();
     return (await resp.json()) as ImportGitHubDesignSystemResponse;
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return { error: { code: 'ABORTED', message: 'Import canceled.' } };
+    }
     return {
       error: {
         message: err instanceof Error ? err.message : 'Import request failed.',

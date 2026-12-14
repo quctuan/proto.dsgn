@@ -786,6 +786,18 @@
 .projectCover svg { width: 46px; height: 46px; padding: 10px; border: 1px solid #3a3a3a; border-radius: var(--proto-radius-md); background: var(--hover); box-shadow: var(--control-shadow); }
 .projectCover { position: relative; overflow: hidden; }
 .projectCoverImage { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.projectCoverFrame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1280px;
+  height: 640px;
+  border: 0;
+  pointer-events: none;
+  transform-origin: top left;
+  transform: scale(var(--cover-scale, 0.25));
+  background: #ffffff;
+}
 .projectSkeleton { width: 48%; height: 12px; margin: 22px 14px; border-radius: var(--proto-radius-sm); background: var(--stroke); }
 .projectCardInfo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 13px 14px; }
 .projectCardTop { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -815,7 +827,7 @@
   .dashboard { display: block; --header-height: 55px; --sidebar-width: 0px; }
   .sidebar { position: relative; z-index: 1; height: auto; background: var(--surface); border-inline-end: none; }
   .dashboardContent { min-height: auto; }
-  .dashboardNav { grid-template-columns: repeat(3, minmax(0, 1fr)); padding-block: 8px; }
+  .dashboardNav { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); padding-block: 8px; }
   .projectSearch { grid-column: 1 / -1; margin: 0; }
   .workspaceNav { grid-template-columns: minmax(0, 1fr) auto; padding-block: 5px; }
   .sidebarAccount { padding-block: 8px; }

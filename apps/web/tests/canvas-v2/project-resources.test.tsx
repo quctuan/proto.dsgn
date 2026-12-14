@@ -3,28 +3,57 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const registryApi = vi.hoisted(() => ({ fetchDesignSystemsResult: vi.fn() }));
+const registryApi = vi.hoisted(() => ({
+  fetchDesignSystemsResult: vi.fn(),
+  fetchSkills: vi.fn(),
+  deleteDesignSystemDraft: vi.fn(),
+  deleteSkill: vi.fn(),
+  fetchDesignSystem: vi.fn(),
+  fetchDesignSystemFiles: vi.fn(),
+  fetchDesignSystemFile: vi.fn(),
+  fetchSkill: vi.fn(),
+  fetchSkillFiles: vi.fn(),
+  importGitHubDesignSystem: vi.fn(),
+  importLocalDesignSystem: vi.fn(),
+  importSkill: vi.fn(),
+}));
 vi.mock('../../src/providers/registry', () => registryApi);
 const projectsApi = vi.hoisted(() => ({ getProject: vi.fn(), patchProject: vi.fn() }));
 vi.mock('../../src/state/projects', () => projectsApi);
 
 import { ProjectResources } from '../../app/_workbench/project-resources';
+import { loadDesignSystemAgentContext, loadSkillAgentContext } from '../../app/_workbench/agent-run';
 
 const SYSTEMS = [
-  { id: 'ds-aurora', title: 'Aurora' },
-  { id: 'ds-moc-tra', title: 'Mộc Trà DS' },
+  { id: 'ds-aurora', title: 'Aurora', source: 'user' },
+  { id: 'ds-moc-tra', title: 'Mộc Trà DS', source: 'user' },
+];
+
+const SKILLS = [
+  { id: 'custom-vnpt', name: 'vnpt-ui', description: 'VNPT UI rules', source: 'user' },
+  { id: 'motion-design', name: 'motion-design', description: 'Built-in motion', source: 'built-in' },
 ];
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // jsdom does not implement HTMLDialogElement.prototype.showModal/close by default.
+  HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  });
+  HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  });
   registryApi.fetchDesignSystemsResult.mockResolvedValue({ ok: true, designSystems: SYSTEMS });
+  registryApi.fetchSkills.mockResolvedValue(SKILLS);
+  registryApi.deleteDesignSystemDraft.mockResolvedValue(true);
+  registryApi.deleteSkill.mockResolvedValue({ ok: true });
   projectsApi.getProject.mockResolvedValue({ id: 'proj-1', designSystemId: null });
   projectsApi.patchProject.mockResolvedValue({ id: 'proj-1', designSystemId: 'ds-aurora' });
 });
 
 afterEach(() => cleanup());
 
-describe('ProjectResources (Magic Patterns-style linking area)', () => {
+describe('ProjectResources (Design Systems & Skills management)', () => {
   it('collapses and expands the Resources list via its header toggle button', async () => {
     render(<ProjectResources projectId="proj-1" />);
     expect(screen.getByText('Resources')).toBeInTheDocument();
@@ -42,8 +71,8 @@ describe('ProjectResources (Magic Patterns-style linking area)', () => {
 
   it('lists registered design systems and links the picked one to the project', async () => {
     render(<ProjectResources projectId="proj-1" />);
-    const aurora = await screen.findByRole('button', { name: /Aurora/ });
-    expect(screen.getByRole('button', { name: /Mộc Trà DS/ })).toBeInTheDocument();
+    const aurora = await screen.findByRole('button', { name: 'Aurora' });
+    expect(screen.getByRole('button', { name: 'Mộc Trà DS' })).toBeInTheDocument();
 
     fireEvent.click(aurora);
     await waitFor(() => expect(projectsApi.patchProject).toHaveBeenCalledWith('proj-1', { designSystemId: 'ds-aurora' }));
@@ -51,10 +80,91 @@ describe('ProjectResources (Magic Patterns-style linking area)', () => {
     expect(screen.getAllByText('Aurora').length).toBeGreaterThan(0);
   });
 
-  it('shows the already-linked design system from the project record', async () => {
+  it('shows the already-linked design system and notifies onLink on mount', async () => {
+    const onLink = vi.fn();
     projectsApi.getProject.mockResolvedValue({ id: 'proj-1', designSystemId: 'ds-moc-tra' });
-    render(<ProjectResources projectId="proj-1" />);
+    render(<ProjectResources projectId="proj-1" onLink={onLink} />);
     await waitFor(() => expect(screen.getByText('Linked')).toBeInTheDocument());
-    expect(screen.getAllByText('Mộc Trà DS').length).toBeGreaterThan(0);
+    expect(onLink).toHaveBeenCalledWith('ds-moc-tra');
+  });
+
+  it('allows deleting a user design system with confirmation and unlinks it if active', async () => {
+    const onLink = vi.fn();
+    projectsApi.getProject.mockResolvedValue({ id: 'proj-1', designSystemId: 'ds-aurora' });
+    render(<ProjectResources projectId="proj-1" onLink={onLink} />);
+    const deleteBtn = await screen.findByRole('button', { name: 'Delete Aurora' });
+    fireEvent.click(deleteBtn);
+
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(registryApi.deleteDesignSystemDraft).toHaveBeenCalledWith('ds-aurora'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete Aurora' })).not.toBeInTheDocument());
+    expect(onLink).toHaveBeenCalledWith(null);
+  });
+
+  it('lists skills, allows selecting a skill for the agent, and deletes only custom skills', async () => {
+    const onSelectSkill = vi.fn();
+    render(<ProjectResources projectId="proj-1" activeSkillId="custom-vnpt" onSelectSkill={onSelectSkill} />);
+
+    const customSkillBtn = await screen.findByRole('button', { name: 'vnpt-ui' });
+    expect(customSkillBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Delete vnpt-ui' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete motion-design' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete vnpt-ui' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(registryApi.deleteSkill).toHaveBeenCalledWith('custom-vnpt'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /vnpt-ui/ })).not.toBeInTheDocument());
+    expect(onSelectSkill).toHaveBeenCalledWith(null);
+  });
+
+  it('loads design system tokens, usage, and component snippets for the agent prompt', async () => {
+    registryApi.fetchDesignSystem.mockResolvedValue({
+      id: 'ds-vnpt',
+      title: 'My VNPT',
+      body: '# My VNPT Design System\nPrimary brand blue #0066CC.',
+    });
+    registryApi.fetchDesignSystemFiles.mockResolvedValue([
+      { path: 'tailwind-v4.css' },
+      { path: 'tokens.css' },
+      { path: 'USAGE.md' },
+      { path: 'components.html' },
+      { path: 'source-evidence/components/Button.tsx' },
+    ]);
+    registryApi.fetchDesignSystemFile.mockImplementation(async (_id: string, filePath: string) => ({
+      path: filePath,
+      content: `content-of-${filePath}`,
+    }));
+
+    const context = await loadDesignSystemAgentContext('ds-vnpt');
+    expect(context).toContain('Active Design System: My VNPT');
+    expect(context).toContain('content-of-tailwind-v4.css');
+    expect(context).toContain('content-of-tokens.css');
+    expect(context).toContain('content-of-USAGE.md');
+    expect(context).toContain('content-of-components.html');
+    expect(context).toContain('content-of-source-evidence/components/Button.tsx');
+  });
+
+  it('loads active skill instructions and reference markdown files for the agent prompt', async () => {
+    registryApi.fetchSkill.mockResolvedValue({
+      id: 'custom-vnpt',
+      name: 'vnpt-ui',
+      body: 'Always use VNPT spacing scale and card hierarchy.',
+    });
+    registryApi.fetchSkillFiles.mockResolvedValue([
+      { path: 'SKILL.md', kind: 'file', size: 120 },
+      { path: 'patterns.md', kind: 'file', size: 42 },
+    ]);
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, text: async () => 'Table density rules' })));
+    try {
+      const context = await loadSkillAgentContext('custom-vnpt');
+      expect(context).toContain('Active Skill: vnpt-ui');
+      expect(context).toContain('Always use VNPT spacing scale');
+      expect(context).toContain('Table density rules');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

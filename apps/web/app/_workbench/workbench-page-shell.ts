@@ -9,6 +9,7 @@ import {
 import { rewriteInlinedCssAssetRefs } from '../../src/components/file-viewer-preview-assets';
 import { fetchProjectPreviewBaseHref } from '../../src/providers/registry';
 import { initialFiles, renderScreen, screenFile, screenName, type Screen } from './fixture';
+import { discoverReactVirtualScreens, isBootstrapEntryFile } from './react-virtual-screens';
 import { useWorkbenchPages } from './use-workbench-pages';
 import {
   createWorkbenchPagesClient, displayedPageRevision, pageContentFence, prepareWorkbenchPageLegacy, workbenchPageCanManage,
@@ -147,21 +148,59 @@ export function workbenchPageScreens(snapshot: WorkbenchPageSnapshot | undefined
   const frameNames = rawBoard?.frameNames && typeof rawBoard.frameNames === 'object' && !Array.isArray(rawBoard.frameNames)
     ? rawBoard.frameNames as Record<string, unknown>
     : undefined;
-  const screens = snapshot?.screens.map(item => ({
-    ...item, key: atlas && item.file === 'index.html' && item.id === 'index.html' ? 'home'
-      : atlas && item.file === 'trail.html' && item.id === 'trail.html' ? 'guide' : item.id,
-  })) ?? [];
+  const rawScreens = snapshot?.screens ?? [];
+  const hasNonBootstrapScreen = rawScreens.some(item => !isBootstrapEntryFile(item.file));
+  const filteredRawScreens = hasNonBootstrapScreen
+    ? rawScreens.filter(item => !isBootstrapEntryFile(item.file))
+    : rawScreens;
+
+  type ResolvedPageScreen = (typeof rawScreens)[number] & {
+    key: string;
+    label?: string;
+    virtualScreen?: string;
+  };
+
+  const screens: ResolvedPageScreen[] = [];
+  for (const item of filteredRawScreens) {
+    const virtual = !atlas && !item.route ? discoverReactVirtualScreens(snapshot, item.file) : [];
+    if (virtual.length > 0) {
+      for (const vs of virtual) {
+        screens.push({
+          ...item,
+          id: vs.id,
+          key: vs.id,
+          file: vs.file,
+          label: vs.label,
+          virtualScreen: vs.virtualScreen,
+        });
+      }
+      continue;
+    }
+    screens.push({
+      ...item,
+      key: atlas && item.file === 'index.html' && item.id === 'index.html' ? 'home'
+        : atlas && item.file === 'trail.html' && item.id === 'trail.html' ? 'guide' : item.id,
+    });
+  }
+
   const entry = screens.find(item => item.file === snapshot?.entryFile && !item.route)
-    ?? screens.find(item => item.file === snapshot?.entryFile);
+    ?? screens.find(item => item.file === snapshot?.entryFile)
+    ?? screens[0];
   const entryKey = entry?.key ?? snapshot?.entryFile ?? '';
   const resolve = (key: Screen) => screens.find(item => item.key === key);
+  const virtualScreenIds = screens
+    .map(item => item.virtualScreen)
+    .filter((id): id is string => Boolean(id));
   return {
-    screens, entryKey,
+    screens, entryKey, virtualScreenIds,
     file: (key: Screen) => resolve(key)?.file ?? (key === entryKey ? snapshot?.entryFile ?? '' : ''),
+    virtualScreen: (key: Screen) => resolve(key)?.virtualScreen,
     name: (key: Screen) => {
       const custom = frameNames?.[key] ?? (resolve(key)?.id ? frameNames?.[resolve(key)!.id] : undefined);
       if (typeof custom === 'string' && custom.trim()) return custom.trim();
-      return resolve(key)?.route || screenName(atlas ? key : resolve(key)?.file ?? key);
+      const resolved = resolve(key);
+      if (resolved?.label) return resolved.label;
+      return resolved?.route || screenName(atlas ? key : resolved?.file ?? key);
     },
     resolve,
   };

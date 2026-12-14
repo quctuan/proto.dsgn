@@ -126,7 +126,7 @@ import {
 import {
   BUILT_IN_PROJECT_LOCATION_ID,
   allProjectLocations,
-  createLocationProjectDir,
+  createLocationProjectDirForName,
   ensureProjectLocation,
   writeProjectManifest,
 } from '../../project-locations.js';
@@ -4194,7 +4194,11 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
         if (getProject(db, id)) {
           return sendApiError(res, 400, 'BAD_REQUEST', 'project id already exists');
         }
-        externalProjectDir = await createLocationProjectDir(location, id);
+        // Name the folder after the project itself so it is recognizable in
+        // the location (e.g. the shared Proto Projects folder) instead of
+        // carrying the opaque project UUID. The UUID stays the project id
+        // inside the manifest; only the directory name changes.
+        externalProjectDir = await createLocationProjectDirForName(location, name);
       }
       // Website Clone projects that already carry the target URL explicitly
       // skip the project-opening discovery brief: the URL *is* the brief —
@@ -5783,6 +5787,7 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
       await cancelRunsOwnedBy(design.runs, { projectId: project.id });
       dbDeleteProject(db, req.params.id);
       await removeProjectDir(PROJECTS_DIR, req.params.id).catch(() => {});
+      await rm(path.join(path.dirname(PROJECTS_DIR), 'workbench', 'projects', project.id), { recursive: true, force: true }).catch(() => {});
       await removeExternalProjectLocationDir(
         project,
         await configuredProjectLocations().catch(() => []),

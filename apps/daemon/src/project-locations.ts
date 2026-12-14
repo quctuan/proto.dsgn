@@ -94,6 +94,63 @@ export async function createLocationProjectDir(location: ProjectLocation, projec
   return canonical;
 }
 
+const PROJECT_FOLDER_NAME_MAX_LENGTH = 80;
+
+/**
+ * Folder name for a newly created location project, derived from the project
+ * name the user sees in the app so the folder is recognizable in Finder /
+ * Explorer and in the shared team Git repo. The project id stays an opaque
+ * UUID inside the manifest; only the directory name changes. Characters that
+ * are unsafe in paths (or that the location scan rejects) are replaced, and
+ * leading/trailing dots and spaces are stripped for Windows safety.
+ */
+export function projectFolderNameFromProjectName(name: string): string {
+  const cleaned = name
+    .normalize('NFC')
+    .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^[.\s]+/, '')
+    .replace(/[.\s]+$/, '');
+  const truncated = cleaned
+    .slice(0, PROJECT_FOLDER_NAME_MAX_LENGTH)
+    .trim()
+    .replace(/[.\s]+$/, '');
+  return truncated || 'Untitled project';
+}
+
+/**
+ * Create the directory for a new project inside an external location, named
+ * after the project. When the name is already taken inside the location,
+ * suffixes ` (2)`, ` (3)`, ... are tried. An existing entry (including a
+ * symlink) is never reused or followed — `mkdir` with `recursive: false`
+ * fails on it and the next candidate is attempted.
+ */
+export async function createLocationProjectDirForName(
+  location: ProjectLocation,
+  projectName: string,
+): Promise<string> {
+  const root = await realpath(location.path);
+  const baseName = projectFolderNameFromProjectName(projectName);
+  for (let attempt = 1; attempt <= 100; attempt += 1) {
+    const candidate = attempt === 1 ? baseName : `${baseName} (${attempt})`;
+    const target = path.join(root, candidate);
+    assertInsideLocation(root, target);
+    try {
+      await mkdir(target, { recursive: false });
+    } catch (err: any) {
+      if (err?.code === 'EEXIST') continue;
+      throw err;
+    }
+    const info = await lstat(target);
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('project directory must be a real directory');
+    const canonical = await realpath(target);
+    assertInsideLocation(root, canonical);
+    return canonical;
+  }
+  throw new Error('could not allocate a project directory name');
+}
+
 export async function canonicalLocationChildDir(location: ProjectLocation, childName: string): Promise<string> {
   const root = await realpath(location.path);
   if (location.builtIn ? !isSafeId(childName) : !isSafeChildDirName(childName)) {

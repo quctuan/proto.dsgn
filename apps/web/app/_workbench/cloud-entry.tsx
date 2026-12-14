@@ -25,6 +25,7 @@ import { followCloudLink, navigateCloudLink } from './cloud-navigation';
 import { AccountMenu } from './account-menu';
 import { NewCloudProject } from './new-cloud-project';
 import { WorkspaceMenu, type DashboardMenuItem } from './dashboard-menu';
+import { DashboardEmptyState } from './dashboard-empty-state';
 import { DashboardProjectCard, projectHref } from './dashboard-project-card';
 import { ProjectMutationDialog } from './project-mutation-dialog';
 import { SharePreview } from './share-preview';
@@ -897,10 +898,18 @@ function ProjectList({
             </div>
           )}
           {currentProjects && !visibleProjects?.length && (
-            <div className={styles.emptyCard} role="status">
-              {search ? 'No matching projects.' : view === 'recents' ? 'No recently viewed projects.'
-                : view === 'shared' ? 'No projects shared with you.' : view === 'trash' ? 'Trash is empty.' : 'No projects in this workspace.'}
-            </div>
+            search || view === 'trash' || view === 'files' ? (
+              <DashboardEmptyState
+                variant={search ? 'search' : view === 'trash' ? 'trash' : 'projects'}
+                createDisabled={!workspaces || busy || projectBusy}
+                onCreateProject={view === 'files' ? () => { setCreatingWorkspace(false); setCreatingProject(true); } : undefined}
+                onClearSearch={search ? () => { setSearchText(''); searchInput.current?.focus(); } : undefined}
+              />
+            ) : (
+              <div className={styles.emptyCard} role="status">
+                {view === 'recents' ? 'No recently viewed projects.' : 'No projects shared with you.'}
+              </div>
+            )
           )}
           {!!visibleProjects?.length && (
             <ul className={styles.projectsGrid} aria-label={heading}>

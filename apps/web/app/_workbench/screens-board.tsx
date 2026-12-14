@@ -123,7 +123,7 @@ function pageBoard(document: WorkbenchPageDocument | null, fallback: Board): Boa
   return { ...fallback, ...document } as unknown as Board;
 }
 
-type FrameIdentity = { frameId: string; screenId: string; file?: string; route?: string; label?: string };
+type FrameIdentity = { frameId: string; screenId: string; file?: string; route?: string; label?: string; virtualScreen?: string };
 
 export interface ScreensBoardPageAdapter extends WorkbenchPageDocumentBinding {
   identifyFrame?: (screen: Screen) => FrameIdentity;
@@ -273,11 +273,18 @@ function ScreensBoardContent({ isolated = false, files, screens, active: boardVi
     let cancelled = false;
     void (async () => {
       try {
+        const knownScreenIds = reactKeys
+          .map(key => frameIdentity(key).virtualScreen)
+          .filter((value): value is string => Boolean(value));
         const bundled: Record<string, string> = {};
         for (const key of reactKeys) {
-          const file = frameFile(key);
+          const identity = frameIdentity(key);
+          const file = identity.file ?? screenFile(key);
           if (cancelled) return;
-          const html = await bundleScreen(files, file);
+          const html = await bundleScreen(files, file, {
+            virtualScreen: identity.virtualScreen,
+            knownScreenIds,
+          });
           if (html) bundled[key] = html;
         }
         if (!cancelled) setReactBoardDocs(bundled);

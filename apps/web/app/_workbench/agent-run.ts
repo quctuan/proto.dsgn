@@ -21,7 +21,16 @@ import {
 import { SHADCN_UI_PROMPT_GUIDE } from '@open-design/tailwind-ast-engine';
 import { stripInternalControlMarkers } from '../../src/artifacts/internal-markers';
 import { streamViaDaemon } from '../../src/providers/daemon';
-import { fetchDesignSystem, fetchSkill, fetchProjectFileText, uploadProjectFiles, writeProjectTextFile } from '../../src/providers/registry';
+import {
+  fetchDesignSystem,
+  fetchDesignSystemFile,
+  fetchDesignSystemFiles,
+  fetchSkill,
+  fetchSkillFiles,
+  fetchProjectFileText,
+  uploadProjectFiles,
+  writeProjectTextFile,
+} from '../../src/providers/registry';
 import { cloudJson, cloudRequest } from '../../src/runtime/workbench-cloud';
 import { createProject } from '../../src/state/projects';
 import type { ComposerOptions, ElementMention } from './agent-composer';
@@ -302,6 +311,99 @@ export async function runCloudWorkbenchAgent(project: string | (() => Promise<st
   }
 }
 
+const MAX_DESIGN_SYSTEM_CONTEXT_CHARS = 24_000;
+const MAX_SKILL_CONTEXT_CHARS = 18_000;
+
+/**
+ * Loads the full actionable context for a linked Design System:
+ * DESIGN.md specification, design tokens (tailwind-v4.css / tokens.css / design-tokens.json),
+ * USAGE.md, components.html, and extracted component source snippets.
+ */
+export async function loadDesignSystemAgentContext(designSystemId: string): Promise<string | null> {
+  const design = await fetchDesignSystem(designSystemId);
+  if (!design?.body) return null;
+
+  const sections: string[] = [
+    `Active Design System: ${design.title || designSystemId}\n`
+      + 'You MUST apply this design system strictly: mirror its CSS variables / @theme tokens in src/globals.css, use its color/typography/radius/spacing scale, and reuse its documented component patterns instead of generic defaults.',
+    `### Design Specification (DESIGN.md)\n${design.body.slice(0, 9_000)}`,
+  ];
+
+  let usedChars = sections.reduce((sum, part) => sum + part.length, 0);
+  const catalogFiles = await fetchDesignSystemFiles(designSystemId).catch(() => []);
+  if (catalogFiles.length > 0) {
+    const filePaths = catalogFiles.map(file => file.path);
+    const priorityPaths: string[] = [];
+    for (const preferred of ['tailwind-v4.css', 'tokens.css', 'USAGE.md', 'components.html', 'design-tokens.json']) {
+      if (filePaths.includes(preferred)) priorityPaths.push(preferred);
+    }
+    const componentSnippets = filePaths
+      .filter(p => /(?:^|\/)(?:source-evidence\/)?components\/.+\.(?:tsx|jsx|css|md|html)$/i.test(p) && !priorityPaths.includes(p))
+      .slice(0, 3);
+    const toFetch = [...priorityPaths, ...componentSnippets];
+
+    const loaded = await Promise.all(
+      toFetch.map(async filePath => ({
+        path: filePath,
+        detail: await fetchDesignSystemFile(designSystemId, filePath).catch(() => null),
+      })),
+    );
+
+    for (const item of loaded) {
+      const content = item.detail?.content?.trim();
+      if (!content) continue;
+      const remaining = MAX_DESIGN_SYSTEM_CONTEXT_CHARS - usedChars;
+      if (remaining < 400) break;
+      const budget = item.path === 'tailwind-v4.css' || item.path === 'tokens.css'
+        ? Math.min(remaining, 6_000)
+        : Math.min(remaining, 4_000);
+      const block = `### ${item.path}\n${content.slice(0, budget)}`;
+      sections.push(block);
+      usedChars += block.length;
+    }
+  }
+
+  return sections.join('\n\n');
+}
+
+/**
+ * Loads the active Skill's SKILL.md instructions plus supporting reference files.
+ */
+export async function loadSkillAgentContext(skillId: string): Promise<string | null> {
+  const skill = await fetchSkill(skillId);
+  if (!skill?.body) return null;
+
+  const sections: string[] = [
+    `Active Skill: ${skill.displayName?.en || skill.name || skillId}\n`
+      + 'You MUST follow the workflow, constraints, and instructions defined by this skill for this turn.',
+    skill.body.slice(0, 14_000),
+  ];
+
+  let usedChars = sections.reduce((sum, part) => sum + part.length, 0);
+  const extraFiles = await fetchSkillFiles(skillId).catch(() => []);
+  const refs = extraFiles
+    .filter(file => file.kind === 'file' && /\.(?:md|txt)$/i.test(file.path) && !/^skill\.md$/i.test(file.path))
+    .slice(0, 2);
+  for (const ref of refs) {
+    const remaining = MAX_SKILL_CONTEXT_CHARS - usedChars;
+    if (remaining < 300) break;
+    try {
+      const encodedPath = ref.path.split('/').map(encodeURIComponent).join('/');
+      const resp = await fetch(`/api/skills/${encodeURIComponent(skillId)}/assets/${encodedPath}`);
+      if (!resp.ok) continue;
+      const content = (await resp.text()).trim();
+      if (!content) continue;
+      const block = `### Skill reference: ${ref.path}\n${content.slice(0, Math.min(remaining, 2_500))}`;
+      sections.push(block);
+      usedChars += block.length;
+    } catch {
+      // Ignore unreadable supporting files.
+    }
+  }
+
+  return sections.join('\n\n');
+}
+
 export type WorkbenchPageAgentRuntime = { kind: 'local' | 'cloud' }
   | { kind: 'bridge'; transport: LocalBridgeTransport };
 
@@ -351,16 +453,16 @@ export async function runWorkbenchPageAgent({ target: rawTarget, runtime, turn, 
     } else {
       const attachments = await encodeFilesForBridge(options.files);
       signal.throwIfAborted();
-      const [skill, design] = runtime.kind === 'local' ? await Promise.all([
-        options.skill ? fetchSkill(options.skill.id) : null,
-        designSystemId ? fetchDesignSystem(designSystemId) : null,
-      ]) : [null, null];
+      const [skillContext, designContext] = await Promise.all([
+        options.skill ? loadSkillAgentContext(options.skill.id) : null,
+        designSystemId ? loadDesignSystemAgentContext(designSystemId) : null,
+      ]);
       signal.throwIfAborted();
-      if (runtime.kind === 'local' && options.skill && !skill?.body) throw new Error('Could not load the selected skill. Select it again or remove it.');
-      if (runtime.kind === 'local' && designSystemId && !design?.body) throw new Error('Could not load the linked design system. Relink it in Resources.');
+      if (runtime.kind === 'local' && options.skill && !skillContext) throw new Error('Could not load the selected skill. Select it again or remove it.');
+      if (runtime.kind === 'local' && designSystemId && !designContext) throw new Error('Could not load the linked design system. Relink it in Resources.');
       const prompt = createPrompt([
-        skill && 'Selected skill\n' + skill.body.slice(0, 16000),
-        design && 'Design system reference\n' + design.body.slice(0, 16000),
+        skillContext,
+        designContext,
       ].filter(Boolean).join('\n\n'));
       let leaseId: string | undefined;
       try {

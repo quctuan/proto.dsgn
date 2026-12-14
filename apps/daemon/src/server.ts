@@ -1500,8 +1500,7 @@ const USER_DESIGN_TEMPLATES_DIR = path.join(RUNTIME_DATA_DIR, 'design-templates'
 // gallery; ALL_SKILL_LIKE_ROOTS spans both for chat run system-prompt
 // composition and the orbit template resolver, where stored project ids
 // can resolve to either root after the split.
-const DEFAULT_UI_SKILLS_DIR = path.join(SKILLS_DIR, 'default-ui');
-const SKILL_ROOTS = [USER_SKILLS_DIR, DEFAULT_UI_SKILLS_DIR, SKILLS_DIR];
+const SKILL_ROOTS = [USER_SKILLS_DIR];
 const DESIGN_TEMPLATE_ROOTS = [USER_DESIGN_TEMPLATES_DIR, DESIGN_TEMPLATES_DIR];
 const ALL_SKILL_LIKE_ROOTS = [
   USER_SKILLS_DIR,
@@ -9032,6 +9031,21 @@ export async function startServer({
           (name) => resolveProjectFilePath(PROJECTS_DIR, id, name, project.metadata),
           project.metadata?.entryFile,
         );
+      },
+      syncFiles: async (id, files) => {
+        const project = getProject(db, id);
+        if (!project) return;
+        for (const [relPath, content] of Object.entries(files)) {
+          if (typeof content !== 'string') continue;
+          const dest = resolveProjectFilePath(PROJECTS_DIR, id, relPath, project.metadata);
+          await fsp.mkdir(path.dirname(dest), { recursive: true });
+          await fsp.writeFile(dest, content, 'utf8');
+        }
+      },
+      projectDir: (id) => {
+        const project = getProject(db, id);
+        const baseDir = project?.metadata?.baseDir;
+        return typeof baseDir === 'string' && baseDir.trim() ? baseDir : null;
       },
     },
   });

@@ -5,10 +5,18 @@ import { CaretDownIcon } from '@phosphor-icons/react/dist/ssr/CaretDown';
 import { CheckIcon } from '@phosphor-icons/react/dist/ssr/Check';
 import { PaletteIcon } from '@phosphor-icons/react/dist/ssr/Palette';
 import { PuzzlePieceIcon } from '@phosphor-icons/react/dist/ssr/PuzzlePiece';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { fetchDesignSystemsResult } from '../../src/providers/registry';
+import { TrashIcon } from '@phosphor-icons/react/dist/ssr/Trash';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  deleteDesignSystemDraft,
+  deleteSkill,
+  fetchDesignSystemsResult,
+  fetchSkills,
+} from '../../src/providers/registry';
 import { getProject, patchProject } from '../../src/state/projects';
+import type { ComposerSkill } from './agent-composer';
 import { ResourceDialog, type Resource } from './resource-dialog';
+import ui from './proto-ui.module.css';
 import styles from './project-resources.module.css';
 
 interface LinkedDesignSystem {
@@ -16,34 +24,106 @@ interface LinkedDesignSystem {
   title: string;
 }
 
-export function ProjectResources({ projectId, readOnly, onLink }: { projectId: string; readOnly?: boolean; onLink?: (id: string | null) => void }) {
-  const [systems, setSystems] = useState<Array<{ id: string; title: string }> | null>(null);
+interface CatalogDesignSystem {
+  id: string;
+  title: string;
+  source?: string;
+}
+
+type DeleteTarget =
+  | { kind: 'design'; id: string; label: string }
+  | { kind: 'skill'; id: string; label: string };
+
+export function ProjectResources({
+  projectId,
+  readOnly,
+  onLink,
+  activeSkillId,
+  onSelectSkill,
+}: {
+  projectId: string;
+  readOnly?: boolean;
+  onLink?: (id: string | null) => void;
+  activeSkillId?: string | null;
+  onSelectSkill?: (skill: ComposerSkill | null) => void;
+}) {
+  const [systems, setSystems] = useState<CatalogDesignSystem[] | null>(null);
+  const [skills, setSkills] = useState<ComposerSkill[] | null>(null);
   const [linked, setLinked] = useState<LinkedDesignSystem | null>(null);
   const [dialog, setDialog] = useState<Resource | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<DeleteTarget | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [expanded, setExpanded] = useState(true);
   const listId = useId();
+  const deleteDialogTitleId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
   const [status, setStatus] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
+  const loadSkillsList = useCallback(async () => {
+    try {
+      const list = await fetchSkills();
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([fetchDesignSystemsResult(null), projectId === 'atlas' ? null : getProject(projectId)]).then(([result, project]) => {
+    void Promise.all([
+      fetchDesignSystemsResult(null),
+      projectId === 'atlas' ? null : getProject(projectId),
+      loadSkillsList(),
+    ]).then(([result, project, skillList]) => {
       if (cancelled) return;
-      const systems = result.ok ? result.designSystems.map(({ id, title }) => ({ id, title })) : [];
-      setSystems(systems);
+      const nextSystems = result.ok
+        ? result.designSystems.map(({ id, title, source }) => ({ id, title, source }))
+        : [];
+      setSystems(nextSystems);
+      setSkills(skillList);
       if (!result.ok) setError('Could not load the design system catalog.');
-      if (project?.designSystemId) setLinked(systems.find(item => item.id === project.designSystemId)
-        ?? { id: project.designSystemId, title: project.designSystemId });
+      if (project?.designSystemId) {
+        const matched = nextSystems.find(item => item.id === project.designSystemId)
+          ?? { id: project.designSystemId, title: project.designSystemId };
+        setLinked(matched);
+        onLink?.(matched.id);
+      }
     });
     return () => { cancelled = true; };
-  }, [projectId]);
+  }, [projectId, loadSkillsList, onLink]);
 
-  const sorted = useMemo(
+  useEffect(() => {
+    const el = deleteDialogRef.current;
+    if (!pendingDelete || !el) return;
+    if (!el.open) {
+      el.showModal();
+      el.tabIndex = -1;
+      el.focus({ preventScroll: true });
+    }
+    return () => {
+      if (el.open) el.close();
+    };
+  }, [pendingDelete]);
+
+  const sortedSystems = useMemo(
     () => [...(systems ?? [])].sort((a, b) => a.title.localeCompare(b.title)),
     [systems],
   );
+
+  const sortedSkills = useMemo(() => {
+    const list = [...(skills ?? [])];
+    return list.sort((a, b) => {
+      const aCustom = a.source !== 'built-in' ? 0 : 1;
+      const bCustom = b.source !== 'built-in' ? 0 : 1;
+      if (aCustom !== bCustom) return aCustom - bCustom;
+      const aLabel = a.displayName?.en || a.name;
+      const bLabel = b.displayName?.en || b.name;
+      return aLabel.localeCompare(bLabel);
+    });
+  }, [skills]);
 
   async function link(system: { id: string; title: string } | null) {
     if (projectId === 'atlas' && !readOnly) {
@@ -71,6 +151,41 @@ export function ProjectResources({ projectId, readOnly, onLink }: { projectId: s
     }
   }
 
+  async function confirmDelete() {
+    if (!pendingDelete || deleting) return;
+    setDeleting(true);
+    setError('');
+    try {
+      if (pendingDelete.kind === 'design') {
+        const deleted = await deleteDesignSystemDraft(pendingDelete.id);
+        if (!deleted) throw new Error(`Could not delete "${pendingDelete.label}".`);
+        setSystems(previous => (previous ?? []).filter(item => item.id !== pendingDelete.id));
+        if (linked?.id === pendingDelete.id) {
+          if (projectId !== 'atlas' && !readOnly) {
+            await patchProject(projectId, { designSystemId: null }).catch(() => null);
+          }
+          setLinked(null);
+          onLink?.(null);
+        }
+        setStatus(`"${pendingDelete.label}" deleted.`);
+      } else {
+        const result = await deleteSkill(pendingDelete.id);
+        if ('error' in result) throw new Error(result.error.message || `Could not delete "${pendingDelete.label}".`);
+        setSkills(previous => (previous ?? []).filter(item => item.id !== pendingDelete.id));
+        if (activeSkillId === pendingDelete.id) {
+          onSelectSkill?.(null);
+        }
+        setStatus(`"${pendingDelete.label}" deleted.`);
+      }
+      setPendingDelete(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Delete failed. Try again.');
+      setPendingDelete(null);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
     <section className={styles.resources} aria-label="Resources">
       <div className={styles.head}>
@@ -94,76 +209,179 @@ export function ProjectResources({ projectId, readOnly, onLink }: { projectId: s
       </div>
       {dialog && <ResourceDialog kind={dialog} canLink
         onClose={() => { setDialog(null); trigger.current?.focus(); }}
-        onSkill={name => { setError(''); setStatus(name + ' added. Type / in chat to choose a skill.'); }}
+        onSkill={async name => {
+          setError('');
+          const nextList = await loadSkillsList();
+          setSkills(nextList);
+          const added = nextList.find(item => item.name === name || item.id === name);
+          if (added) onSelectSkill?.(added);
+          setStatus(name + ' added and ready for the agent.');
+        }}
         onImported={async system => {
-          setSystems(previous => [system, ...(previous ?? []).filter(item => item.id !== system.id)]);
+          setSystems(previous => [{ ...system, source: 'user' }, ...(previous ?? []).filter(item => item.id !== system.id)]);
           setStatus(system.title + ' imported.');
           await link(system);
         }} />}
-      {expanded && <div id={listId} className={styles.body}>
-      {status && <p role="status" className={styles.hint}>{status}</p>}
-      {linked ? (
-        <div className={styles.linkedRow}>
-          <PaletteIcon size={14} aria-hidden="true" className={styles.linkedIcon} />
-          <span className={styles.linkedName} title={linked.title}>{linked.title}</span>
-          <span className={styles.linkedTag}>Linked</span>
-          {!readOnly && (
+      {pendingDelete && (
+        <dialog
+          ref={deleteDialogRef}
+          role="alertdialog"
+          aria-labelledby={deleteDialogTitleId}
+          className={styles.confirmDialog}
+          onCancel={event => {
+            event.preventDefault();
+            if (!deleting) setPendingDelete(null);
+          }}
+          onKeyDown={event => event.stopPropagation()}
+        >
+          <h2 id={deleteDialogTitleId}>
+            {pendingDelete.kind === 'design' ? 'Delete design system?' : 'Delete skill?'}
+          </h2>
+          <p>
+            Remove <strong>{pendingDelete.label}</strong> from this workspace? This cannot be undone.
+          </p>
+          <div className={styles.confirmActions}>
             <button
               type="button"
-              className={styles.unlinkButton}
-              disabled={savingId !== null}
-              onClick={() => void link(null)}
+              className={`${ui.button} ${ui.ghost}`}
+              disabled={deleting}
+              onClick={() => setPendingDelete(null)}
             >
-              Unlink
+              Cancel
             </button>
+            <button
+              type="button"
+              className={`${ui.button} ${ui.destructive}`}
+              disabled={deleting}
+              onClick={() => void confirmDelete()}
+            >
+              {deleting ? 'Deleting…' : 'Delete'}
+            </button>
+          </div>
+        </dialog>
+      )}
+      {expanded && <div id={listId} className={styles.body}>
+        {status && <p role="status" className={styles.hint}>{status}</p>}
+        {linked ? (
+          <div className={styles.linkedRow}>
+            <PaletteIcon size={14} aria-hidden="true" className={styles.linkedIcon} />
+            <span className={styles.linkedName} title={linked.title}>{linked.title}</span>
+            <span className={styles.linkedTag}>Linked</span>
+            {!readOnly && (
+              <button
+                type="button"
+                className={styles.unlinkButton}
+                disabled={savingId !== null}
+                onClick={() => void link(null)}
+              >
+                Unlink
+              </button>
+            )}
+          </div>
+        ) : !readOnly && <button type="button" className={styles.action} onClick={() => setDialog('design')}>
+          <PaletteIcon size={15} />Import design system
+        </button>}
+        {!readOnly && <button type="button" className={styles.action} onClick={() => setDialog('connector')}>
+          <PuzzlePieceIcon size={15} />MCP connectors
+        </button>}
+        {!readOnly && <button type="button" className={styles.action} onClick={() => setDialog('skill')}>
+          <BookOpenIcon size={15} />Add skill
+        </button>}
+
+        {error && <p className={styles.error} role="alert">{error}</p>}
+
+        <details className={styles.dsBlock}>
+          <summary className={styles.dsLabel}>Design systems{systems ? ' (' + systems.length + ')' : ''}</summary>
+          {systems === null ? (
+            <p className={styles.empty}>Loading design systems…</p>
+          ) : sortedSystems.length === 0 ? (
+            <p className={styles.empty}>No design systems registered yet.</p>
+          ) : (
+            <ul className={styles.dsList}>
+              {sortedSystems.map((system) => {
+                const isLinked = linked?.id === system.id;
+                const canDelete = !readOnly && system.source !== 'built-in';
+                return (
+                  <li key={system.id} className={styles.resourceRow}>
+                    <button
+                      type="button"
+                      className={styles.dsItem}
+                      aria-pressed={isLinked}
+                      disabled={readOnly || savingId !== null}
+                      title={readOnly ? 'Read-only project' : isLinked ? 'Linked to this project' : 'Link this design system to the project'}
+                      onClick={() => void link(system)}
+                    >
+                      <PaletteIcon size={13} aria-hidden="true" />
+                      <span className={styles.dsName}>{system.title}</span>
+                      {savingId === system.id
+                        ? <span className={styles.dsState}>Linking…</span>
+                        : isLinked
+                          ? <CheckIcon size={13} aria-hidden="true" className={styles.dsCheck} />
+                          : null}
+                    </button>
+                    {canDelete && (
+                      <button
+                        type="button"
+                        className={styles.deleteButton}
+                        aria-label={`Delete ${system.title}`}
+                        title={`Delete ${system.title}`}
+                        disabled={savingId !== null || deleting}
+                        onClick={() => setPendingDelete({ kind: 'design', id: system.id, label: system.title })}
+                      >
+                        <TrashIcon size={13} aria-hidden="true" />
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           )}
-        </div>
-      ) : !readOnly && <button type="button" className={styles.action} onClick={() => setDialog('design')}>
-        <PaletteIcon size={15} />Import design system
-      </button>}
-      {!readOnly && <button type="button" className={styles.action} onClick={() => setDialog('connector')}>
-        <PuzzlePieceIcon size={15} />MCP connectors
-      </button>}
-      {!readOnly && <button type="button" className={styles.action} onClick={() => setDialog('skill')}>
-        <BookOpenIcon size={15} />Add skill
-      </button>}
+        </details>
 
-      {error && <p className={styles.error} role="alert">{error}</p>}
-
-      <details className={styles.dsBlock}>
-        <summary className={styles.dsLabel}>Design systems{systems ? " (" + systems.length + ")" : ""}</summary>
-        {systems === null ? (
-          <p className={styles.empty}>Loading design systems…</p>
-        ) : sorted.length === 0 ? (
-          <p className={styles.empty}>No design systems registered yet.</p>
-        ) : (
-          <ul className={styles.dsList}>
-            {sorted.map((system) => {
-              const isLinked = linked?.id === system.id;
-              return (
-                <li key={system.id}>
-                  <button
-                    type="button"
-                    className={styles.dsItem}
-                    aria-pressed={isLinked}
-                    disabled={readOnly || savingId !== null}
-                    title={readOnly ? 'Read-only project' : isLinked ? 'Linked to this project' : 'Link this design system to the project'}
-                    onClick={() => void link(system)}
-                  >
-                    <PaletteIcon size={13} aria-hidden="true" />
-                    <span className={styles.dsName}>{system.title}</span>
-                    {savingId === system.id
-                      ? <span className={styles.dsState}>Linking…</span>
-                      : isLinked
-                        ? <CheckIcon size={13} aria-hidden="true" className={styles.dsCheck} />
-                        : null}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </details>
+        <details className={styles.dsBlock}>
+          <summary className={styles.dsLabel}>Skills{skills ? ' (' + skills.length + ')' : ''}</summary>
+          {skills === null ? (
+            <p className={styles.empty}>Loading skills…</p>
+          ) : sortedSkills.length === 0 ? (
+            <p className={styles.empty}>No skills available yet.</p>
+          ) : (
+            <ul className={styles.dsList}>
+              {sortedSkills.map((skill) => {
+                const label = skill.displayName?.en || skill.name;
+                const isSelected = activeSkillId === skill.id;
+                const canDelete = !readOnly && skill.source !== 'built-in';
+                return (
+                  <li key={skill.id} className={styles.resourceRow}>
+                    <button
+                      type="button"
+                      className={styles.dsItem}
+                      aria-pressed={isSelected}
+                      disabled={readOnly}
+                      title={isSelected ? `Active skill: ${label}. Click to clear.` : `Use skill ${label} on next turn`}
+                      onClick={() => onSelectSkill?.(isSelected ? null : skill)}
+                    >
+                      <BookOpenIcon size={13} aria-hidden="true" />
+                      <span className={styles.dsName}>{label}</span>
+                      {isSelected && <CheckIcon size={13} aria-hidden="true" className={styles.dsCheck} />}
+                    </button>
+                    {canDelete && (
+                      <button
+                        type="button"
+                        className={styles.deleteButton}
+                        aria-label={`Delete ${label}`}
+                        title={`Delete ${label}`}
+                        disabled={deleting}
+                        onClick={() => setPendingDelete({ kind: 'skill', id: skill.id, label })}
+                      >
+                        <TrashIcon size={13} aria-hidden="true" />
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </details>
       </div>}
     </section>
   );

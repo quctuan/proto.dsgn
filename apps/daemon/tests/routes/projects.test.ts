@@ -1596,8 +1596,9 @@ describe('project locations routes', () => {
     expect(createBody.project.metadata?.importedFrom).toBe('project-location');
     expect(createBody.project.metadata?.projectLocationId).toBe('create-ext');
 
-    // The project should be under <extDir>/<projectId> (ensureProjectLocation realpaths)
-    const expectedProjectDir = await realpath(path.join(extDir, projectId));
+    // The project folder is named after the project name, not the project id
+    // (ensureProjectLocation realpaths)
+    const expectedProjectDir = await realpath(path.join(extDir, 'External Project'));
     expect(createBody.project.metadata?.baseDir).toBe(expectedProjectDir);
 
     // Verify .open-design/project.json was written
@@ -1639,7 +1640,7 @@ describe('project locations routes', () => {
     };
     expect(body.project.metadata?.projectLocationId).toBe(locationId);
     expect(body.project.metadata?.importedFrom).toBe('project-location');
-    expect(body.project.metadata?.baseDir).toBe(await realpath(path.join(extDir, projectId)));
+    expect(body.project.metadata?.baseDir).toBe(await realpath(path.join(extDir, 'Default location project')));
 
     await putAppConfig({ defaultProjectLocationId: null });
     await putProjectLocations([]);
@@ -1824,7 +1825,7 @@ describe('project locations routes', () => {
     expect(body.error?.message).toMatch(/invalid project id/i);
   });
 
-  it('POST /api/projects with projectLocationId rejects when target path already exists as a symlink', async () => {
+  it('POST /api/projects with projectLocationId never follows a symlink at the name-derived folder path', async () => {
     const extDir = makeTempDir();
     await putProjectLocations([{ id: 'sym-ext', name: 'Symlink External', path: extDir }]);
 
@@ -1832,8 +1833,10 @@ describe('project locations routes', () => {
     const realTargetDir = path.join(extDir, 'real-target');
     await mkdir(realTargetDir, { recursive: true });
 
-    // Pre-create a symlink at <extDir>/<projectId> pointing to another directory
-    const symlinkPath = path.join(extDir, projectId);
+    // Pre-create a symlink at the name-derived folder path pointing elsewhere
+    // inside the location. Creation must not write through it; it falls back
+    // to the next free suffixed directory name.
+    const symlinkPath = path.join(extDir, 'Symlink Project');
     await symlink(realTargetDir, symlinkPath);
 
     const resp = await fetch(`${baseUrl}/api/projects`, {
@@ -1845,9 +1848,66 @@ describe('project locations routes', () => {
         projectLocationId: 'sym-ext',
       }),
     });
-    expect(resp.status).toBe(400);
-    const body = (await resp.json()) as { error?: { code?: string; message?: string } };
-    expect(body.error?.code).toBe('BAD_REQUEST');
+    expect(resp.status).toBe(200);
+    const body = (await resp.json()) as {
+      project: { metadata?: { baseDir?: string } };
+    };
+    const expectedProjectDir = await realpath(path.join(extDir, 'Symlink Project (2)'));
+    expect(body.project.metadata?.baseDir).toBe(expectedProjectDir);
+    // Nothing was written through the symlink into its target directory.
+    await expect(readFile(path.join(realTargetDir, '.open-design', 'project.json'), 'utf8')).rejects.toThrow();
+    const manifest = JSON.parse(
+      await readFile(path.join(expectedProjectDir, '.open-design', 'project.json'), 'utf8'),
+    );
+    expect(manifest.id).toBe(projectId);
+  });
+
+  it('POST /api/projects with projectLocationId suffixes the folder on a project-name collision', async () => {
+    const extDir = makeTempDir();
+    await putProjectLocations([{ id: 'collide-ext', name: 'Collision External', path: extDir }]);
+
+    const create = async (id: string) => {
+      const resp = await fetch(`${baseUrl}/api/projects`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id,
+          name: 'Twin Project',
+          skillId: null,
+          designSystemId: null,
+          projectLocationId: 'collide-ext',
+        }),
+      });
+      expect(resp.status).toBe(200);
+      return (await resp.json()) as { project: { metadata?: { baseDir?: string } } };
+    };
+
+    const first = await create(`twin-one-${Date.now()}`);
+    expect(first.project.metadata?.baseDir).toBe(await realpath(path.join(extDir, 'Twin Project')));
+    const second = await create(`twin-two-${Date.now()}`);
+    expect(second.project.metadata?.baseDir).toBe(await realpath(path.join(extDir, 'Twin Project (2)')));
+  });
+
+  it('POST /api/projects with projectLocationId sanitizes unsafe folder-name characters but keeps the name readable', async () => {
+    const extDir = makeTempDir();
+    await putProjectLocations([{ id: 'sanitize-ext', name: 'Sanitize External', path: extDir }]);
+
+    const resp = await fetch(`${baseUrl}/api/projects`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: `sanitize-proj-${Date.now()}`,
+        name: 'Flow: Bán hàng / V2?',
+        skillId: null,
+        designSystemId: null,
+        projectLocationId: 'sanitize-ext',
+      }),
+    });
+    expect(resp.status).toBe(200);
+    const body = (await resp.json()) as { project: { metadata?: { baseDir?: string } } };
+    expect(body.project.metadata?.baseDir).toBe(
+      await realpath(path.join(extDir, 'Flow- Bán hàng - V2-')),
+    );
   });
 
   it('PUT /api/project-locations rejects a root overlapping the daemon projects dir', async () => {
@@ -2005,7 +2065,7 @@ describe('project locations routes', () => {
     expect(beforeBody.projects.some((p) => p.id === projectId)).toBe(true);
 
     // The project directory and manifest should exist on disk
-    const expectedProjectDir = await realpath(path.join(extDir, projectId));
+    const expectedProjectDir = await realpath(path.join(extDir, 'Project To Unregister'));
     const manifestPath = path.join(expectedProjectDir, '.open-design', 'project.json');
     const manifestBefore = await readFile(manifestPath, 'utf8');
     expect(JSON.parse(manifestBefore).id).toBe(projectId);

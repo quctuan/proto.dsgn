@@ -230,9 +230,13 @@ describe('LocalDashboard project context menu', () => {
     await waitFor(() => expect(screen.queryByText('Project moved to trash.')).not.toBeInTheDocument(), { timeout: 4500 });
   });
 
-  it('renders the interactive background and bottom-center mascot on all tabs and switches to rose tone in Trash', async () => {
+  it('sidebar keeps only Projects and Trash (no Recents tab) and switches backdrop/mascot to rose tone in Trash', async () => {
     const { container } = render(<LocalDashboard onOpenAiAccounts={vi.fn()} />);
     await screen.findByRole('link', { name: 'Checkout flow' });
+
+    expect(screen.queryByRole('button', { name: 'Recents' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Projects' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Trash' })).toBeInTheDocument();
 
     const backdrop = () => container.querySelector('canvas[data-predictive-arc]')?.parentElement;
     const mascot = () => container.querySelector('[data-projects-mascot]');
@@ -244,14 +248,32 @@ describe('LocalDashboard project context menu', () => {
     expect(eyeTracker()).not.toHaveAttribute('data-tone', 'danger');
     expect(screen.getByRole('button', { name: 'Say hello to Proto' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Recents' }));
-    expect(backdrop()).toBeInTheDocument();
-    expect(backdrop()).not.toHaveAttribute('data-tone', 'danger');
-    expect(mascot()).not.toHaveAttribute('data-tone', 'danger');
-
     fireEvent.click(screen.getByRole('button', { name: 'Trash' }));
     expect(backdrop()).toHaveAttribute('data-tone', 'danger');
     expect(mascot()).toHaveAttribute('data-tone', 'danger');
     expect(eyeTracker()).toHaveAttribute('data-tone', 'danger');
+  });
+
+  it('shows illustrated empty states for Projects and Trash when no items exist', async () => {
+    window.localStorage.setItem('proto.dsgn:atlas-real-project', 'atlas-real');
+    projectsApi.listProjects.mockImplementation(async () => []);
+    try {
+      const { container } = render(<LocalDashboard onOpenAiAccounts={vi.fn()} />);
+      await screen.findByText('No projects yet.');
+      const projectsEmpty = container.querySelector('[data-empty-variant="projects"]');
+      expect(projectsEmpty).not.toBeNull();
+      expect(projectsEmpty).toHaveTextContent('No projects yet.');
+      expect(projectsEmpty?.querySelector('svg')).not.toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Trash' }));
+      await waitFor(() => {
+        const trashEmpty = container.querySelector('[data-empty-variant="trash"]');
+        expect(trashEmpty).not.toBeNull();
+        expect(trashEmpty).toHaveTextContent('Trash is empty.');
+        expect(trashEmpty?.querySelector('svg')).not.toBeNull();
+      });
+    } finally {
+      window.localStorage.removeItem('proto.dsgn:atlas-real-project');
+    }
   });
 });

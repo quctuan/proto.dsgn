@@ -120,6 +120,8 @@ export interface WorkbenchLocalRouteOptions {
   pageProjects?: {
     authorize: AuthorizeProjectRequest;
     legacySource: (projectId: string) => LocalWorkbenchLegacySource | null;
+    syncFiles?: (projectId: string, files: Record<string, string>) => Promise<void>;
+    projectDir?: (projectId: string) => string | null;
   };
 }
 
@@ -1213,9 +1215,13 @@ export function registerWorkbenchLocalRoutes(
       }
 
       const stagedPaths = entries.map(([filePath]) => filePath);
+      const localProjectDir = req.page ? options?.pageProjects?.projectDir?.(req.page.target.projectId) : null;
+      const localDirHint = localProjectDir
+        ? ` Local project folder on disk (auto-synced on commit): ${localProjectDir}. If the user explicitly asks for git operations (status/commit/push), run git inside that local folder's repository.`
+        : '';
       const workspaceHint = stagedPaths.length > 0
-        ? `Workspace files already staged in current directory (${stagedPaths.length}): ${stagedPaths.join(', ')}. Read only the files you need and apply changes directly without running redundant directory scans or shell checks.`
-        : 'Current workspace directory is empty. Create the requested files directly without running redundant shell scans.';
+        ? `Workspace files already staged in current directory (${stagedPaths.length}): ${stagedPaths.join(', ')}. Read only the files you need and apply changes directly without running redundant directory scans or shell checks.${localDirHint}`
+        : `Current workspace directory is empty. Create the requested files directly without running redundant shell scans.${localDirHint}`;
       const effectivePrompt = [
         req.page && workbenchPageRunGuidance(req.page.base, req.mode),
         workspaceHint,
@@ -1589,7 +1595,18 @@ export function registerWorkbenchLocalRoutes(
       if (write) {
         const command = parseWorkbenchPageCommand(req.body);
         if (Buffer.byteLength(JSON.stringify(command)) > WORKBENCH_PAGE_REQUEST_BYTES) throw new WorkbenchPageError('PWB09');
-        return res.json(await enqueueStateWrite(parent, () => changeLocalWorkbenchPages(parent, project, command, source)));
+        const receipt = await enqueueStateWrite(parent, () => changeLocalWorkbenchPages(parent, project, command, source));
+        if (project !== 'atlas' && scope?.syncFiles && (command.operation === 'commit' || command.operation === 'restore-revision')) {
+          const updatedStore = await readLocalWorkbenchPages(parent).catch(() => null);
+          const defaultId = updatedStore?.pageIndex.defaultPageId;
+          const headFiles = defaultId
+            ? updatedStore?.contents[defaultId]?.revisions.at(-1)?.snapshot.files
+            : undefined;
+          if (headFiles && Object.keys(headFiles).length > 0) {
+            await scope.syncFiles(project, headFiles).catch(() => {});
+          }
+        }
+        return res.json(receipt);
       }
       const store = await readLocalWorkbenchPages(parent);
       if (page !== undefined) {

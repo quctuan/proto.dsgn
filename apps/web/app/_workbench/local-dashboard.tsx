@@ -3,7 +3,6 @@
 import { EyeTracker } from './EyeTracker';
 import { ArrowUpRightIcon } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
 import { CheckCircleIcon } from '@phosphor-icons/react/dist/ssr/CheckCircle';
-import { ClockIcon } from '@phosphor-icons/react/dist/ssr/Clock';
 import { DotsThreeIcon } from '@phosphor-icons/react/dist/ssr/DotsThree';
 import { FileIcon } from '@phosphor-icons/react/dist/ssr/File';
 import { FolderIcon } from '@phosphor-icons/react/dist/ssr/Folder';
@@ -28,12 +27,13 @@ import { PredictiveArc } from './predictive-arc';
 import { ProjectMutationDialog } from './project-mutation-dialog';
 import { fetchProjectFiles, writeProjectTextFile } from '../../src/providers/registry';
 import { SharePreview } from './share-preview';
-import { readProjectRecents, recordProjectVisit } from './project-recents';
+import { DashboardEmptyState } from './dashboard-empty-state';
+import { recordProjectVisit } from './project-recents';
 import { ContextContent, ContextMenu, DropdownContent, DropdownMenu } from './proto-menu';
 import { StarfieldButton } from './starfield-button';
 import styles from './cloud-entry.module.css';
 
-type LocalDashboardView = 'files' | 'recents' | 'trash';
+type LocalDashboardView = 'files' | 'trash';
 
 const LOCAL_USER_KEY = 'local';
 const ATLAS_ID = 'atlas';
@@ -221,8 +221,6 @@ export function LocalDashboard({
     trashedAt: item.trashedAt ? new Date(item.trashedAt).toISOString() : undefined,
   })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [trashedProjects]);
 
-  const recentIds = useMemo(() => readProjectRecents(LOCAL_USER_KEY), [projects]);
-
   const visibleItems = useMemo(() => {
     const query = searchText.trim();
     if (view === 'trash') {
@@ -234,15 +232,8 @@ export function LocalDashboard({
       const needle = normalizeSearch(query);
       return allItems.filter((item) => normalizeSearch(item.title).includes(needle));
     }
-    if (view === 'recents') {
-      const ordered = recentIds.flatMap((id) => {
-        const found = allItems.find((item) => item.id === id);
-        return found ? [found] : [];
-      });
-      return ordered;
-    }
     return allItems;
-  }, [allItems, trashItems, searchText, view, recentIds]);
+  }, [allItems, trashItems, searchText, view]);
 
   function openItem(item: LocalProjectItem) {
     recordProjectVisit(LOCAL_USER_KEY, item.id);
@@ -418,9 +409,7 @@ export function LocalDashboard({
     ? 'Trash'
     : searchText.trim()
       ? 'Search results'
-      : view === 'recents'
-        ? 'Recently viewed'
-        : 'Projects';
+      : 'Projects';
 
   if (creatingProject) {
     return <NewLocalProject
@@ -479,20 +468,6 @@ export function LocalDashboard({
               </button>
             )}
           </div>
-
-          <button
-            type="button"
-            className={styles.navItem}
-            aria-current={!searchText.trim() && view === 'recents' ? 'page' : undefined}
-            onClick={() => {
-              setSearchText('');
-              setSelected(undefined);
-              setView('recents');
-            }}
-          >
-            <ClockIcon size={17} aria-hidden="true" />
-            <span>Recents</span>
-          </button>
 
           <button
             type="button"
@@ -574,13 +549,15 @@ export function LocalDashboard({
               ))}
             </div>
           ) : visibleItems.length === 0 ? (
-            <div className={styles.emptyCard} role="status">
-              {searchText.trim()
-                ? 'No matching projects.'
-                : view === 'trash'
-                  ? 'Trash is empty.'
-                  : 'No recently viewed projects.'}
-            </div>
+            <DashboardEmptyState
+              variant={searchText.trim() ? 'search' : view === 'trash' ? 'trash' : 'projects'}
+              createDisabled={busy}
+              onCreateProject={() => setCreatingProject(true)}
+              onClearSearch={() => {
+                setSearchText('');
+                searchInput.current?.focus();
+              }}
+            />
           ) : (
             <ul className={styles.projectsGrid} aria-label={heading}>
               {visibleItems.map((item) => (

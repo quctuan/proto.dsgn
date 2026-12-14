@@ -55,6 +55,8 @@ export interface ReactTailwindPreviewFrameProps {
   entryFile: string;
   sourceFilePath: string;
   source: string;
+  /** Optional transformed source used only for bundling (e.g., booting a SPA on a specific virtual screen). */
+  bundleSource?: string;
   files: VirtualFileMap;
   globalCss?: string;
   tree: readonly JsxTreeNode[];
@@ -80,6 +82,7 @@ export const ReactTailwindPreviewFrame = forwardRef<
     entryFile,
     sourceFilePath,
     source,
+    bundleSource,
     files,
     globalCss,
     tree,
@@ -219,7 +222,7 @@ export const ReactTailwindPreviewFrame = forwardRef<
           const esbuild = await getBrowserEsbuild();
           const mergedFiles: VirtualFileMap = {
             ...files,
-            [sourceFilePath]: source,
+            [sourceFilePath]: bundleSource ?? source,
           };
           const res = await bundlePreviewProject({
             entryFile,
@@ -249,7 +252,7 @@ export const ReactTailwindPreviewFrame = forwardRef<
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [entryFile, files, frameId, globalCss, isolated, source, sourceFilePath]);
+  }, [bundleSource, entryFile, files, frameId, globalCss, isolated, source, sourceFilePath]);
 
   // Listen to messages from the Thin Iframe Sensor
   useEffect(() => {

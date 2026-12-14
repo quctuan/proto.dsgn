@@ -21,9 +21,23 @@ interface Props {
   files: Files;
   renderFrame: (screen: Screen) => string | undefined;
   fileForScreen: (screen: Screen) => string;
+  virtualScreenFor?: (screen: Screen) => string | undefined;
+  knownScreenIds?: readonly string[];
 }
 
-function Thumbnail({ files, file, html }: { files: Files; file: string; html?: string }) {
+function Thumbnail({
+  files,
+  file,
+  html,
+  virtualScreen,
+  knownScreenIds,
+}: {
+  files: Files;
+  file: string;
+  html?: string;
+  virtualScreen?: string;
+  knownScreenIds?: readonly string[];
+}) {
   const host = useRef<HTMLSpanElement>(null);
   const [bundle, setBundle] = useState<string | null>(null);
   useEffect(() => {
@@ -39,9 +53,9 @@ function Thumbnail({ files, file, html }: { files: Files; file: string; html?: s
     if (html !== undefined) return;
     let active = true;
     setBundle(null);
-    void bundleScreen(files, file).then(doc => { if (active) setBundle(doc ?? ''); });
+    void bundleScreen(files, file, { virtualScreen, knownScreenIds }).then(doc => { if (active) setBundle(doc ?? ''); });
     return () => { active = false; };
-  }, [files, file, html]);
+  }, [files, file, html, virtualScreen, knownScreenIds]);
   const doc = html ?? bundle;
   return <span ref={host} className={styles.thumbnail} aria-hidden="true">
     {doc ? <iframe loading="lazy" tabIndex={-1} title="" sandbox={html === undefined ? 'allow-scripts' : ''}
@@ -49,7 +63,7 @@ function Thumbnail({ files, file, html }: { files: Files; file: string; html?: s
   </span>;
 }
 
-export function PreviewRouteMenu({ current, screens, start, onChange, label, files, renderFrame, fileForScreen }: Props) {
+export function PreviewRouteMenu({ current, screens, start, onChange, label, files, renderFrame, fileForScreen, virtualScreenFor, knownScreenIds }: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -59,7 +73,16 @@ export function PreviewRouteMenu({ current, screens, start, onChange, label, fil
   const [list, setList] = useState(false);
   const [open, setOpen] = useState(false);
   const visible = screens.filter(key => label(key).toLowerCase().includes(query.trim().toLowerCase()));
-  const thumbnail = (key: Screen) => <Thumbnail key={key} files={files} file={fileForScreen(key)} html={renderFrame(key)} />;
+  const thumbnail = (key: Screen) => (
+    <Thumbnail
+      key={key}
+      files={files}
+      file={fileForScreen(key)}
+      html={renderFrame(key)}
+      virtualScreen={virtualScreenFor?.(key)}
+      knownScreenIds={knownScreenIds}
+    />
+  );
   useEffect(() => {
     const el = panel.current!;
     function toggle() {

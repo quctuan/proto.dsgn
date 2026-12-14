@@ -278,7 +278,8 @@ describe('portable self-contained project folder (HTTP routes)', () => {
     const repoB = path.join(memberB, 'repo');
     await git(repoB, 'config', 'user.email', 'b@test.dev');
     await git(repoB, 'config', 'user.name', 'Member B');
-    const manifestB = path.join(repoB, 'Proto Projects', projectId, '.open-design', 'project.json');
+    // The project folder carries the project name, not the project id.
+    const manifestB = path.join(repoB, 'Proto Projects', 'Team Project v1', '.open-design', 'project.json');
     const manifestData = JSON.parse(await readFile(manifestB, 'utf8'));
     manifestData.name = 'Team Project v2 (renamed by B)';
     await writeFile(manifestB, JSON.stringify(manifestData, null, 2), 'utf8');

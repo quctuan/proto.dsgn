@@ -69,7 +69,7 @@ import { followCloudLink } from './cloud-navigation';
 import { AccountMenu } from './account-menu';
 import { MemberAvatar } from './member-avatar';
 import { Button as ArcButton } from './arc/button';
-import { AgentComposer, type ComposerOptions, type ElementMention } from './agent-composer';
+import { AgentComposer, type ComposerOptions, type ComposerSkill, type ElementMention } from './agent-composer';
 import { BackgroundAgents, usePageApproval } from './agent-activity';
 import { AgentActivity, AgentReply } from './agent-reply';
 import { AgentChainOfThought, AgentCheckpoint, mergeAgentTrace, type AgentTraceStep } from './ai-agent-timeline';
@@ -87,6 +87,9 @@ import { ExportMenu } from './export-menu';
 import { VersionHistoryMenu, type Revision } from './version-history';
 import { WorkbenchPageSwitcher } from './workbench-page-switcher';
 import { PreviewModes, InspectBar, type PreviewMode } from './preview-modes';
+import { PreviewEmptyWorkspace } from './preview-empty-workspace';
+import { bundleScreen } from './bundle-screen';
+import { applyReactInitialScreen } from './react-virtual-screens';
 import { DropdownContent, DropdownMenu, menuStyles } from './proto-menu';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
 import { HashIcon } from '@phosphor-icons/react/dist/ssr/Hash';
@@ -187,6 +190,7 @@ export function Workbench({
 }) {
   const cloud = source?.cloud;
   const [designSystemId, setDesignSystemId] = useState(source?.designSystemId);
+  const [selectedSkill, setSelectedSkill] = useState<ComposerSkill | null>(null);
   const projectKey = source?.id ?? 'atlas';
   const projectTitle = source?.title ?? 'Atlas Field Guide';
   const legacyInputs = useMemo<WorkbenchPageLegacyInputs>(() => ({
@@ -325,12 +329,13 @@ export function Workbench({
   const files = snapshot?.files ?? emptyFiles;
   const isAtlasPage = projectKey === 'atlas' && (pageId === pageIndex?.legacyPageId || pageShell.legacy);
   const screenModel = useMemo(() => workbenchPageScreens(snapshot, isAtlasPage), [snapshot, isAtlasPage]);
-  const { entryKey: startScreen, file: fileForScreen, name: nameForScreen, resolve: resolveScreen } = screenModel;
+  const { entryKey: startScreen, file: fileForScreen, name: nameForScreen, resolve: resolveScreen, virtualScreen: virtualScreenFor, virtualScreenIds } = screenModel;
   const screens = useMemo(() => screenModel.screens.map(item => item.key), [screenModel]);
   const screen = screenChoice?.scopeKey === scopeKey && screens.includes(screenChoice.screen) ? screenChoice.screen : startScreen;
   const setScreen = (key: Screen) => setScreenChoice({ scopeKey, screen: key });
   const currentFile = fileForScreen(screen);
   const currentScreen = resolveScreen(screen);
+  const currentVirtualScreen = virtualScreenFor(screen);
   const legacyPageId = pageIndex?.legacyPageId ?? (pageShell.legacy ? pageId ?? undefined : undefined);
   const legacyBase = useLegacyPagePreviewBase(!cloud && pageId === legacyPageId ? source?.id : undefined,
     pageHistory?.[0]?.snapshot.entryFile);
@@ -370,13 +375,23 @@ export function Workbench({
     id: item.id, label: nameForScreen(item.key), width: 900, height: 600,
   })), [screenModel, nameForScreen]);
   const renderFlowScreen = useCallback((item: FlowScreen) => {
-    const key = screenModel.screens.find(candidate => candidate.id === item.id)?.key;
-    return key ? renderPageKey(key, true) : '';
+    const match = screenModel.screens.find(candidate => candidate.id === item.id);
+    if (!match || isReactScreenFile(match.file)) return '';
+    return renderPageKey(match.key, true);
   }, [screenModel, renderPageKey]);
+  const renderAsyncFlowScreen = useCallback(async (item: FlowScreen) => {
+    const match = screenModel.screens.find(candidate => candidate.id === item.id);
+    if (!match || !isReactScreenFile(match.file)) return undefined;
+    return bundleScreen(files, match.file, {
+      virtualScreen: match.virtualScreen,
+      knownScreenIds: screenModel.virtualScreenIds,
+    });
+  }, [screenModel, files]);
   const identifyFrame = useCallback((key: Screen) => ({
     frameId: key, screenId: resolveScreen(key)?.id ?? key, file: fileForScreen(key),
     route: resolveScreen(key)?.route, label: nameForScreen(key),
-  }), [resolveScreen, fileForScreen, nameForScreen]);
+    virtualScreen: virtualScreenFor(key),
+  }), [resolveScreen, fileForScreen, nameForScreen, virtualScreenFor]);
   const renderBoardFrame = useCallback((key: Screen) => isReactScreenFile(fileForScreen(key))
     ? undefined : renderPageKey(key, true), [fileForScreen, renderPageKey]);
   const nextDevice = viewportPreset(device);
@@ -2211,7 +2226,19 @@ export function Workbench({
                   />
                   </div>
           </>}
-          {!cloud && <ProjectResources onLink={setDesignSystemId} key={projectKey} projectId={projectKey} readOnly={readOnly} />}
+          {!cloud && (
+            <ProjectResources
+              onLink={setDesignSystemId}
+              activeSkillId={selectedSkill?.id ?? null}
+              onSelectSkill={(skill) => {
+                setSelectedSkill(skill);
+                if (skill) openAgent();
+              }}
+              key={projectKey}
+              projectId={projectKey}
+              readOnly={readOnly}
+            />
+          )}
         </aside>}
         <section className={styles.workbench} aria-label="Project workbench">
           {tab === 'Preview' && <div className={styles.toolbar}>
@@ -2221,6 +2248,7 @@ export function Workbench({
               {tabHasContent && <>
                 <IconButton label="Refresh preview" onClick={() => afterVisualEdit(() => { setFrameEpoch(frameEpoch + 1); clearSelection(); })}><RotateCw /></IconButton>
                 <PreviewRouteMenu start={startScreen} renderFrame={renderBoardFrame} files={files} fileForScreen={fileForScreen}
+                  virtualScreenFor={virtualScreenFor} knownScreenIds={virtualScreenIds}
                   current={screen} screens={screens} label={nameForScreen} onChange={navigate} />
                 <ViewportPicker current={nextDevice} label="Preview device" placement="below" onChange={setDevice} />
               </>}
@@ -2229,21 +2257,30 @@ export function Workbench({
           </div>}
 
           <div id="workbench-content" role="tabpanel" aria-labelledby={`workbench-tab-${tab}`} className={styles.content}>
-            {!tabHasContent && <div className={styles.pageState}>
-              {pageShell.error ? <>
-                <p role="alert">{pageShell.error instanceof Error ? pageShell.error.message : 'Could not load this Page.'}</p>
-                <ArcButton variant="secondary" onClick={pageShell.retry}>Retry</ArcButton>
-              </> : pageShell.notFound ? <>
-                <p>Page or revision unavailable</p>
-                <ArcButton variant="secondary" onClick={() => void navigateWorkbench({ pageId: pageIndex?.defaultPageId ?? null, revisionId: null, tab: 'Preview' }, { mode: 'replace' })}>Open default Page</ArcButton>
-              </> : pageShell.archived ? <>
-                <p>{pageShell.metadata?.name} is archived</p>
-                {pageShell.canManage && pageId && <ArcButton variant="secondary" onClick={() => void restorePage(pageId).catch(reportPageError)}>Restore</ArcButton>}
-              </> : !pageShell.ready ? <ProtoLoadingOverlay label="Opening Page…" /> : <>
-                <p role="status">{runningPageId === pageId ? 'Building this Page…' : emptyPageLabel[tab]}</p>
-                <ArcButton variant="secondary" onClick={openAgent}>Open Agent</ArcButton>
-              </>}
-            </div>}
+            {!tabHasContent && (
+              pageShell.ready && !pageShell.error && !pageShell.notFound && !pageShell.archived && tab === 'Preview' && runningPageId !== pageId ? (
+                <PreviewEmptyWorkspace
+                  pageName={pageShell.metadata?.name}
+                  onOpenAgent={openAgent}
+                />
+              ) : (
+                <div className={styles.pageState}>
+                  {pageShell.error ? <>
+                    <p role="alert">{pageShell.error instanceof Error ? pageShell.error.message : 'Could not load this Page.'}</p>
+                    <ArcButton variant="secondary" onClick={pageShell.retry}>Retry</ArcButton>
+                  </> : pageShell.notFound ? <>
+                    <p>Page or revision unavailable</p>
+                    <ArcButton variant="secondary" onClick={() => void navigateWorkbench({ pageId: pageIndex?.defaultPageId ?? null, revisionId: null, tab: 'Preview' }, { mode: 'replace' })}>Open default Page</ArcButton>
+                  </> : pageShell.archived ? <>
+                    <p>{pageShell.metadata?.name} is archived</p>
+                    {pageShell.canManage && pageId && <ArcButton variant="secondary" onClick={() => void restorePage(pageId).catch(reportPageError)}>Restore</ArcButton>}
+                  </> : !pageShell.ready ? <ProtoLoadingOverlay label="Opening Page…" /> : <>
+                    <p role="status">{runningPageId === pageId ? 'Building this Page…' : emptyPageLabel[tab]}</p>
+                    <ArcButton variant="secondary" onClick={openAgent}>Open Agent</ArcButton>
+                  </>}
+                </div>
+              )
+            )}
             {tabHasContent && tab === 'Preview' && <div className={styles.previewShell}>
               <div className={styles.previewArea} data-fixed={fixedViewport || undefined} tabIndex={fixedViewport ? 0 : undefined} role={fixedViewport ? 'region' : undefined} aria-label={fixedViewport ? 'Preview viewport' : undefined}>
               <div className={styles.previewFrame} style={fixedViewport ? { width: nextDevice.w, height: nextDevice.h } : undefined}>
@@ -2254,6 +2291,9 @@ export function Workbench({
                     entryFile={currentFile === 'src/App.tsx' && files['src/main.tsx'] ? 'src/main.tsx' : currentFile}
                     sourceFilePath={currentFile}
                     source={files[currentFile] ?? ''}
+                    bundleSource={currentVirtualScreen
+                      ? applyReactInitialScreen(files[currentFile] ?? '', currentVirtualScreen, virtualScreenIds)
+                      : undefined}
                     files={files}
                     globalCss={files['src/globals.css']}
                     tree={reactJsxTree}
@@ -2422,7 +2462,7 @@ export function Workbench({
             </div>}
 
             {tabHasContent && flowOpened && <UserFlowWorkspace active={tab === 'User Flow'} projectId={projectKey} files={[]}
-              screens={flowScreens} renderThumbnail={renderFlowScreen} openScreen={openFlowScreen}
+              screens={flowScreens} renderThumbnail={renderFlowScreen} renderAsyncThumbnail={renderAsyncFlowScreen} openScreen={openFlowScreen}
               pageAdapter={{ ...flowBinding, sourceFiles: files, openAgent }} />}
             {tabHasContent && tab === 'Screens' && <div className={styles.boardHost}>
               <ScreensBoard isolated={false} onStorageError={reportStorageError} active files={files} screens={screens}
@@ -2573,6 +2613,7 @@ export function Workbench({
               active={!collapsed && panel === 'Agent'} pageScope={pageId} canPick={Boolean(snapshot?.entryFile)} inputRef={promptRef} value={prompt} onChange={setPrompt} onSubmit={submitPrompt}
               mentions={mentions} onRemoveMention={removeMention}
               cloud={Boolean(cloud)} choice={modelChoice} agents={agents} onChoiceChange={changeModel} renderConnection={renderAgentConnection}
+              selectedSkill={selectedSkill} onSkillChange={setSelectedSkill}
               ready={agentConnection === 'ready'} runState={runState} onStop={() => pendingRun.current?.cancel.abort()}
               readOnly={!pageShell.content || pageShell.archived || Boolean(pageShell.error) || !pageShell.canManage}
               context={context} onRemoveContext={item => setContext(current => current.filter(entry => entry !== item))}

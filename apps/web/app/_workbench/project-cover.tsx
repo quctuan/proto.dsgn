@@ -19,7 +19,14 @@ async function captureCover(project: string, entry: string, signal: AbortSignal)
 
 export async function captureCoverFromFiles(files: Record<string, string>, entry: string, signal: AbortSignal) {
   const isScreen = (path: string) => /\.(?:html?|[jt]sx)$/i.test(path);
-  const screen = files && (files[entry] && isScreen(entry) ? entry : Object.keys(files).find(isScreen));
+  const isBootstrap = (path: string) => /(?:^|\/)main\.[jt]sx?$/i.test(path);
+  const screen = files && (
+    (files[entry] && isScreen(entry) && !isBootstrap(entry) ? entry : undefined)
+    ?? (files['src/App.tsx'] ? 'src/App.tsx' : undefined)
+    ?? (files['index.html'] ? 'index.html' : undefined)
+    ?? Object.keys(files).find(path => isScreen(path) && !isBootstrap(path))
+    ?? Object.keys(files).find(isScreen)
+  );
   if (!files || !screen) return;
 
   let html = files[screen]!;
@@ -65,8 +72,9 @@ export async function captureCoverFromFiles(files: Record<string, string>, entry
 
   const { exportArtifactImageDataUrl } = await import('../../src/runtime/exports');
   signal.throwIfAborted();
+  const isReact = /\.[jt]sx$/i.test(screen);
   const { dataUrl } = await exportArtifactImageDataUrl(cloudPreviewDocument(html, true), {
-    deck: false, viewport: { width: 1280, height: 640 }, timeoutMs: 8_000,
+    deck: false, viewport: { width: 1280, height: 640 }, timeoutMs: isReact ? 14_000 : 8_000,
   });
   if (!dataUrl.startsWith('data:image/png;base64,')) return;
   const image = new Image();
