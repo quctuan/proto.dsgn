@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { I18nProvider } from '../src/i18n';
 import { AnalyticsProvider } from '../src/analytics/provider';
 import { ClickEffects } from './click-effects';
+import { SystemToastHost } from './_workbench/system-toast';
 import '@excalidraw/excalidraw/index.css';
 import '../src/index.css';
 import '../src/styles/home/index.css';
@@ -71,6 +72,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <AnalyticsProvider>{children}</AnalyticsProvider>
         </I18nProvider>
         <ClickEffects />
+        <SystemToastHost />
       </body>
     </html>
   );

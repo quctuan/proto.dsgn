@@ -74,6 +74,7 @@ import { BackgroundAgents, usePageApproval } from './agent-activity';
 import { AgentActivity, AgentReply } from './agent-reply';
 import { AgentChainOfThought, AgentCheckpoint, mergeAgentTrace, type AgentTraceStep } from './ai-agent-timeline';
 import { DotMatrixLoader } from './dot-matrix-loader';
+import { showSystemToast } from './system-toast';
 import { consumeInitialProjectPrompt } from './initial-prompt-handoff';
 import { renderMarkdown } from '../../src/runtime/markdown';
 import { loadWorkbenchBoard, ScreensBoard } from './screens-board';
@@ -300,7 +301,9 @@ export function Workbench({
   const showSidebar = tab === 'Preview' && (sidebarOpen ?? !compact);
   const [spacingGuides, setSpacingGuides] = useState<SpacingGuide[]>([]);
   const [inlineEditingId, setInlineEditingId] = useState<string | null>(null);
-  const [notice, setNotice] = useState('');
+  const setNotice = useCallback((message: string) => {
+    if (message) showSystemToast(message, { tone: 'info' });
+  }, []);
   const [collaborators, setCollaborators] = useState<OnlineCollaborator[]>([]);
   const realtimeRef = useRef<ProjectRealtimeHandle | null>(null);
   const reactPreviewRef = useRef<ReactTailwindPreviewHandle>(null);
@@ -634,12 +637,6 @@ export function Workbench({
   useEffect(() => {
     realtimeRef.current?.updatePresence({ tab });
   }, [tab]);
-
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(''), 2700);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
 
   function afterVisualEdit(action: () => void, onStay?: () => void) {
     const controls = visualControls.current;
@@ -2701,7 +2698,6 @@ export function Workbench({
             <button type="button" className={styles.dialogPrimary} onClick={() => draftDecision?.resolve('save')}>Save</button>
           </div>
       </Dialog>}
-      <div className={styles.notice} role="status">{notice}</div>
     </main>
   );
 }

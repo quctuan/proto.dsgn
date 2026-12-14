@@ -34,6 +34,8 @@ import { createInterface } from 'node:readline';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { isAntigravityAuthFailureText } from '../runtimes/auth.js';
 import { listSkills } from '../skills.js';
+import { buildClaudeMcpJson, effectiveMcpAuthMode, readMcpConfig, type McpServerConfig } from '../mcp-config.js';
+import { isTokenExpired, readAllTokens } from '../mcp-tokens.js';
 import { createRunWatchdog } from '../runtimes/chat-run-lifecycle.js';
 import { parseAntigravityModels } from '../runtimes/defs/antigravity.js';
 import { sendApiError } from '../http/api-errors.js';
@@ -655,6 +657,40 @@ export function registerWorkbenchLocalRoutes(
   };
   type BridgeDeltaPatch = { text?: string; stage?: string; trace?: BridgeTraceEvent };
 
+  const buildCodexMcpConfigArgs = (
+    servers: McpServerConfig[],
+    oauthTokens: Record<string, string>,
+  ): string[] => {
+    const out: string[] = [];
+    for (const s of servers) {
+      if (!s.enabled) continue;
+      const key = s.id.replace(/[^a-zA-Z0-9_-]/g, '_');
+      if (!key) continue;
+      if (s.transport === 'stdio' && s.command) {
+        out.push('-c', `mcp_servers.${key}.command=${JSON.stringify(s.command)}`);
+        if (s.args && s.args.length > 0) {
+          out.push('-c', `mcp_servers.${key}.args=${JSON.stringify(s.args)}`);
+        }
+      } else if ((s.transport === 'http' || s.transport === 'sse') && s.url) {
+        out.push('-c', `mcp_servers.${key}.url=${JSON.stringify(s.url)}`);
+        const headers: Record<string, string> = {};
+        for (const [hk, hv] of Object.entries(s.headers ?? {})) {
+          if (typeof hv === 'string' && hv.trim() !== '') headers[hk] = hv;
+        }
+        const bearer = effectiveMcpAuthMode(s) === 'oauth' ? oauthTokens[s.id] : undefined;
+        if (bearer && !Object.keys(headers).some((k) => k.toLowerCase() === 'authorization')) {
+          headers['Authorization'] = `Bearer ${bearer}`;
+        }
+        const headerEntries = Object.entries(headers);
+        if (headerEntries.length > 0) {
+          const tomlTable = `{ ${headerEntries.map(([hk, hv]) => `${JSON.stringify(hk)} = ${JSON.stringify(hv)}`).join(', ')} }`;
+          out.push('-c', `mcp_servers.${key}.http_headers=${tomlTable}`);
+        }
+      }
+    }
+    return out;
+  };
+
   const runCodexExec = async (
     tmpDir: string,
     req: BridgeRunRequest,
@@ -662,6 +698,7 @@ export function registerWorkbenchLocalRoutes(
     overrideModel: string | null,
     state: BridgeRunState,
     onDelta: (patch: BridgeDeltaPatch) => void,
+    mcpArgs: string[] = [],
   ): Promise<{ ok: boolean; text: string; error?: string; modelNotFound?: boolean }> => {
     const args = [
       'exec',
@@ -687,6 +724,9 @@ export function registerWorkbenchLocalRoutes(
     }
     if (req.serviceTier && req.serviceTier !== 'default') {
       args.push('-c', `service_tier="${req.serviceTier.replace(/"/g, '')}"`);
+    }
+    if (mcpArgs.length > 0) {
+      args.push(...mcpArgs);
     }
     for (const img of imagePaths) {
       args.push('-i', img);
@@ -838,6 +878,7 @@ export function registerWorkbenchLocalRoutes(
     req: BridgeRunRequest,
     state: BridgeRunState,
     onDelta: (patch: BridgeDeltaPatch) => void,
+    mcpConfigPath?: string | null,
   ): Promise<{ ok: boolean; text: string; error?: string }> => {
     const args = ['-p', '--output-format', 'stream-json', '--verbose', '--setting-sources', ''];
     if (req.mode === 'Build') {
@@ -845,6 +886,9 @@ export function registerWorkbenchLocalRoutes(
     }
     if (req.model && req.model !== 'default') {
       args.push('--model', req.model);
+    }
+    if (mcpConfigPath) {
+      args.push('--mcp-config', mcpConfigPath);
     }
 
     return new Promise((resolve) => {
@@ -1239,10 +1283,31 @@ export function registerWorkbenchLocalRoutes(
             }),
           ].join('\n')
         : '';
+      const mcpConfig = await readMcpConfig(dataDir).catch(() => ({ servers: [] as McpServerConfig[] }));
+      const enabledMcpServers = mcpConfig.servers.filter((s) => s.enabled);
+      const allMcpTokens = enabledMcpServers.length > 0
+        ? await readAllTokens(dataDir).catch(() => ({} as Record<string, { accessToken: string; expiresAt?: number }>))
+        : {};
+      const oauthTokens: Record<string, string> = {};
+      for (const [id, tok] of Object.entries(allMcpTokens)) {
+        if (tok?.accessToken && !isTokenExpired(tok as Parameters<typeof isTokenExpired>[0])) {
+          oauthTokens[id] = tok.accessToken;
+        }
+      }
+      const connectedMcpServers = enabledMcpServers.filter((s) =>
+        s.transport === 'stdio'
+          || Boolean(oauthTokens[s.id])
+          || Boolean(s.headers && Object.keys(s.headers).some((k) => k.toLowerCase() === 'authorization' && s.headers?.[k]?.trim())),
+      );
+      const mcpCatalogHint = connectedMcpServers.length > 0
+        ? `Connected MCP connectors available via your MCP tools: ${connectedMcpServers.map((s) => `${s.label || s.id} (${s.id})`).join(', ')}. Use their MCP tools directly when the user asks to search, reference, or pull UI patterns, screens, notes, or issues from them.`
+        : '';
+
       const effectivePrompt = [
         req.page && workbenchPageRunGuidance(req.page.base, req.mode),
         workspaceHint,
         skillsCatalogHint,
+        mcpCatalogHint,
         req.prompt,
         attachmentRefs.length > 0 && `Attached files saved in workspace: ${attachmentRefs.join(', ')}. Inspect them as reference material.`,
       ].filter(Boolean).join('\n\n');
@@ -1252,13 +1317,24 @@ export function registerWorkbenchLocalRoutes(
 
       let outcome: { ok: boolean; text: string; error?: string; modelNotFound?: boolean };
       if (req.agentId === 'codex') {
-        outcome = await runCodexExec(tmpDir, effectiveReq, imagePaths, req.model ?? null, runState, onDelta);
+        const codexMcpArgs = buildCodexMcpConfigArgs(connectedMcpServers, oauthTokens);
+        outcome = await runCodexExec(tmpDir, effectiveReq, imagePaths, req.model ?? null, runState, onDelta, codexMcpArgs);
         if (!req.page && !outcome.ok && outcome.modelNotFound && req.model && !runState.canceled) {
           onDelta({ stage: 'Retrying with default ChatGPT Codex model…' });
-          outcome = await runCodexExec(tmpDir, effectiveReq, imagePaths, null, runState, onDelta);
+          outcome = await runCodexExec(tmpDir, effectiveReq, imagePaths, null, runState, onDelta, codexMcpArgs);
         }
       } else if (req.agentId === 'claude') {
-        outcome = await runClaudeExec(tmpDir, effectiveReq, runState, onDelta);
+        let claudeMcpPath: string | null = null;
+        try {
+          const claudeMcpJson = buildClaudeMcpJson(connectedMcpServers, oauthTokens);
+          if (claudeMcpJson) {
+            claudeMcpPath = path.join(tmpdir(), `proto-mcp-${randomUUID()}.json`);
+            await writeFile(claudeMcpPath, JSON.stringify(claudeMcpJson, null, 2), 'utf8');
+          }
+          outcome = await runClaudeExec(tmpDir, effectiveReq, runState, onDelta, claudeMcpPath);
+        } finally {
+          if (claudeMcpPath) await rm(claudeMcpPath, { force: true }).catch(() => {});
+        }
       } else {
         outcome = await runAntigravityExec(tmpDir, effectiveReq, runState, onDelta);
       }

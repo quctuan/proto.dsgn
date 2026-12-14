@@ -162,7 +162,7 @@ function sanitizeMcpAuthMode(raw: unknown): McpAuthMode | undefined {
     : undefined;
 }
 
-function effectiveMcpAuthMode(server: McpServerConfig): McpAuthMode {
+export function effectiveMcpAuthMode(server: McpServerConfig): McpAuthMode {
   if (server.transport !== 'http' && server.transport !== 'sse') return 'none';
   return server.authMode ?? inferMcpAuthModeForUrl(server.url);
 }

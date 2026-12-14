@@ -15,6 +15,7 @@ import {
   type McpServerConfig,
 } from '../../src/state/mcp';
 import ui from './proto-ui.module.css';
+import { showSystemToast } from './system-toast';
 import styles from './mcp-connectors-panel.module.css';
 
 export interface FeaturedConnector {
@@ -124,8 +125,6 @@ export function McpConnectorsPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
   const [loading, setLoading] = useState(true);
   const [connectingId, setConnectingId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  const [status, setStatus] = useState('');
   const [pendingAuth, setPendingAuth] = useState<{ label: string; url: string } | null>(null);
 
   const pollTimer = useRef<number | null>(null);
@@ -156,7 +155,7 @@ export function McpConnectorsPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
     setLoading(true);
     const data = await fetchMcpServers();
     if (!data) {
-      setError('Could not load MCP connectors from the local daemon.');
+      showSystemToast('Could not load MCP connectors from the local daemon.', { tone: 'error' });
       setLoading(false);
       return;
     }
@@ -184,15 +183,15 @@ export function McpConnectorsPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
         const data = event.data as McpOAuthPostMessage | null;
         if (!data || data.type !== 'mcp-oauth') return;
         if (data.ok && data.serverId) {
+          const matched = FEATURED_CONNECTORS.find((c) => c.id === data.serverId);
           setConnectedIds((prev) => ({ ...prev, [data.serverId!]: true }));
           setConnectingId((curr) => (curr === data.serverId ? null : curr));
           setPendingAuth(null);
-          setStatus(`Connected to ${data.serverId}.`);
-          setError('');
+          showSystemToast(`Connected to ${matched?.label ?? data.serverId}.`, { tone: 'success' });
         } else if (!data.ok && data.message) {
           setConnectingId(null);
           setPendingAuth(null);
-          setError(data.message);
+          showSystemToast(data.message, { tone: 'error' });
         }
       };
     } catch {
@@ -205,8 +204,6 @@ export function McpConnectorsPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
 
   async function connectFeatured(connector: FeaturedConnector) {
     if (connectingId || busyId) return;
-    setError('');
-    setStatus('');
     setPendingAuth(null);
     setConnectingId(connector.id);
     // Pre-open a tab synchronously inside the click gesture so Safari/Chrome
@@ -257,7 +254,7 @@ export function McpConnectorsPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
       } else {
         popup?.close();
       }
-      setStatus(`Finish signing in to ${connector.label} in the browser window.`);
+      showSystemToast(`Finish signing in to ${connector.label} in the browser window.`, { tone: 'info' });
 
       if (pollTimer.current !== null) window.clearInterval(pollTimer.current);
       const startedAt = Date.now();
@@ -273,8 +270,7 @@ export function McpConnectorsPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
             setConnectedIds((prev) => ({ ...prev, [serverId]: true }));
             setConnectingId(null);
             setPendingAuth(null);
-            setStatus(`Connected to ${connector.label}.`);
-            setError('');
+            showSystemToast(`Connected to ${connector.label}.`, { tone: 'success' });
           }
         });
       }, 2000);
@@ -282,15 +278,16 @@ export function McpConnectorsPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
       popup?.close();
       setConnectingId(null);
       setPendingAuth(null);
-      setError(cause instanceof Error ? cause.message : `Could not connect to ${connector.label}.`);
+      showSystemToast(
+        cause instanceof Error ? cause.message : `Could not connect to ${connector.label}.`,
+        { tone: 'error' },
+      );
     }
   }
 
   async function disconnectServer(serverId: string, label: string) {
     if (busyId) return;
     setBusyId(serverId);
-    setError('');
-    setStatus('');
     setPendingAuth(null);
     try {
       await disconnectMcpOAuth(serverId);
@@ -298,9 +295,12 @@ export function McpConnectorsPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
       const saved = await saveMcpServers(nextServers);
       if (saved) setServers(saved.servers);
       setConnectedIds((prev) => ({ ...prev, [serverId]: false }));
-      setStatus(`Disconnected ${label}.`);
+      showSystemToast(`Disconnected ${label}.`, { tone: 'info' });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : `Could not disconnect ${label}.`);
+      showSystemToast(
+        cause instanceof Error ? cause.message : `Could not disconnect ${label}.`,
+        { tone: 'error' },
+      );
     } finally {
       setBusyId(null);
     }
@@ -308,21 +308,18 @@ export function McpConnectorsPanel({ onDirtyChange }: { onDirtyChange?: (dirty: 
 
   return (
     <div className={styles.panel}>
-      {error && <p className={styles.error} role="alert">{error}</p>}
-      {status && (
-        <div className={styles.status} role="status">
-          <span>{status}</span>
-          {pendingAuth && (
-            <a
-              href={pendingAuth.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={styles.authLink}
-            >
-              <span>Open {pendingAuth.label}</span>
-              <ArrowSquareOutIcon size={13} aria-hidden="true" />
-            </a>
-          )}
+      {pendingAuth && (
+        <div className={styles.status}>
+          <span>Waiting for {pendingAuth.label} sign-in…</span>
+          <a
+            href={pendingAuth.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={styles.authLink}
+          >
+            <span>Open {pendingAuth.label}</span>
+            <ArrowSquareOutIcon size={13} aria-hidden="true" />
+          </a>
         </div>
       )}
 

@@ -16,6 +16,7 @@ import {
 import { getProject, patchProject } from '../../src/state/projects';
 import type { ComposerSkill } from './agent-composer';
 import { ResourceDialog, type Resource } from './resource-dialog';
+import { showSystemToast } from './system-toast';
 import ui from './proto-ui.module.css';
 import styles from './project-resources.module.css';
 
@@ -58,9 +59,7 @@ export function ProjectResources({
   const deleteDialogTitleId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
-  const [status, setStatus] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [error, setError] = useState('');
 
   const loadSkillsList = useCallback(async () => {
     try {
@@ -84,7 +83,7 @@ export function ProjectResources({
         : [];
       setSystems(nextSystems);
       setSkills(skillList);
-      if (!result.ok) setError('Could not load the design system catalog.');
+      if (!result.ok) showSystemToast('Could not load the design system catalog.', { tone: 'error' });
       if (project?.designSystemId) {
         const matched = nextSystems.find(item => item.id === project.designSystemId)
           ?? { id: project.designSystemId, title: project.designSystemId };
@@ -129,23 +128,22 @@ export function ProjectResources({
     if (projectId === 'atlas' && !readOnly) {
       setLinked(system);
       onLink?.(system?.id ?? null);
-      setStatus(system ? 'Linked for this demo session.' : '');
+      if (system) showSystemToast('Linked for this demo session.', { tone: 'info' });
       return;
     }
     if (readOnly) {
-      setError('Open a saved project to link a design system.');
+      showSystemToast('Open a saved project to link a design system.', { tone: 'error' });
       return;
     }
     setSavingId(system?.id ?? 'none');
-    setError('');
     try {
       const updated = await patchProject(projectId, { designSystemId: system?.id ?? null });
       if (!updated) throw new Error('unavailable');
       onLink?.(system?.id ?? null);
       setLinked(system);
-      setStatus('');
+      showSystemToast(system ? `Linked ${system.title}.` : 'Unlinked design system.', { tone: 'success' });
     } catch {
-      setError('Could not update the link. Select the design system to retry.');
+      showSystemToast('Could not update the link. Select the design system to retry.', { tone: 'error' });
     } finally {
       setSavingId(null);
     }
@@ -154,7 +152,6 @@ export function ProjectResources({
   async function confirmDelete() {
     if (!pendingDelete || deleting) return;
     setDeleting(true);
-    setError('');
     try {
       if (pendingDelete.kind === 'design') {
         const deleted = await deleteDesignSystemDraft(pendingDelete.id);
@@ -167,7 +164,7 @@ export function ProjectResources({
           setLinked(null);
           onLink?.(null);
         }
-        setStatus(`"${pendingDelete.label}" deleted.`);
+        showSystemToast(`"${pendingDelete.label}" deleted.`, { tone: 'success' });
       } else {
         const result = await deleteSkill(pendingDelete.id);
         if ('error' in result) throw new Error(result.error.message || `Could not delete "${pendingDelete.label}".`);
@@ -175,11 +172,11 @@ export function ProjectResources({
         if (activeSkillId === pendingDelete.id) {
           onSelectSkill?.(null);
         }
-        setStatus(`"${pendingDelete.label}" deleted.`);
+        showSystemToast(`"${pendingDelete.label}" deleted.`, { tone: 'success' });
       }
       setPendingDelete(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Delete failed. Try again.');
+      showSystemToast(cause instanceof Error ? cause.message : 'Delete failed. Try again.', { tone: 'error' });
       setPendingDelete(null);
     } finally {
       setDeleting(false);
@@ -210,16 +207,15 @@ export function ProjectResources({
       {dialog && <ResourceDialog kind={dialog} canLink
         onClose={() => { setDialog(null); trigger.current?.focus(); }}
         onSkill={async name => {
-          setError('');
           const nextList = await loadSkillsList();
           setSkills(nextList);
           const added = nextList.find(item => item.name === name || item.id === name);
           if (added) onSelectSkill?.(added);
-          setStatus(name + ' added and ready for the agent.');
+          showSystemToast(name + ' added and ready for the agent.', { tone: 'success' });
         }}
         onImported={async system => {
           setSystems(previous => [{ ...system, source: 'user' }, ...(previous ?? []).filter(item => item.id !== system.id)]);
-          setStatus(system.title + ' imported.');
+          showSystemToast(system.title + ' imported.', { tone: 'success' });
           await link(system);
         }} />}
       {pendingDelete && (
@@ -261,7 +257,6 @@ export function ProjectResources({
         </dialog>
       )}
       {expanded && <div id={listId} className={styles.body}>
-        {status && <p role="status" className={styles.hint}>{status}</p>}
         {linked ? (
           <div className={styles.linkedRow}>
             <PaletteIcon size={14} aria-hidden="true" className={styles.linkedIcon} />
@@ -287,8 +282,6 @@ export function ProjectResources({
         {!readOnly && <button type="button" className={styles.action} onClick={() => setDialog('skill')}>
           <BookOpenIcon size={15} />Add skill
         </button>}
-
-        {error && <p className={styles.error} role="alert">{error}</p>}
 
         <details className={styles.dsBlock}>
           <summary className={styles.dsLabel}>Design systems{systems ? ' (' + systems.length + ')' : ''}</summary>
