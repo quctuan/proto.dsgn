@@ -162,6 +162,8 @@ export interface ProjectConversationsSnapshot {
 - **Settings UI:** locations inside a Git worktree show branch/ahead/behind/dirty summary with **Pull latest** / **Push to Git** actions, and refresh their status after each operation.
 - **Moving an existing project into a location (`POST /api/projects/:id/working-dir`):** when the rebind target is exactly `<configured location>/<projectId>`, the project is relabelled `importedFrom: 'project-location'` with that location id and its `.open-design/` snapshot is materialized into the folder immediately — so a built-in (or other-location) project moved into the team's Git folder keeps full portable sync instead of degrading to a plain `folder` import.
 
+- **First-run flow (team member):** clone the shared repo → open Proto → choose **Local AI** → at the top of the local setup step, **Choose folder…** picks the repo's `Proto Projects/` folder (native dialog), which immediately becomes a configured Project Location *and* the default (`PUT /api/project-locations` + `defaultProjectLocationId`, then a scan) → choose the local Agent → Continue into the app. Going into Settings to register/make-default is no longer part of first run; skipping the picker keeps the previous default behaviour. Existing users (onboarding already completed) are unaffected — the chooser only renders inside the onboarding local-runtime step.
+
 ### 6. Dual-Track Surface Exposure (UI + CLI)
 - **Web UI (`Settings → Project locations`):** Adds a **Rescan** button (`ProjectLocationsSection.tsx`) alongside **Add folder…** to scan configured locations (including built-in) on demand and refresh the project list.
 - **CLI (`od project locations …`):**

@@ -494,6 +494,11 @@ export const zhCN: Dict = {
   "settings.onboardingRecommended": "推荐",
   "settings.onboardingAmrCloudOfficialBadge": "官方",
   "settings.onboardingLocalTitle": "本地 Agent",
+  "settings.onboardingFolderTitle": "选择你的项目文件夹",
+  "settings.onboardingFolderBody": "选择你刚克隆的团队仓库中的文件夹。Proto 会将所有项目保存在这里，团队的项目也会立即出现。",
+  "settings.onboardingFolderChoose": "选择文件夹…",
+  "settings.onboardingFolderSaved": "项目将保存到 {path}",
+  "settings.onboardingFolderError": "无法使用该文件夹。请选择其他文件夹或继续使用默认文件夹。",
   "settings.onboardingLocalBody":
     "使用 Claude Code、Codex、Cursor、OpenCode、Kimi、Qwen、Hermes、Kiro 等。",
   "settings.onboardingLocalAction": "打开 CLI 设置",

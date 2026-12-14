@@ -2658,6 +2658,14 @@ function OnboardingView({
   const t = useT();
   const analytics = useAnalytics();
   const [step, setStep] = useState(0);
+  // Projects folder, shown above the agent picker on the local setup step:
+  // the folder picked here (typically `Proto Projects/` inside the team Git
+  // repo just cloned) becomes a configured Project Location AND the default,
+  // so new projects land there and the whole first-run flow is:
+  // folder → local agent → app. No Settings detour.
+  const [folderPath, setFolderPath] = useState<string | null>(null);
+  const [folderBusy, setFolderBusy] = useState(false);
+  const [folderError, setFolderError] = useState(false);
   const [runtime, setRuntime] = useState<'amr' | 'local' | 'byok' | null>(null);
   const [apiKeyVisible, setApiKeyVisible] = useState(false);
   const [cliScanStatus, setCliScanStatus] = useState<'idle' | 'scanning' | 'done'>('idle');
@@ -3279,6 +3287,52 @@ function OnboardingView({
       }, 110 * (index + 1));
       agentRevealTimersRef.current.push(timer);
     });
+  }
+
+  async function chooseProjectsFolder(): Promise<void> {
+    setFolderBusy(true);
+    setFolderError(false);
+    try {
+      const picked = await openProjectLocationFolderDialog();
+      if (!picked) return;
+      const normalize = (p: string) => p.replace(/[\\/]+$/, '');
+      const current = await fetchProjectLocations();
+      const external = current.filter((loc) => !loc.builtIn);
+      const existing = external.find((loc) => normalize(loc.path) === normalize(picked));
+      let locationId = existing?.id ?? null;
+      if (!existing) {
+        const saved = await updateProjectLocations([
+          ...external.map((loc) => ({ id: loc.id, name: loc.name, path: loc.path })),
+          { path: picked },
+        ]);
+        if (!saved) {
+          setFolderError(true);
+          return;
+        }
+        locationId =
+          saved.find((loc) => !loc.builtIn && normalize(loc.path) === normalize(picked))?.id ??
+          null;
+      }
+      if (locationId) {
+        try {
+          await fetch('/api/app-config', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ defaultProjectLocationId: locationId }),
+          });
+        } catch {
+          // The local persist below carries the same choice; the daemon
+          // read-back ratchet converges on the next config load.
+        }
+        void onConfigPersist({ ...config, defaultProjectLocationId: locationId });
+      }
+      await scanProjectLocations({ includeBuiltIn: true }).catch(() => null);
+      setFolderPath(picked);
+    } catch {
+      setFolderError(true);
+    } finally {
+      setFolderBusy(false);
+    }
   }
 
   function handleBackWithTracking(): void {
@@ -4261,6 +4315,32 @@ function OnboardingView({
               }
             />
             <div className="onboarding-view__runtime-stack">
+              {runtime === 'local' ? (
+                <div className="onboarding-view__setup-panel">
+                  <p>
+                    <strong>{t('settings.onboardingFolderTitle')}</strong>
+                  </p>
+                  <p>{t('settings.onboardingFolderBody')}</p>
+                  <Button
+                    variant="subtle"
+                    onClick={() => void chooseProjectsFolder()}
+                    disabled={folderBusy}
+                  >
+                    <Icon name="folder" size={16} />
+                    <span>{t('settings.onboardingFolderChoose')}</span>
+                  </Button>
+                  {folderPath ? (
+                    <p role="status">
+                      {t('settings.onboardingFolderSaved', { path: folderPath })}
+                    </p>
+                  ) : null}
+                  {folderError ? (
+                    <p role="alert" className="onboarding-cloud__error">
+                      {t('settings.onboardingFolderError')}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
               {runtime === 'local' ? (
                 <OnboardingCliSetupPanel
                   agents={visibleAgents}

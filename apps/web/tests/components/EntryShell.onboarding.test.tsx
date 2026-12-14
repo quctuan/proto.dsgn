@@ -916,6 +916,95 @@ describe('EntryShell onboarding OpenDesign AMR runtime', () => {
     expect(props.onAgentChange).toHaveBeenCalledWith('amr');
   });
 
+  it('asks for the projects folder before the Local Agent step and makes it the default location', async () => {
+    const teamPath = '/home/u/proto-team-projects/Proto Projects';
+    const putLocationBodies: Array<{ locations: Array<{ id?: string; path: string }> }> = [];
+    const putAppConfigBodies: Array<Record<string, unknown>> = [];
+    let scanCalls = 0;
+    const fetchMock = vi.fn(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/api/integrations/vela/status')) {
+        return jsonResponse({
+          loggedIn: true,
+          profile: 'prod',
+          configPath: '/x',
+          user: { id: 'u', email: 'user@example.com' },
+        });
+      }
+      if (url.endsWith('/api/project-locations') && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as { locations: Array<{ id?: string; path: string }> };
+        putLocationBodies.push(body);
+        return jsonResponse({
+          locations: [
+            { id: 'default', name: 'OpenDesign projects', path: '/data/projects', builtIn: true },
+            { id: 'loc_docs', name: 'Proto Projects', path: '/home/u/Documents/Proto Projects' },
+            { id: 'loc_team_1', name: 'Proto Projects', path: teamPath },
+          ],
+        });
+      }
+      if (url.endsWith('/api/project-locations') && !init?.method) {
+        return jsonResponse({
+          locations: [
+            { id: 'default', name: 'OpenDesign projects', path: '/data/projects', builtIn: true },
+            { id: 'loc_docs', name: 'Proto Projects', path: '/home/u/Documents/Proto Projects' },
+          ],
+        });
+      }
+      if (url.endsWith('/api/app-config') && init?.method === 'PUT') {
+        putAppConfigBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return jsonResponse({ config: {} });
+      }
+      if (url.endsWith('/api/dialog/open-folder') && init?.method === 'POST') {
+        return jsonResponse({ path: teamPath });
+      }
+      if (url.endsWith('/api/project-locations/scan') && init?.method === 'POST') {
+        scanCalls += 1;
+        return jsonResponse({ scanned: 1, imported: [{ id: 'p1' }], existing: [], skipped: [] });
+      }
+      if (url.endsWith('/api/test/connection') && init?.method === 'POST') {
+        return jsonResponse({
+          ok: true,
+          kind: 'success',
+          latencyMs: 5,
+          model: 'sonnet',
+          agentName: 'Claude Code',
+          detail: 'ok',
+        });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    globalThis.fetch = fetchMock as typeof fetch;
+    const props = renderOnboarding({
+      config: baseConfig({
+        agentId: 'claude-code',
+        agentModels: { 'claude-code': { model: 'sonnet' } },
+        defaultProjectLocationId: 'loc_docs',
+      }),
+    });
+
+    // Folder first...
+    fireEvent.click(await screen.findByRole('button', { name: /^Local AI$/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Choose folder/i }));
+    const savedStatus = await screen.findByRole('status');
+    expect(savedStatus.textContent).toContain(teamPath);
+
+    // ...then pick the Local Agent on the same screen, then into the app.
+    expect(await screen.findByText('Local CLI')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Continue$/i }));
+    await waitFor(() => {
+      expect(props.onCompleteOnboarding).toHaveBeenCalledTimes(1);
+    });
+
+    expect(putLocationBodies[0]?.locations.map((loc) => loc.path)).toContain(teamPath);
+    expect(putAppConfigBodies).toContainEqual(
+      expect.objectContaining({ defaultProjectLocationId: 'loc_team_1' }),
+    );
+    expect(scanCalls).toBeGreaterThan(0);
+    expect(props.onConfigPersist).toHaveBeenCalledWith(
+      expect.objectContaining({ defaultProjectLocationId: 'loc_team_1' }),
+    );
+  });
+
   it('tests Local Agent on Continue, stays on failure, and retries on the next click', async () => {
     let testCalls = 0;
     const fetchMock = vi.fn(async (input, init) => {

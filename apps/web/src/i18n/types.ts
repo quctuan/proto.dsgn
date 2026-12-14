@@ -390,6 +390,11 @@ export interface Dict {
   'settings.onboardingRecommended': string;
   'settings.onboardingAmrCloudOfficialBadge': string;
   'settings.onboardingLocalTitle': string;
+  'settings.onboardingFolderTitle': string;
+  'settings.onboardingFolderBody': string;
+  'settings.onboardingFolderChoose': string;
+  'settings.onboardingFolderSaved': string;
+  'settings.onboardingFolderError': string;
   'settings.onboardingLocalBody': string;
   'settings.onboardingLocalAction': string;
   'settings.onboardingCliScanHint': string;

@@ -497,6 +497,11 @@ export const zhTW: Dict = {
   "settings.onboardingRecommended": "推薦",
   "settings.onboardingAmrCloudOfficialBadge": "官方",
   "settings.onboardingLocalTitle": "本機 Agent",
+  "settings.onboardingFolderTitle": "選擇你的專案資料夾",
+  "settings.onboardingFolderBody": "選擇你剛複製的團隊存放庫中的資料夾。Proto 會將所有專案保存在這裡，團隊的專案也會立即出現。",
+  "settings.onboardingFolderChoose": "選擇資料夾…",
+  "settings.onboardingFolderSaved": "專案將儲存到 {path}",
+  "settings.onboardingFolderError": "無法使用該資料夾。請選擇其他資料夾或繼續使用預設資料夾。",
   "settings.onboardingLocalBody":
     "使用 Claude Code、Codex、Cursor、OpenCode、Kimi、Qwen、Hermes、Kiro 等。",
   "settings.onboardingLocalAction": "開啟 CLI 設定",
