@@ -100,25 +100,35 @@ type ComponentSignal = {
 };
 
 const IGNORED_DIRS = new Set([
+  '.cache',
   '.git',
   '.hg',
   '.next',
   '.nuxt',
   '.od',
   '.tmp',
+  '_cacache',
   'build',
   'coverage',
   'dist',
   'node_modules',
   'out',
   'target',
+  'vendor',
 ]);
 
 const STYLE_EXTENSIONS = new Set(['.css', '.scss', '.sass', '.less']);
 const COMPONENT_EXTENSIONS = new Set(['.tsx', '.jsx', '.vue', '.svelte']);
 const ASSET_EXTENSIONS = new Set(['.svg', '.png', '.jpg', '.jpeg', '.webp', '.ico']);
 const FONT_EXTENSIONS = new Set(['.woff', '.woff2', '.ttf', '.otf']);
-const COMPONENT_NAMES = ['Button', 'Input', 'Card', 'Nav', 'Navbar', 'Sidebar'];
+const COMPONENT_NAMES = [
+  'Button', 'Input', 'Textarea', 'Select', 'Checkbox', 'Radio', 'Switch', 'Toggle',
+  'Badge', 'Tag', 'Chip', 'Card', 'Modal', 'Dialog', 'Drawer', 'Sheet',
+  'Tabs', 'Accordion', 'Table', 'List', 'Avatar', 'Alert', 'Banner', 'Toast',
+  'Tooltip', 'Popover', 'Dropdown', 'Menu', 'Nav', 'Navbar', 'Sidebar',
+  'Header', 'Footer', 'Breadcrumb', 'Pagination', 'Progress', 'Skeleton',
+  'Spinner', 'Slider', 'Stepper', 'Form', 'Field', 'Search', 'Divider',
+];
 export async function importLocalDesignSystemProject(
   sourceRootInput: string,
   userDesignSystemsRoot: string,
@@ -213,10 +223,10 @@ async function scanProject(sourceRoot: string): Promise<ProjectScan> {
   ]);
   const styleFiles = files
     .filter((file) => STYLE_EXTENSIONS.has(path.extname(file.absPath).toLowerCase()))
-    .slice(0, 80);
+    .slice(0, 120);
   const cssVariables = (await Promise.all(styleFiles.map((file) => readCssVariables(file.absPath, file.relPath))))
     .flat()
-    .slice(0, 80);
+    .slice(0, 240);
   return {
     sourceRoot,
     packageName: packageJson.name,
@@ -270,7 +280,13 @@ async function readReadme(sourceRoot: string): Promise<string | undefined> {
 async function walkProject(sourceRoot: string): Promise<Array<{ absPath: string; relPath: string; size: number }>> {
   const out: Array<{ absPath: string; relPath: string; size: number }> = [];
   const queue = [sourceRoot];
-  while (queue.length > 0 && out.length < 900) {
+  const relevantExt = new Set([
+    ...STYLE_EXTENSIONS,
+    ...COMPONENT_EXTENSIONS,
+    ...FONT_EXTENSIONS,
+    '.ts', '.js', '.mjs', '.cjs', '.json', '.md', '.html', '.svg',
+  ]);
+  while (queue.length > 0 && out.length < 3000) {
     const current = queue.shift()!;
     let entries = [];
     try {
@@ -287,6 +303,10 @@ async function walkProject(sourceRoot: string): Promise<Array<{ absPath: string;
         continue;
       }
       if (!entry.isFile()) continue;
+      const ext = path.extname(entry.name).toLowerCase();
+      const isNamedAsset = ASSET_EXTENSIONS.has(ext)
+        && /(logo|icon|favicon|mark|brand|avatar)/i.test(entry.name);
+      if (!relevantExt.has(ext) && !isNamedAsset) continue;
       try {
         const info = await stat(absPath);
         if (info.size > 512 * 1024) continue;
@@ -355,13 +375,21 @@ function findComponentSignals(files: ProjectFile[]): ComponentSignal[] {
   const found = new Map<string, ComponentSignal>();
   for (const file of files) {
     if (!COMPONENT_EXTENSIONS.has(path.extname(file.relPath).toLowerCase())) continue;
+    const rel = normalizeRel(file.relPath);
     const basename = path.basename(file.relPath).replace(/\.[^.]+$/, '');
+    if (/^(index|main|app|layout|page|_app|_document)$/i.test(basename) || /\.(test|spec|stories)$/i.test(basename)) {
+      continue;
+    }
     const component = COMPONENT_NAMES.find((name) => basename.toLowerCase().includes(name.toLowerCase()));
     if (component && !found.has(component)) {
-      found.set(component, { name: component, relPath: normalizeRel(file.relPath), absPath: file.absPath, size: file.size });
+      found.set(component, { name: component, relPath: rel, absPath: file.absPath, size: file.size });
+      continue;
+    }
+    if (/(?:^|\/)(?:components|ui|primitives)\//i.test(rel) && !found.has(basename)) {
+      found.set(basename, { name: basename, relPath: rel, absPath: file.absPath, size: file.size });
     }
   }
-  return Array.from(found.values()).slice(0, 10);
+  return Array.from(found.values()).slice(0, 24);
 }
 
 function findFonts(sourceRoot: string, files: ProjectFile[]): FileCandidate[] {
