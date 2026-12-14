@@ -33,6 +33,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { isAntigravityAuthFailureText } from '../runtimes/auth.js';
+import { listSkills } from '../skills.js';
 import { createRunWatchdog } from '../runtimes/chat-run-lifecycle.js';
 import { parseAntigravityModels } from '../runtimes/defs/antigravity.js';
 import { sendApiError } from '../http/api-errors.js';
@@ -1222,9 +1223,21 @@ export function registerWorkbenchLocalRoutes(
       const workspaceHint = stagedPaths.length > 0
         ? `Workspace files already staged in current directory (${stagedPaths.length}): ${stagedPaths.join(', ')}. Read only the files you need and apply changes directly without running redundant directory scans or shell checks.${localDirHint}`
         : `Current workspace directory is empty. Create the requested files directly without running redundant shell scans.${localDirHint}`;
+      const userSkills = await listSkills([path.join(dataDir, 'skills')]).catch(() => []);
+      const skillsCatalogHint = userSkills.length > 0
+        ? [
+            'Available skills (auto-discover — read a skill’s SKILL.md ONLY when the user’s request clearly matches it; skip unrelated skills):',
+            ...userSkills.map((skill) => {
+              const desc = (skill.description || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+              const skillFile = path.join(skill.dir, 'SKILL.md');
+              return `- ${skill.name} (${skillFile})${desc ? `: ${desc}` : ''}`;
+            }),
+          ].join('\n')
+        : '';
       const effectivePrompt = [
         req.page && workbenchPageRunGuidance(req.page.base, req.mode),
         workspaceHint,
+        skillsCatalogHint,
         req.prompt,
         attachmentRefs.length > 0 && `Attached files saved in workspace: ${attachmentRefs.join(', ')}. Inspect them as reference material.`,
       ].filter(Boolean).join('\n\n');
