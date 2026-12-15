@@ -70,6 +70,22 @@ describe('auditInteractionFiles', () => {
     expect(result.ok).toBe(true);
   });
 
+  it('flags navigation targets that do not exist in the project file set', () => {
+    const result = auditInteractionFiles(
+      {
+        'index.html': `
+          <a href="xac-nhan.html?pkg=VD120M">Đăng ký</a>
+          <a href="mat-tich.html">Mất tích</a>
+          <button data-route="ket-qua.html" onclick="location.assign('thanh-toan.html')">Thanh toán</button>
+          <a href="https://example.com/help.html">External</a>
+          <a href="#section">Anchor</a>`,
+      },
+      { knownFiles: ['index.html', 'xac-nhan.html', 'ket-qua.html'] },
+    );
+    const missing = result.findings.filter((f) => f.reason.includes('not found'));
+    expect(missing.map((f) => f.label).sort()).toEqual(['mat-tich.html', 'thanh-toan.html']);
+  });
+
   it('handles multiline JSX attribute lists', () => {
     const wired = auditInteractionFiles({
       'src/App.tsx': '<button\n  type="button"\n  onClick={() => buy()}\n>\n  Chọn gói\n</button>',

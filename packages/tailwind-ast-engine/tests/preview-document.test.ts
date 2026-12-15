@@ -9,5 +9,12 @@ describe('buildPreviewHtmlDocument', () => {
     expect(html).toContain('*::-webkit-scrollbar{display:none!important');
     // Hiding must not disable scrolling itself.
     expect(html).not.toContain('overflow:hidden');
+    // Script navigations are reported to the host instead of resolving
+    // against the embedding page inside srcdoc.
+    expect(html).toContain('data-od-preview-navigation-bridge');
+    expect(html).toContain('od:preview-navigation');
+    expect(html).toContain('od:preview-navigation-ack');
+    // Storage shim keeps isolated previews from crashing on storage access.
+    expect(html).toContain('data-od-storage-shim');
   });
 });

@@ -135,7 +135,61 @@ function stringAttr(attrs: string, name: string): string | undefined {
   return match ? (match[1] ?? match[2] ?? '') : undefined;
 }
 
-function auditFile(file: string, content: string, findings: InteractionAuditFinding[]): void {
+function navigationTargetBasename(raw: string): string | null {
+  const value = raw.trim();
+  if (!value || value.startsWith('#')) return null;
+  if (/^(mailto:|tel:|sms:|javascript:|data:|blob:)/i.test(value)) return null;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return null; // absolute external URL
+  const clean = value.split('?')[0]?.split('#')[0] ?? '';
+  const segment = clean.split('/').pop() ?? '';
+  if (!segment || segment.includes('${') || !/\.[a-z0-9]{1,8}$/i.test(segment)) return null;
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+function auditNavigationTargets(
+  file: string,
+  content: string,
+  knownBasenames: ReadonlySet<string>,
+  findings: InteractionAuditFinding[],
+): void {
+  const seen = new Set<string>();
+  const check = (raw: string, index: number) => {
+    const basename = navigationTargetBasename(raw);
+    if (!basename || knownBasenames.has(basename)) return;
+    const key = `${index}:${basename}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    findings.push({
+      file,
+      line: lineAt(content, index),
+      kind: 'link',
+      label: basename,
+      reason: `navigation target not found in project: ${basename}`,
+    });
+  };
+  const attrRe = /\b(?:href|data-route|action)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+  let m: RegExpExecArray | null;
+  while ((m = attrRe.exec(content)) !== null) {
+    check(m[1] ?? m[2] ?? '', m.index);
+    if (findings.length >= MAX_FINDINGS) return;
+  }
+  const locRe = /\blocation\s*(?:\.\s*(?:assign|replace)\s*\(|\.\s*href\s*=)\s*(?:'([^']*)'|"([^"]*)")/g;
+  while ((m = locRe.exec(content)) !== null) {
+    check(m[1] ?? m[2] ?? '', m.index);
+    if (findings.length >= MAX_FINDINGS) return;
+  }
+}
+
+function auditFile(
+  file: string,
+  content: string,
+  findings: InteractionAuditFinding[],
+  knownBasenames?: ReadonlySet<string>,
+): void {
   const forms = formRanges(content);
   const inForm = (index: number) => forms.some(([a, b]) => index >= a && index < b);
   for (const span of scanTags(content)) {
@@ -201,16 +255,28 @@ function auditFile(file: string, content: string, findings: InteractionAuditFind
       }
     }
   }
+  if (knownBasenames && findings.length < MAX_FINDINGS) {
+    auditNavigationTargets(file, content, knownBasenames, findings);
+  }
 }
 
 /** Audit an in-memory file map (path -> content), e.g. a staged workbench workspace. */
-export function auditInteractionFiles(files: Record<string, string>): InteractionAuditResult {
+export function auditInteractionFiles(
+  files: Record<string, string>,
+  options: { knownFiles?: Iterable<string> } = {},
+): InteractionAuditResult {
+  const knownBasenames = new Set<string>();
+  for (const known of options.knownFiles ?? Object.keys(files)) {
+    const base = known.replaceAll('\\', '/').split('/').pop();
+    if (base) knownBasenames.add(base);
+  }
+  const checkTargets = options.knownFiles !== undefined;
   const findings: InteractionAuditFinding[] = [];
   let scannedFileCount = 0;
   for (const [file, content] of Object.entries(files)) {
     if (!isScannableFile(file)) continue;
     scannedFileCount += 1;
-    auditFile(file, content, findings);
+    auditFile(file, content, findings, checkTargets ? knownBasenames : undefined);
     if (findings.length >= MAX_FINDINGS) break;
   }
   return {
@@ -219,6 +285,31 @@ export function auditInteractionFiles(files: Record<string, string>): Interactio
     scannedFileCount,
     findings,
   };
+}
+
+/** Collect file basenames under a project root (names only, capped) for target checks. */
+async function collectProjectBasenames(root: string): Promise<string[]> {
+  const names: string[] = [];
+  const queue: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }];
+  while (queue.length > 0 && names.length < 4000) {
+    const { dir, depth } = queue.shift()!;
+    let entries: Array<{ name: string; isDirectory(): boolean }> = [];
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (depth < 4 && !SKIPPED_PATH.test(`/${entry.name}/`) && entry.name !== '.git') {
+          queue.push({ dir: path.join(dir, entry.name), depth: depth + 1 });
+        }
+      } else {
+        names.push(entry.name);
+      }
+    }
+  }
+  return names;
 }
 
 /** Audit specific project files on disk; paths outside `projectRoot` are skipped. */
@@ -239,7 +330,8 @@ export async function auditInteractionProjectFiles(
       // Missing or unreadable candidates are not interaction findings.
     }
   }
-  return auditInteractionFiles(files);
+  const knownFiles = await collectProjectBasenames(root).catch(() => Object.keys(files));
+  return auditInteractionFiles(files, { knownFiles });
 }
 
 /** One-line-per-finding summary for a repair prompt. */

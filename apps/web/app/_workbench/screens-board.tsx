@@ -26,6 +26,7 @@ import { ArrowBendUpLeftIcon as Undo2 } from '@phosphor-icons/react/dist/ssr/Arr
 import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
 import { isWorkbenchPageDocument, type WorkbenchPageDocument } from '@open-design/contracts';
+import { PREVIEW_NAVIGATION_ACK_MESSAGE_TYPE, PREVIEW_NAVIGATION_MESSAGE_TYPE } from '@open-design/contracts/runtime/preview-guards';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { AnnotationComposer } from '../../src/annotations/AnnotationComposer';
 import { AnnotationCopyButton } from '../../src/annotations/AnnotationCopyButton';
@@ -344,6 +345,37 @@ function ScreensBoardContent({ isolated = false, files, screens, active: boardVi
   const group = useRef<HTMLDivElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const frameRefs = useRef<Partial<Record<Screen, HTMLIFrameElement | null>>>({});
+  // In-frame script navigations (location.assign('next.html')) are reported
+  // by the preview navigation bridge; open the target frame in Preview.
+  useEffect(() => {
+    function onPreviewNavigationMessage(event: MessageEvent) {
+      const data = event.data as { type?: unknown; href?: unknown; id?: unknown } | null;
+      if (!data || data.type !== PREVIEW_NAVIGATION_MESSAGE_TYPE || typeof data.href !== 'string') return;
+      const sourceKey = screens.find(key => frameRefs.current[key]?.contentWindow === event.source);
+      if (!sourceKey) return;
+      if (typeof data.id === 'number') {
+        (event.source as Window | null)?.postMessage(
+          { type: PREVIEW_NAVIGATION_ACK_MESSAGE_TYPE, id: data.id, handled: true },
+          '*',
+        );
+      }
+      try {
+        const sourceFile = frameFile(sourceKey) || 'index.html';
+        const base = new URL(sourceFile, 'https://workbench.invalid/');
+        const target = new URL(data.href, base);
+        const path = decodeURIComponent(target.pathname).replace(/^\/+/, '');
+        const baseName = path.split('/').pop() ?? path;
+        const targetKey = screens.find(key => key === path || key === baseName)
+          ?? screens.find(key => {
+            const file = frameFile(key);
+            return file === path || (file.split('/').pop() ?? file) === baseName;
+          });
+        if (targetKey) onPreview(targetKey);
+      } catch { /* Ignore navigations outside the board. */ }
+    }
+    window.addEventListener('message', onPreviewNavigationMessage);
+    return () => window.removeEventListener('message', onPreviewNavigationMessage);
+  }, [screens, onPreview, pageAdapter?.identifyFrame]);
   const drag = useRef<{ start: Point; pan: Point } | { start: Point; section: true } | null>(null);
   const suppressClick = useRef(false);
   const availableTool = (readOnly && (tool === 'section' || tool === 'text')) || (!canAnnotate && tool === 'comment') ? 'select' : tool;

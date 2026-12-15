@@ -1550,7 +1550,7 @@ export function registerWorkbenchLocalRoutes(
           (process.env.OD_INTERACTION_AUDIT ?? '').trim().toLowerCase(),
         );
         if (interactionAuditEnabled && !runState.canceled) {
-          const before = auditInteractionFiles(changedFiles);
+          const before = auditInteractionFiles(changedFiles, { knownFiles: Object.keys(afterFiles) });
           if (!before.ok) {
             onDelta({ stage: `Wiring ${before.deadControlCount} dead control${before.deadControlCount === 1 ? '' : 's'}…` });
             const repairPrompt = [
@@ -1559,7 +1559,7 @@ export function registerWorkbenchLocalRoutes(
               '- Tabs, chips, and segmented controls must switch or filter real content — never a visual-only active state.',
               '- Links must point to real destinations; placeholder href="#" is forbidden.',
               '- Inputs must update state and visibly affect the screen (filter/search results, validation feedback, computed totals).',
-              'Navigation stays inside the staged project files (React state/screens or data-route links); do not create loose HTML files outside the staged workspace and do not pass state between screens via URL query parameters.',
+              'Navigation stays inside the staged project files (React state/screens, data-route attributes, relative file links, form actions, or location.assign to a real project file — the host preview routes all of these between screens); every navigation target must be a real file/screen in this project, and do not create loose HTML files outside the staged workspace or pass state between screens via URL query parameters.',
               '',
               'Dead controls found by the host audit:',
               formatInteractionFindings(before),
@@ -1573,7 +1573,7 @@ export function registerWorkbenchLocalRoutes(
                 afterFiles[nativeMarker] = '{}';
               }
               collectChanged();
-              const after = auditInteractionFiles(changedFiles);
+              const after = auditInteractionFiles(changedFiles, { knownFiles: Object.keys(afterFiles) });
               interactionNote = after.ok
                 ? `Interaction check: wired ${before.deadControlCount} dead control${before.deadControlCount === 1 ? '' : 's'} found by the host audit.`
                 : `Interaction check: ${after.deadControlCount} dead control(s) remain after one repair pass (was ${before.deadControlCount}).`;

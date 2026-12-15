@@ -105,6 +105,7 @@ import { createWorkbenchPageNavigation, type WorkbenchDraftDecision, type Workbe
 import { useWorkbenchPageDraft } from './use-workbench-pages';
 import type { PageContentFence, WorkbenchPageLegacyInputs } from './workbench-pages-client';
 import { isWorkbenchPageDocument, type WorkbenchPageRevision, type WorkbenchPageSnapshot } from '@open-design/contracts';
+import { PREVIEW_NAVIGATION_ACK_MESSAGE_TYPE, PREVIEW_NAVIGATION_MESSAGE_TYPE } from '@open-design/contracts/runtime/preview-guards';
 import {
   AnnotationCanvasOverlay,
   AnnotationsPanel,
@@ -961,6 +962,34 @@ export function Workbench({
     } catch (cause) { setNotice(cause instanceof Error ? cause.message : 'Could not restore this revision.'); }
   }
 
+  // Single host resolver for every preview navigation signal: anchor hrefs,
+  // data-route attributes on ANY element (buttons included), form actions,
+  // and script-initiated navigations reported by the in-document navigation
+  // bridge — location.assign('next.html') cannot resolve inside srcdoc, so
+  // the bridge forwards it here and the host owns the screen switch.
+  function navigateFromPreviewHref(href: string) {
+    const raw = href.trim();
+    if (!raw || raw.startsWith('#')) return;
+    try {
+      const base = new URL(currentFile || 'index.html', 'https://workbench.invalid/');
+      const target = new URL(raw, base);
+      if (target.origin !== base.origin) return;
+      const targetPath = decodeURIComponent(target.pathname);
+      const path = targetPath.replace(/^\/+/, '');
+      const baseName = path.split('/').pop() ?? path;
+      const match = screenModel.screens.find(candidate => candidate.route === targetPath || candidate.route === target.pathname)
+        ?? screenModel.screens.find(candidate => candidate.file === path)
+        ?? screenModel.screens.find(candidate => (candidate.file.split('/').pop() ?? candidate.file) === baseName)
+        ?? screenModel.screens.find(candidate => candidate.id === path || candidate.id === baseName || candidate.key === path || candidate.key === baseName || candidate.key === raw);
+      if (match) navigate(match.key);
+      else if (screens.includes(raw as Screen)) navigate(raw as Screen);
+      else {
+        setNotice('Screen unavailable. Opening the Page entry.');
+        navigate(startScreen);
+      }
+    } catch { /* Ignore links outside the project. */ }
+  }
+
   function attachPreview() {
     attached.current?.();
     const frame = iframeRef.current;
@@ -970,21 +999,7 @@ export function Workbench({
     if (tab === 'Preview') visualFrame.current = frame;
     setPreviewLayers(buildWorkbenchLayerTree(frame.contentDocument));
     repaintMentions.current(frame, screen);
-    function followDocument(href: string) {
-      if (href.startsWith('#')) return;
-      try {
-        const base = new URL(currentFile, 'https://workbench.invalid/');
-        const target = new URL(href, base);
-        const path = decodeURIComponent(target.pathname.slice(1));
-        const match = screenModel.screens.find(candidate => candidate.route === target.pathname)
-          ?? screenModel.screens.find(candidate => candidate.file === path);
-        if (target.origin === base.origin && match) navigate(match.key);
-        else if (target.origin === base.origin) {
-          setNotice('Screen unavailable. Opening the Page entry.');
-          navigate(startScreen);
-        }
-      } catch { /* Ignore links outside the project. */ }
-    }
+    const followDocument = navigateFromPreviewHref;
     function onSubmit(event: SubmitEvent) {
       event.preventDefault();
       const form = event.target as HTMLFormElement | null;
@@ -996,13 +1011,17 @@ export function Workbench({
       const target = event.target as HTMLElement | null;
       if (!target || !body || !browser) return;
       const link = target.closest('a');
+      const routed = target.closest<HTMLElement>('[data-route]');
       if (link && !link.getAttribute('href')?.startsWith('#')) event.preventDefault();
       const action = frame?.dataset.panel;
       if ((action === 'Visual Edit' || action === 'Pick for chat') && frame) {
         event.preventDefault();
         previewPick.current(frame, screen, event.clientX, event.clientY, event.shiftKey);
-      } else if (link?.dataset.route && screens.includes(link.dataset.route)) {
-        navigate(link.dataset.route);
+      } else if (routed?.dataset.route) {
+        // data-route works on any element (buttons included), not just anchors.
+        event.preventDefault();
+        if (screens.includes(routed.dataset.route as Screen)) navigate(routed.dataset.route as Screen);
+        else followDocument(routed.dataset.route);
       } else if (link) {
         followDocument(link.getAttribute('href') ?? '');
       }
@@ -1041,6 +1060,16 @@ export function Workbench({
         afterVisualEdit(() => showPanel(frame.dataset.panel === 'Visual Edit' ? 'Agent' : 'Visual Edit'));
       }
     }
+    function onPreviewMessage(event: MessageEvent) {
+      if (event.source !== browser) return;
+      const data = event.data as { type?: unknown; href?: unknown; id?: unknown } | null;
+      if (!data || data.type !== PREVIEW_NAVIGATION_MESSAGE_TYPE || typeof data.href !== 'string') return;
+      followDocument(data.href);
+      if (typeof data.id === 'number') {
+        (event.source as Window).postMessage({ type: PREVIEW_NAVIGATION_ACK_MESSAGE_TYPE, id: data.id, handled: true }, '*');
+      }
+    }
+    window.addEventListener('message', onPreviewMessage);
     body.addEventListener('submit', onSubmit);
     body.addEventListener('click', onClick);
     body.addEventListener('pointermove', onPointerMove);
@@ -1049,6 +1078,7 @@ export function Workbench({
     browser.addEventListener('keydown', onKeyDown);
     onScroll();
     attached.current = () => {
+      window.removeEventListener('message', onPreviewMessage);
       body.removeEventListener('submit', onSubmit);
       body.removeEventListener('click', onClick);
       body.removeEventListener('pointermove', onPointerMove);
@@ -2417,6 +2447,7 @@ export function Workbench({
                     isolated={Boolean(cloud)}
                     zoom={previewScale}
                     editEnabled={!collapsed && (panel === 'Visual Edit' || pickingForChat)}
+                    onPreviewNavigation={navigateFromPreviewHref}
                     title={`Preview · ${nameForScreen(screen)}`}
                     onSelectOid={oid => {
                       if (pickingForChat && oid) {

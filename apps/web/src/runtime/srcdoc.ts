@@ -39,6 +39,7 @@ import {
   PREVIEW_RUNTIME_STATE_VERSION,
 } from '@open-design/contracts/runtime/preview-runtime-state';
 import {
+  buildPreviewNavigationBridge,
   buildPreviewVisibilityGuard,
   buildPreviewSandboxShim,
   PREVIEW_REDIRECT_GUARD_MAX_HOPS,
@@ -379,7 +380,11 @@ export function buildSrcdoc(
   // Previews scroll normally (wheel/touch/keyboard) but never show a
   // scrollbar — neither the document's nor any inner scroll container's.
   const withScrollbarsHidden = injectAfterHeadOpen(withVisibilityGuard, buildPreviewScrollbarHidingStyle());
-  const withOdIds = annotateMissingOdIds(withScrollbarsHidden);
+  // Script-initiated relative navigations (location.assign('next.html'))
+  // cannot resolve inside srcdoc; report them to the host, which owns the
+  // screen switch. See buildPreviewNavigationBridge.
+  const withNavigationBridge = injectAfterHeadOpen(withScrollbarsHidden, buildPreviewNavigationBridge());
+  const withOdIds = annotateMissingOdIds(withNavigationBridge);
   const withSourcePaths = options.editBridge ? annotateManualEditSourcePaths(withOdIds) : withOdIds;
   const withBase = options.baseHref ? injectBaseHref(withSourcePaths, options.baseHref) : withSourcePaths;
   const withPreviewBaseBridge = options.baseHref

@@ -4,6 +4,204 @@
 
 export const TAILWIND_V4_BROWSER_CDN = 'https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4';
 
+/**
+ * Navigation bridge for bundled previews — mirrors
+ * `buildPreviewNavigationBridge` in
+ * `@open-design/contracts/runtime/preview-guards` (this package intentionally
+ * has no contracts dependency). Script-initiated relative navigations
+ * (`location.assign('next.html')`) cannot resolve inside srcdoc, so they are
+ * reported to the host as `od:preview-navigation` and the host switches
+ * screens. Keep the interception rules in sync with the contracts version.
+ */
+export const PREVIEW_NAVIGATION_BRIDGE_SCRIPT = `<script data-od-preview-navigation-bridge>(function(){
+  if (window.__odPreviewNavigationBridge) return;
+  window.__odPreviewNavigationBridge = true;
+  var protocol = '';
+  try { protocol = location.protocol; } catch (_) { return; }
+  if (protocol !== 'about:' && protocol !== 'blob:') return;
+  var counter = 0;
+  var pending = {};
+  var bypass = false;
+  window.addEventListener('message', function(ev){
+    var d = ev.data;
+    if (!d || d.type !== 'od:preview-navigation-ack') return;
+    var p = pending[d.id];
+    if (!p) return;
+    delete pending[d.id];
+    clearTimeout(p.timer);
+    if (d.handled === false && p.fallback) { try { p.fallback(); } catch (_) {} }
+  });
+  function isInterceptable(raw, fileOnly){
+    if (raw === null || raw === undefined) return false;
+    var s = String(raw).trim();
+    if (!s || s.charAt(0) === '#') return false;
+    if (/^(mailto:|tel:|sms:|javascript:|data:|blob:)/i.test(s)) return false;
+    if (s.indexOf('//') === 0) return false;
+    var hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(s);
+    try {
+      var base = document.baseURI || location.href;
+      var host = new URL(base).host;
+      var target = new URL(s, base);
+      if (target.protocol !== 'http:' && target.protocol !== 'https:') return false;
+      if (target.host !== host) return false;
+      if (fileOnly) {
+        var seg = target.pathname.split('/').pop() || '';
+        if (seg.indexOf('.') < 0) return false;
+      }
+      return true;
+    } catch (_) {
+      if (hasScheme) return false;
+      if (fileOnly) {
+        var clean = s.split('?')[0].split('#')[0];
+        var last = clean.split('/').pop() || '';
+        if (last.indexOf('.') < 0) return false;
+      }
+      return true;
+    }
+  }
+  function notify(raw, fallback){
+    var id = ++counter;
+    try { window.parent.postMessage({ type: 'od:preview-navigation', href: String(raw), id: id }, '*'); } catch (_) {}
+    if (fallback) {
+      pending[id] = { fallback: fallback, timer: setTimeout(function(){
+        var p = pending[id];
+        if (p) { delete pending[id]; try { p.fallback(); } catch (_) {} }
+      }, 250) };
+    }
+    return id;
+  }
+  function wrapMethod(name){
+    try {
+      var proto = window.Location && Location.prototype;
+      if (!proto) return;
+      var original = proto[name];
+      Object.defineProperty(proto, name, {
+        configurable: true, writable: true,
+        value: function(url){
+          if (isInterceptable(url, false)) {
+            var self = this;
+            notify(url, function(){ if (typeof original === 'function') return original.call(self, url); });
+            return;
+          }
+          if (typeof original === 'function') return original.call(this, url);
+          return undefined;
+        }
+      });
+    } catch (_) {}
+  }
+  wrapMethod('assign');
+  wrapMethod('replace');
+  try {
+    var desc = Object.getOwnPropertyDescriptor(Location.prototype, 'href');
+    if (desc && desc.get && desc.set) {
+      var originalSet = desc.set;
+      var originalGet = desc.get;
+      Object.defineProperty(Location.prototype, 'href', {
+        configurable: true, enumerable: desc.enumerable, get: originalGet,
+        set: function(v){
+          if (isInterceptable(v, false)) {
+            var self = this;
+            notify(v, function(){ return originalSet.call(self, v); });
+            return;
+          }
+          return originalSet.call(this, v);
+        }
+      });
+    }
+  } catch (_) {}
+  ['pushState', 'replaceState'].forEach(function(name){
+    try {
+      var h = window.history;
+      var orig = h && h[name];
+      if (typeof orig !== 'function') return;
+      h[name] = function(state, title, url){
+        if (url !== null && url !== undefined && isInterceptable(url, true)) notify(url, null);
+        try { return orig.call(h, state, title, url); } catch (_) { return undefined; }
+      };
+    } catch (_) {}
+  });
+  try {
+    var originalOpen = window.open;
+    if (typeof originalOpen === 'function') {
+      window.open = function(url, target){
+        if (url !== null && url !== undefined) {
+          var t = target === null || target === undefined || target === '' ? '_self' : String(target);
+          if ((t === '_self' || t === '_top' || t === '_parent') && isInterceptable(url, true)) {
+            notify(url, function(){ return originalOpen.call(window, url, target); });
+            return null;
+          }
+        }
+        return originalOpen.apply(window, arguments);
+      };
+    }
+  } catch (_) {}
+  document.addEventListener('click', function(e){
+    if (bypass || e.defaultPrevented) return;
+    var t = e.target;
+    if (!t || !(t instanceof Element)) return;
+    var routed = t.closest('[data-route]');
+    if (routed) {
+      var r = routed.getAttribute('data-route');
+      if (r) notify(r, null);
+      return;
+    }
+    var link = t.closest('a[href]');
+    if (!link || link.hasAttribute('download')) return;
+    var linkTarget = link.getAttribute('target');
+    if (linkTarget !== null && linkTarget !== '_self') return;
+    var href = link.getAttribute('href');
+    if (href && isInterceptable(href, true)) {
+      e.preventDefault();
+      notify(href, function(){ bypass = true; try { link.click(); } finally { bypass = false; } });
+    }
+  }, true);
+  document.addEventListener('submit', function(e){
+    if (bypass || e.defaultPrevented) return;
+    var form = e.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    var action = form.getAttribute('action');
+    if (action && isInterceptable(action, true)) {
+      e.preventDefault();
+      var submitter = e.submitter || undefined;
+      notify(action, function(){
+        bypass = true;
+        try { if (typeof form.requestSubmit === 'function') form.requestSubmit(submitter); } finally { bypass = false; }
+      });
+    }
+  }, true);
+})();</script>`;
+/**
+ * In-memory Storage fallback — mirrors `tryShim` in the contracts sandbox
+ * shim. Isolated previews (sandbox without allow-same-origin) throw on any
+ * localStorage access; without this shim a single storage read at startup
+ * crashes the whole screen to blank. State stays inside the preview
+ * document and resets on reload, which is the correct prototype semantic.
+ */
+export const PREVIEW_STORAGE_SHIM_SCRIPT = `<script data-od-storage-shim>(function(){
+  function makeStore(){
+    var data = {};
+    var api = {
+      getItem: function(k){ return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
+      setItem: function(k, v){ data[k] = String(v); },
+      removeItem: function(k){ delete data[k]; },
+      clear: function(){ data = {}; },
+      key: function(i){ return Object.keys(data)[i] || null; }
+    };
+    Object.defineProperty(api, 'length', { get: function(){ return Object.keys(data).length; } });
+    return api;
+  }
+  function tryShim(name){
+    var works = false;
+    try { works = !!window[name] && typeof window[name].getItem === 'function'; void window[name].length; }
+    catch (_) { works = false; }
+    if (works) return;
+    try { Object.defineProperty(window, name, { configurable: true, value: makeStore() }); }
+    catch (_) { try { window[name] = makeStore(); } catch (__) {} }
+  }
+  tryShim('localStorage');
+  tryShim('sessionStorage');
+})();</script>`;
+
 export interface PreviewHtmlOptions {
   jsCode: string;
   globalCss?: string;
@@ -193,6 +391,8 @@ ${importMap}
   <script src="${tailwindUrl}"></script>${cssBlock}
   <style>body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }</style>
   <style data-od-hide-scrollbars>html,body,*{scrollbar-width:none!important}html::-webkit-scrollbar,body::-webkit-scrollbar,*::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}</style>
+  ${PREVIEW_STORAGE_SHIM_SCRIPT}
+  ${PREVIEW_NAVIGATION_BRIDGE_SCRIPT}
 </head>
 <body>
   <div id="root"></div>

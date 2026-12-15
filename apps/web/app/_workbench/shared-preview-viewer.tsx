@@ -14,6 +14,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ProtoWordmark } from '../../src/components/ProtoBrand';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
+import { PREVIEW_NAVIGATION_ACK_MESSAGE_TYPE, PREVIEW_NAVIGATION_MESSAGE_TYPE } from '@open-design/contracts/runtime/preview-guards';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { cloudConnection, cloudEndpoint, cloudError, cloudWorkbenchEnabled } from '../../src/runtime/workbench-cloud';
 import styles from './share-preview.module.css';
@@ -59,6 +60,26 @@ export function SharedPreviewViewer({ token }: { token: string }) {
   const [hostState, setHostState] = useState<HostState>('checking');
   const [error, setError] = useState('');
   const viewerKeyRef = useRef<string>(`viewer-${Math.random().toString(36).slice(2, 10)}`);
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+
+  // A shared snapshot is a single document: inter-screen navigation cannot
+  // be honored here. Ack with handled:false so the in-document navigation
+  // bridge falls back to native behavior instead of swallowing the click.
+  useEffect(() => {
+    function onNavigationMessage(event: MessageEvent) {
+      if (event.source !== frameRef.current?.contentWindow) return;
+      const data = event.data as { type?: unknown; id?: unknown } | null;
+      if (!data || data.type !== PREVIEW_NAVIGATION_MESSAGE_TYPE) return;
+      if (typeof data.id === 'number') {
+        frameRef.current?.contentWindow?.postMessage(
+          { type: PREVIEW_NAVIGATION_ACK_MESSAGE_TYPE, id: data.id, handled: false },
+          '*',
+        );
+      }
+    }
+    window.addEventListener('message', onNavigationMessage);
+    return () => window.removeEventListener('message', onNavigationMessage);
+  }, []);
 
   const applySnapshot = useCallback((preview: WorkbenchSharePreviewPayload) => {
     setState({
@@ -254,6 +275,7 @@ export function SharedPreviewViewer({ token }: { token: string }) {
         </div>
       </header>
       <iframe
+        ref={frameRef}
         title={state.title}
         srcDoc={state.html}
         className={styles.viewerFrame}

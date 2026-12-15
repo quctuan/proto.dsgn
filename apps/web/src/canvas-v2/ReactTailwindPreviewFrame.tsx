@@ -1,3 +1,4 @@
+import { PREVIEW_NAVIGATION_ACK_MESSAGE_TYPE, PREVIEW_NAVIGATION_MESSAGE_TYPE } from '@open-design/contracts/runtime/preview-guards';
 import { useNativePreview } from './useNativePreview';
 import { cloudPreviewDocument } from '../runtime/cloud-preview';
 import {
@@ -73,6 +74,8 @@ export interface ReactTailwindPreviewFrameProps {
   onAltChange: (pressed: boolean) => void;
   onComputedSummary?: (summary: Record<string, string> | null) => void;
   onPatchCommands: (commands: readonly AstPatchCommand[]) => void;
+  /** Script-initiated relative navigations inside the preview (location.assign('next.html')) reported by the navigation bridge. */
+  onPreviewNavigation?: (href: string) => void;
 }
 
 export const ReactTailwindPreviewFrame = forwardRef<
@@ -99,6 +102,7 @@ export const ReactTailwindPreviewFrame = forwardRef<
     onAltChange,
     onComputedSummary,
     onPatchCommands,
+    onPreviewNavigation,
   },
   ref,
 ) {
@@ -262,6 +266,22 @@ export const ReactTailwindPreviewFrame = forwardRef<
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       const data = event.data;
+      if (
+        data && typeof data === 'object'
+        && (data as { type?: unknown }).type === PREVIEW_NAVIGATION_MESSAGE_TYPE
+        && typeof (data as { href?: unknown }).href === 'string'
+        && event.source === iframeRef.current?.contentWindow
+      ) {
+        onPreviewNavigation?.((data as { href: string }).href);
+        const navId = (data as { id?: unknown }).id;
+        if (typeof navId === 'number') {
+          iframeRef.current?.contentWindow?.postMessage(
+            { type: PREVIEW_NAVIGATION_ACK_MESSAGE_TYPE, id: navId, handled: true },
+            '*',
+          );
+        }
+        return;
+      }
       if (!isSensorToHostMessage(data) || data.frameId !== frameId) return;
 
       switch (data.type) {
@@ -341,6 +361,7 @@ export const ReactTailwindPreviewFrame = forwardRef<
     onComputedSummary,
     onHoverOid,
     onPatchCommands,
+    onPreviewNavigation,
     onSelectOid,
     postToIframe,
     selectedOid,

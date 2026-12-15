@@ -30,6 +30,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "0.32.1",
     "@figit/dom-to-figma": "0.2.4",
+    "@figit/fig-kiwi": "0.2.0",
     "@open-design/components": "workspace:*",
     "@open-design/contracts": "workspace:*",
     "@open-design/host": "workspace:*",

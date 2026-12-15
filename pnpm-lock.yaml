@@ -193,6 +193,9 @@ importers:
       '@figit/dom-to-figma':
         specifier: 0.2.4
         version: 0.2.4
+      '@figit/fig-kiwi':
+        specifier: 0.2.0
+        version: 0.2.0
       '@open-design/components':
         specifier: workspace:*
         version: link:../../packages/components
