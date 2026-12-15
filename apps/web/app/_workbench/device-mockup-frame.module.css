@@ -9,8 +9,7 @@
   padding: 14px;
   overflow: auto;
   background: var(--canvas);
-  scrollbar-width: thin;
-  scrollbar-color: var(--control-stroke) transparent;
+  scrollbar-width: none;
 }
 
 .stageArea[data-edge-flush] {

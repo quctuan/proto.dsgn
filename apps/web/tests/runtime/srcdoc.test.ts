@@ -31,6 +31,17 @@ const brokenDeckStageHtml = `<!doctype html>
 
 describe('buildSrcdoc', () => {
 
+  it('hides every scrollbar in preview documents while keeping scrolling enabled', () => {
+    const fullDoc = buildSrcdoc('<!doctype html><html><head><title>x</title></head><body><div style="overflow:auto;height:10px">content</div></body></html>');
+    const fragmentDoc = buildSrcdoc('<main>fragment</main>');
+    for (const doc of [fullDoc, fragmentDoc]) {
+      expect(doc).toContain('data-od-hide-scrollbars');
+      expect(doc).toContain('scrollbar-width:none!important');
+      expect(doc).toContain('*::-webkit-scrollbar{display:none!important');
+      expect(doc).not.toContain('overflow:hidden');
+    }
+  });
+
   it('seeds presentation storage before authored scripts without allowing script injection', () => {
     const value = '</script><script>window.injected = true</script>';
     const doc = buildSrcdoc('<html><body><script>window.saved = localStorage.getItem("task");</script></body></html>', {

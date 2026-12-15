@@ -376,7 +376,10 @@ export function buildSrcdoc(
   const withFormGuard = options.blockFormNavigation ? injectAfterHeadOpen(withSafeTitle,
     `<meta http-equiv="Content-Security-Policy" content="form-action 'none'">`) : withSafeTitle;
   const withVisibilityGuard = injectAfterHeadOpen(withFormGuard, buildPreviewVisibilityGuard());
-  const withOdIds = annotateMissingOdIds(withVisibilityGuard);
+  // Previews scroll normally (wheel/touch/keyboard) but never show a
+  // scrollbar — neither the document's nor any inner scroll container's.
+  const withScrollbarsHidden = injectAfterHeadOpen(withVisibilityGuard, buildPreviewScrollbarHidingStyle());
+  const withOdIds = annotateMissingOdIds(withScrollbarsHidden);
   const withSourcePaths = options.editBridge ? annotateManualEditSourcePaths(withOdIds) : withOdIds;
   const withBase = options.baseHref ? injectBaseHref(withSourcePaths, options.baseHref) : withSourcePaths;
   const withPreviewBaseBridge = options.baseHref
@@ -1474,6 +1477,11 @@ function injectAtDocumentStart(doc: string, payload: string): string {
   const bodyEnd = findRealTagEnd(doc, HTML_TAG_PATTERNS.bodyOpen);
   if (bodyEnd >= 0) return doc.slice(0, bodyEnd) + payload + doc.slice(bodyEnd);
   return payload + doc;
+}
+
+/** Scrollbars are hidden in every preview document; scrolling itself is untouched. */
+function buildPreviewScrollbarHidingStyle(): string {
+  return '<style data-od-hide-scrollbars>html,body,*{scrollbar-width:none!important}html::-webkit-scrollbar,body::-webkit-scrollbar,*::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}</style>';
 }
 
 function injectAfterHeadOpen(doc: string, payload: string): string {

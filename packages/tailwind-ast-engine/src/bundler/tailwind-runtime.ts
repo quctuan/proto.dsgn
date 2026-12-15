@@ -192,6 +192,7 @@ ${importMap}
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" data-od-google-font="inter" />
   <script src="${tailwindUrl}"></script>${cssBlock}
   <style>body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }</style>
+  <style data-od-hide-scrollbars>html,body,*{scrollbar-width:none!important}html::-webkit-scrollbar,body::-webkit-scrollbar,*::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}</style>
 </head>
 <body>
   <div id="root"></div>
