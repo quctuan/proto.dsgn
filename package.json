@@ -13,6 +13,7 @@
     "postinstall": "node ./scripts/postinstall.mjs",
     "bootstrap": "node ./scripts/postinstall.mjs",
     "tools-dev": "pnpm exec tools-dev",
+    "proto:update": "pnpm --filter @open-design/contracts build && pnpm --filter @open-design/daemon build && NEXT_PUBLIC_WORKBENCH_CLOUD=0 NEXT_PUBLIC_WORKBENCH_DESKTOP=0 OD_WEB_OUTPUT_MODE= pnpm --filter @open-design/web build && pnpm exec tsx scripts/install-local-workbench.ts",
     "guard": "tsx ./scripts/guard.ts",
     "lint:craft": "tsx ./scripts/lint-craft-references.ts",
     "i18n:check": "tsx ./scripts/i18n-check.ts",

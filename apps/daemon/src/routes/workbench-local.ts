@@ -26,7 +26,7 @@ import {
 } from '@open-design/contracts';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { constants, existsSync } from 'node:fs';
+import { constants, cpSync, existsSync, mkdirSync } from 'node:fs';
 import { mkdir, mkdtemp, open, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
@@ -1517,7 +1517,7 @@ export function registerWorkbenchLocalRoutes(
             if (!scope?.legacySource(projectId)) throw new WorkbenchPageError('PWB01');
             if (!await scope.authorize(req, res, projectId, mode === 'Build' ? { mode: 'write', capability: 'writeFiles' } : { mode: 'read' })) return;
           }
-          const parent = projectId === 'atlas' ? directory : path.join(directory, 'projects', projectId);
+          const parent = projectWorkbenchDir(projectId);
           const store = await readLocalWorkbenchPages(parent);
           const metadata = store?.pageIndex.pages.find(item => item.pageId === pageId);
           const content = store?.contents[pageId];
@@ -1648,6 +1648,25 @@ export function registerWorkbenchLocalRoutes(
     });
   }
 
+  function projectWorkbenchDir(projectId: string): string {
+    if (projectId === 'atlas') return directory;
+    const projectDir = options?.pageProjects?.projectDir?.(projectId);
+    if (projectDir && existsSync(projectDir)) {
+      const portableDir = path.join(projectDir, '.open-design', 'workbench');
+      const legacyDir = path.join(directory, 'projects', projectId);
+      if (!existsSync(portableDir) && existsSync(legacyDir)) {
+        try {
+          mkdirSync(path.dirname(portableDir), { recursive: true });
+          cpSync(legacyDir, portableDir, { recursive: true });
+        } catch {
+          // Proceed with portableDir even if legacy copy fails.
+        }
+      }
+      return portableDir;
+    }
+    return path.join(directory, 'projects', projectId);
+  }
+
   function fileFor(req: Request, res: Response) {
     const key = String(req.params.key);
     const project = req.query.project;
@@ -1669,7 +1688,7 @@ export function registerWorkbenchLocalRoutes(
       res.status(400).json({ error: 'Invalid Workbench project.' });
       return;
     }
-    return path.join(project ? path.join(directory, 'projects', project) : directory, key + '.json');
+    return path.join(project ? projectWorkbenchDir(project) : directory, key + '.json');
   }
 
   async function handlePages(req: Request, res: Response) {
@@ -1690,7 +1709,7 @@ export function registerWorkbenchLocalRoutes(
       if (!source) throw new WorkbenchPageError('PWB01');
       if (project !== 'atlas' && scope && !await scope.authorize(req, res, project,
         write ? { mode: 'write', capability: 'writeFiles' } : { mode: 'read' })) return;
-      const parent = project === 'atlas' ? directory : path.join(directory, 'projects', project);
+      const parent = projectWorkbenchDir(project);
       if (write) {
         const command = parseWorkbenchPageCommand(req.body);
         if (Buffer.byteLength(JSON.stringify(command)) > WORKBENCH_PAGE_REQUEST_BYTES) throw new WorkbenchPageError('PWB09');
