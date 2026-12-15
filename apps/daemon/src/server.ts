@@ -584,6 +584,7 @@ import {
   finalizeSuccessfulRunDeliverable,
 } from './artifacts/successful-run-deliverable-finalization.js';
 import { inferBaselineHtmlEntry } from './run-deliverable-validation.js';
+import { auditInteractionProjectFiles } from './artifacts/interaction-audit.js';
 import { recordDeliverableSyntaxDelivery } from './artifacts/deliverable-syntax-metrics.js';
 import {
   POST_TOOL_RESUME_CONTINUATION_PROMPT,
@@ -17818,6 +17819,39 @@ export async function startServer({
           }
           // A syntax warning is durable quality evidence, not an execution
           // failure. Continue the normal artifact/ref/version delivery path.
+        }
+        // Interaction audit (observation only on this path): a preview design
+        // must ship with working interactions and navigation. Dead controls
+        // in the delivered files are emitted as diagnostic evidence; the
+        // workbench Build path additionally runs one bounded repair turn.
+        if (
+          deliverable.valid
+          && projectRecord?.metadata?.kind === 'prototype'
+          && typeof run.projectId === 'string'
+        ) {
+          try {
+            const interactionAudit = await auditInteractionProjectFiles(
+              resolveProjectDir(PROJECTS_DIR, run.projectId, projectRecord.metadata),
+              [
+                ...(deliverable.entryFile ? [deliverable.entryFile] : []),
+                ...(deliverable.linkedPage ? [deliverable.linkedPage] : []),
+                ...(Array.isArray(run.artifactPaths) ? run.artifactPaths : []),
+                ...(run.artifactOutcome?.diff?.renderDependencyTouchedPaths ?? []),
+              ],
+            );
+            if (interactionAudit.scannedFileCount > 0) {
+              design.runs.emit(run, 'diagnostic', {
+                type: 'interaction_audit',
+                source: 'run_finalizer',
+                ok: interactionAudit.ok,
+                deadControlCount: interactionAudit.deadControlCount,
+                scannedFileCount: interactionAudit.scannedFileCount,
+                findings: interactionAudit.findings.slice(0, 10),
+              });
+            }
+          } catch {
+            console.warn('[interaction-audit] observation skipped');
+          }
         }
         if (strategyCompletionCandidate) {
           // Observation only (this branch has no repair loop): did a phone-app

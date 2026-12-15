@@ -58,6 +58,10 @@ import {
   writeWorkbenchState,
   type LocalWorkbenchLegacySource,
 } from '../storage/workbench-pages.js';
+import {
+  auditInteractionFiles,
+  formatInteractionFindings,
+} from '../artifacts/interaction-audit.js';
 import { sendWorkbenchLocalConnection } from './workbench-local-connection.js';
 import { createWorkbenchSubscriptions, workbenchSubscriptionEnv } from './workbench-subscriptions.js';
 import { WorkbenchShareRelay } from '../workbench/share-relay.js';
@@ -1456,7 +1460,7 @@ export function registerWorkbenchLocalRoutes(
         : '';
 
       const interactiveHint = req.mode === 'Build'
-        ? 'INTERACTIVE PROTOTYPE REQUIREMENT: the result must behave like a real app in the Preview tab, not a static mockup. Every visible control must work when clicked/tapped/typed into: buttons navigate or change state, search filters the list, tabs/chips/segmented controls switch content, toggles flip, forms validate with feedback, lists render from data and respond to selection. Never ship inert buttons, dead inputs, placeholder href="#" links, or screens that only look finished. Keep navigation inside the staged project files (React state/screens or data-route links); do not create loose HTML files outside the staged workspace and do not pass state between screens via URL query parameters — carry the selection in app state. Before finishing, click through every control you added and verify each one visibly works.'
+        ? 'INTERACTIVE PROTOTYPE REQUIREMENT: the result must behave like a real app in the Preview tab, not a static mockup. Every visible control must work when clicked/tapped/typed into: buttons navigate or change state, search filters the list, tabs/chips/segmented controls switch content, toggles flip, forms validate with feedback, lists render from data and respond to selection. Never ship inert buttons, dead inputs, placeholder href="#" links, or screens that only look finished. Keep navigation inside the staged project files (React state/screens or data-route links); do not create loose HTML files outside the staged workspace and do not pass state between screens via URL query parameters — carry the selection in app state. Navigation is part of the deliverable: every primary action (choose/buy/open/submit/save) must lead to a real destination screen or state inside the app with a way back — no dead-end screens and no controls that only look finished. Before finishing, click through every control you added and verify each one visibly works.'
         : '';
       const effectivePrompt = [
         req.page && workbenchPageRunGuidance(req.page.base, req.mode),
@@ -1472,29 +1476,34 @@ export function registerWorkbenchLocalRoutes(
 
       onDelta({ stage: `Running ${req.agentId === 'codex' ? 'Codex' : req.agentId === 'claude' ? 'Claude Code' : 'Antigravity'}…` });
 
-      let outcome: { ok: boolean; text: string; error?: string; modelNotFound?: boolean };
-      if (req.agentId === 'codex') {
-        const codexMcpArgs = buildCodexMcpConfigArgs(connectedMcpServers, oauthTokens);
-        outcome = await runCodexExec(tmpDir, effectiveReq, imagePaths, req.model ?? null, runState, timedDelta, codexMcpArgs);
-        if (!req.page && !outcome.ok && outcome.modelNotFound && req.model && !runState.canceled) {
-          onDelta({ stage: 'Retrying with default ChatGPT Codex model…' });
-          outcome = await runCodexExec(tmpDir, effectiveReq, imagePaths, null, runState, timedDelta, codexMcpArgs);
-        }
-      } else if (req.agentId === 'claude') {
-        let claudeMcpPath: string | null = null;
-        try {
-          const claudeMcpJson = buildClaudeMcpJson(connectedMcpServers, oauthTokens);
-          if (claudeMcpJson) {
-            claudeMcpPath = path.join(tmpdir(), `proto-mcp-${randomUUID()}.json`);
-            await writeFile(claudeMcpPath, JSON.stringify(claudeMcpJson, null, 2), 'utf8');
+      type AgentOutcome = { ok: boolean; text: string; error?: string; modelNotFound?: boolean };
+      const runAgentTurn = async (prompt: string): Promise<AgentOutcome> => {
+        const turnReq: BridgeRunRequest = { ...req, prompt };
+        if (req.agentId === 'codex') {
+          const codexMcpArgs = buildCodexMcpConfigArgs(connectedMcpServers, oauthTokens);
+          let turnOutcome = await runCodexExec(tmpDir, turnReq, imagePaths, req.model ?? null, runState, timedDelta, codexMcpArgs);
+          if (!req.page && !turnOutcome.ok && turnOutcome.modelNotFound && req.model && !runState.canceled) {
+            onDelta({ stage: 'Retrying with default ChatGPT Codex model…' });
+            turnOutcome = await runCodexExec(tmpDir, turnReq, imagePaths, null, runState, timedDelta, codexMcpArgs);
           }
-          outcome = await runClaudeExec(tmpDir, effectiveReq, runState, timedDelta, claudeMcpPath);
-        } finally {
-          if (claudeMcpPath) await rm(claudeMcpPath, { force: true }).catch(() => {});
+          return turnOutcome;
         }
-      } else {
-        outcome = await runAntigravityExec(tmpDir, effectiveReq, runState, timedDelta);
-      }
+        if (req.agentId === 'claude') {
+          let claudeMcpPath: string | null = null;
+          try {
+            const claudeMcpJson = buildClaudeMcpJson(connectedMcpServers, oauthTokens);
+            if (claudeMcpJson) {
+              claudeMcpPath = path.join(tmpdir(), `proto-mcp-${randomUUID()}.json`);
+              await writeFile(claudeMcpPath, JSON.stringify(claudeMcpJson, null, 2), 'utf8');
+            }
+            return await runClaudeExec(tmpDir, turnReq, runState, timedDelta, claudeMcpPath);
+          } finally {
+            if (claudeMcpPath) await rm(claudeMcpPath, { force: true }).catch(() => {});
+          }
+        }
+        return runAntigravityExec(tmpDir, turnReq, runState, timedDelta);
+      };
+      let outcome: AgentOutcome = await runAgentTurn(effectivePrompt);
 
       if (runState.canceled) {
         return { ok: false, status: 'canceled', text: outcome.text || 'Stopped.', files: {} };
@@ -1510,19 +1519,70 @@ export function registerWorkbenchLocalRoutes(
       console.log(`[workbench-run] agent finished in ${Date.now() - runStartedAt}ms agent=${req.agentId} ok=true`);
       const changedFiles: Record<string, string> = Object.create(null) as Record<string, string>;
       let pageResult: WorkbenchPageRunResult | undefined;
+      let interactionNote = '';
       if (req.mode === 'Build') {
-        const afterFiles = req.page ? await readStagedPageFiles(tmpDir) : await readPreviewFilesRecursive(tmpDir);
-        if (runtime) pruneRuntime(afterFiles, runtime.additions);
+        const readAfterFiles = async () => {
+          const files = req.page ? await readStagedPageFiles(tmpDir) : await readPreviewFilesRecursive(tmpDir);
+          if (runtime) pruneRuntime(files, runtime.additions);
+          return files;
+        };
+        let afterFiles = await readAfterFiles();
         const originalEntry = seed['src/App.tsx'] || req.files[nativeMarker];
         if (originalEntry && afterFiles['src/App.tsx'] && !afterFiles['index.html']) {
           afterFiles[nativeMarker] = '{}';
         }
         if (runState.canceled) return { ok: false, status: 'canceled', text: outcome.text || 'Stopped.', files: {} };
-        for (const [filePath, content] of Object.entries(afterFiles)) {
-          if (!Object.hasOwn(req.files, filePath) || req.files[filePath] !== content) {
-            changedFiles[filePath] = content;
+        const collectChanged = () => {
+          for (const key of Object.keys(changedFiles)) delete changedFiles[key];
+          for (const [filePath, content] of Object.entries(afterFiles)) {
+            if (!Object.hasOwn(req.files, filePath) || req.files[filePath] !== content) {
+              changedFiles[filePath] = content;
+            }
+          }
+        };
+        collectChanged();
+        // Host interaction audit: every preview design must ship with working
+        // interactions and navigation. A prompt rule alone proved not enough
+        // (agents still ship inert tabs/buttons), so dead controls in this
+        // turn's changed files trigger one bounded repair turn in the same
+        // staged workspace before anything is committed.
+        const interactionAuditEnabled = !['0', 'false', 'no', 'off'].includes(
+          (process.env.OD_INTERACTION_AUDIT ?? '').trim().toLowerCase(),
+        );
+        if (interactionAuditEnabled && !runState.canceled) {
+          const before = auditInteractionFiles(changedFiles);
+          if (!before.ok) {
+            onDelta({ stage: `Wiring ${before.deadControlCount} dead control${before.deadControlCount === 1 ? '' : 's'}…` });
+            const repairPrompt = [
+              'INTERACTION REPAIR REQUIRED: the host audit found visible controls in the preview that do nothing when clicked, tapped, or typed into. Wire every listed control in place, keeping the visual design, layout, and copy unchanged:',
+              '- Buttons must navigate to a real in-app screen/state or trigger a visible action with feedback (selected state, dialog, toast, added item).',
+              '- Tabs, chips, and segmented controls must switch or filter real content — never a visual-only active state.',
+              '- Links must point to real destinations; placeholder href="#" is forbidden.',
+              '- Inputs must update state and visibly affect the screen (filter/search results, validation feedback, computed totals).',
+              'Navigation stays inside the staged project files (React state/screens or data-route links); do not create loose HTML files outside the staged workspace and do not pass state between screens via URL query parameters.',
+              '',
+              'Dead controls found by the host audit:',
+              formatInteractionFindings(before),
+              '',
+              'Fix these in place now and verify each control has a real handler and destination in code.',
+            ].join('\n');
+            const repairOutcome = await runAgentTurn(repairPrompt).catch(() => undefined);
+            if (repairOutcome?.ok && !runState.canceled) {
+              afterFiles = await readAfterFiles();
+              if (originalEntry && afterFiles['src/App.tsx'] && !afterFiles['index.html']) {
+                afterFiles[nativeMarker] = '{}';
+              }
+              collectChanged();
+              const after = auditInteractionFiles(changedFiles);
+              interactionNote = after.ok
+                ? `Interaction check: wired ${before.deadControlCount} dead control${before.deadControlCount === 1 ? '' : 's'} found by the host audit.`
+                : `Interaction check: ${after.deadControlCount} dead control(s) remain after one repair pass (was ${before.deadControlCount}).`;
+            } else {
+              interactionNote = `Interaction check: ${before.deadControlCount} dead control(s) found by the host audit; repair pass did not complete.`;
+            }
           }
         }
+        if (runState.canceled) return { ok: false, status: 'canceled', text: outcome.text || 'Stopped.', files: {} };
         if (req.page) {
           pageResult = buildWorkbenchPageRunResult(req.page.target, req.page.base, changedFiles);
           if (pageResult && runtime && runtimeDir && originalEntry && pageResult.snapshot.entryFile === 'src/App.tsx') {
@@ -1548,7 +1608,8 @@ export function registerWorkbenchLocalRoutes(
       }
 
       const changedCount = Object.keys(changedFiles).length;
-      const summary = outcome.text || (changedCount > 0 ? `Updated ${changedCount} ${changedCount === 1 ? 'file' : 'files'}.` : 'Done.');
+      const baseSummary = outcome.text || (changedCount > 0 ? `Updated ${changedCount} ${changedCount === 1 ? 'file' : 'files'}.` : 'Done.');
+      const summary = [baseSummary, interactionNote].filter(Boolean).join('\n\n');
       return { ok: true, status: 'succeeded', text: summary, files: req.page ? {} : changedFiles,
         ...(pageResult ? { pageResult } : {}) };
     } finally {
