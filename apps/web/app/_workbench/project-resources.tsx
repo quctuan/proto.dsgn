@@ -60,6 +60,8 @@ export function ProjectResources({
   const trigger = useRef<HTMLButtonElement>(null);
   const deleteDialogRef = useRef<HTMLDialogElement>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [hoveredRow, setHoveredRow] = useState<string | null>(null);
+  const [focusedRow, setFocusedRow] = useState<string | null>(null);
 
   const loadSkillsList = useCallback(async () => {
     try {
@@ -294,10 +296,24 @@ export function ProjectResources({
               {sortedSystems.map((system) => {
                 const isLinked = linked?.id === system.id;
                 const canDelete = !readOnly && system.source !== 'built-in';
+                const rowKey = `ds:${system.id}`;
+                const showDelete = hoveredRow === rowKey || focusedRow === rowKey;
                 return (
-                  <li key={system.id} className={styles.resourceRow}>
+                  <li
+                    key={system.id}
+                    className={styles.resourceRow}
+                    onMouseEnter={() => setHoveredRow(rowKey)}
+                    onMouseLeave={() => setHoveredRow((curr) => (curr === rowKey ? null : curr))}
+                    onFocus={() => setFocusedRow(rowKey)}
+                    onBlur={(event) => {
+                      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                        setFocusedRow((curr) => (curr === rowKey ? null : curr));
+                      }
+                    }}
+                  >
                     <button
                       type="button"
+                      data-shape="rect"
                       className={styles.dsItem}
                       aria-pressed={isLinked}
                       disabled={readOnly || savingId !== null}
@@ -315,7 +331,9 @@ export function ProjectResources({
                     {canDelete && (
                       <button
                         type="button"
+                        data-shape="rect"
                         className={styles.deleteButton}
+                        style={{ opacity: showDelete ? 1 : 0, pointerEvents: showDelete ? 'auto' : 'none' }}
                         aria-label={`Delete ${system.title}`}
                         title={`Delete ${system.title}`}
                         disabled={savingId !== null || deleting}
@@ -343,10 +361,24 @@ export function ProjectResources({
                 const label = skill.displayName?.en || skill.name;
                 const isSelected = activeSkillId === skill.id;
                 const canDelete = !readOnly && skill.source !== 'built-in';
+                const rowKey = `skill:${skill.id}`;
+                const showDelete = hoveredRow === rowKey || focusedRow === rowKey;
                 return (
-                  <li key={skill.id} className={styles.resourceRow}>
+                  <li
+                    key={skill.id}
+                    className={styles.resourceRow}
+                    onMouseEnter={() => setHoveredRow(rowKey)}
+                    onMouseLeave={() => setHoveredRow((curr) => (curr === rowKey ? null : curr))}
+                    onFocus={() => setFocusedRow(rowKey)}
+                    onBlur={(event) => {
+                      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                        setFocusedRow((curr) => (curr === rowKey ? null : curr));
+                      }
+                    }}
+                  >
                     <button
                       type="button"
+                      data-shape="rect"
                       className={styles.dsItem}
                       aria-pressed={isSelected}
                       disabled={readOnly}
@@ -360,7 +392,9 @@ export function ProjectResources({
                     {canDelete && (
                       <button
                         type="button"
+                        data-shape="rect"
                         className={styles.deleteButton}
+                        style={{ opacity: showDelete ? 1 : 0, pointerEvents: showDelete ? 'auto' : 'none' }}
                         aria-label={`Delete ${label}`}
                         title={`Delete ${label}`}
                         disabled={deleting}
