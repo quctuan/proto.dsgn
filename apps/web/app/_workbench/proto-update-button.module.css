@@ -1,0 +1,59 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--stroke, var(--ui-border));
+  border-radius: 7px;
+  background: var(--raised, var(--ui-popover));
+  color: var(--text, var(--ui-foreground));
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
+}
+.button:hover:not(:disabled) {
+  background: var(--hover, var(--ui-accent));
+}
+.button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.button:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 2px;
+}
+.iconOnly {
+  width: 32px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted, var(--ui-muted-foreground));
+}
+.iconOnly:hover:not(:disabled) {
+  color: var(--text, var(--ui-foreground));
+}
+.available {
+  border-color: color-mix(in srgb, var(--ui-primary, #ffffff) 32%, var(--stroke, var(--ui-border)));
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #22c55e;
+  flex: none;
+}
+.spinning {
+  animation: proto-update-spin 900ms linear infinite;
+}
+@keyframes proto-update-spin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .button { transition: none; }
+  .spinning { animation: none; }
+}

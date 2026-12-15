@@ -51,6 +51,7 @@ import {
 import { sendWorkbenchLocalConnection } from './workbench-local-connection.js';
 import { createWorkbenchSubscriptions, workbenchSubscriptionEnv } from './workbench-subscriptions.js';
 import { WorkbenchShareRelay } from '../workbench/share-relay.js';
+import { getLocalProtoUpdateStatus, startLocalProtoUpdate } from '../workbench/local-update.js';
 import {
   isValidBridgeChannel,
   WorkbenchCloudBridge,
@@ -1974,6 +1975,35 @@ export function registerWorkbenchLocalRoutes(
 
   app.get('/api/workbench/pages', requireWorkbenchStateRequest, handlePages);
   app.post('/api/workbench/pages', requireWorkbenchStateRequest, handlePages);
+
+  app.get('/api/workbench/local-update/status', requireWorkbenchStateRequest, async (req, res) => {
+    try {
+      const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      const status = await getLocalProtoUpdateStatus(dataDir, { refresh });
+      res.json(status);
+    } catch (error) {
+      res.status(500).json({
+        supported: false,
+        state: 'error',
+        currentCommit: null,
+        remoteCommit: null,
+        updateAvailable: false,
+        message: error instanceof Error ? error.message : 'Could not check for updates.',
+      });
+    }
+  });
+
+  app.post('/api/workbench/local-update/start', requireWorkbenchStateRequest, async (_req, res) => {
+    try {
+      const result = await startLocalProtoUpdate(dataDir);
+      if (!result.ok) {
+        return res.status(400).json({ ok: false, error: result.error });
+      }
+      res.json(result);
+    } catch (error) {
+      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not start update.' });
+    }
+  });
 
   app.get('/api/workbench/local-state/:key', requireWorkbenchStateRequest, async (req, res) => {
     if (!sameOrigin(req)) return res.status(403).json({ error: 'Open the local Workbench to read files.' });

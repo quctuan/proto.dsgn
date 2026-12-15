@@ -97,6 +97,7 @@ import { DropdownContent, DropdownMenu, menuStyles } from './proto-menu';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/ssr/MagnifyingGlass';
 import { HashIcon } from '@phosphor-icons/react/dist/ssr/Hash';
 import { ProjectResources } from './project-resources';
+import { ProtoUpdateButton } from './proto-update-button';
 import {
   atlasLegacyInputs, nearestActivePage, renderPageScreen, useLegacyPagePreviewBase, useWorkbenchPageShell, workbenchPageScreens,
 } from './workbench-page-shell';
@@ -2107,6 +2108,7 @@ export function Workbench({
               ))}
             </div>
           )}
+          {!cloud && <ProtoUpdateButton />}
           {agentProject && agentProject.id !== source?.id && <a className={styles.agentProjectLink} href={`/workbench-demo?project=${encodeURIComponent(agentProject.id)}`}>Agent project</a>}
           {(cloud || onOpenAiAccounts) && (
             <AccountMenu

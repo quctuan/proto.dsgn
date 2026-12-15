@@ -30,6 +30,7 @@ import { SharePreview } from './share-preview';
 import { DashboardEmptyState } from './dashboard-empty-state';
 import { recordProjectVisit } from './project-recents';
 import { ContextContent, ContextMenu, DropdownContent, DropdownMenu } from './proto-menu';
+import { ProtoUpdateButton } from './proto-update-button';
 import { StarfieldButton } from './starfield-button';
 import styles from './cloud-entry.module.css';
 
@@ -524,14 +525,17 @@ export function LocalDashboard({
             <FolderIcon size={16} aria-hidden="true" />
             <span>Local workspace</span>
           </span>
-          <StarfieldButton
-            ref={newProjectButton}
-            disabled={busy}
-            onClick={() => setCreatingProject(true)}
-          >
-            <PlusIcon size={17} aria-hidden="true" />
-            <span>New project</span>
-          </StarfieldButton>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ProtoUpdateButton />
+            <StarfieldButton
+              ref={newProjectButton}
+              disabled={busy}
+              onClick={() => setCreatingProject(true)}
+            >
+              <PlusIcon size={17} aria-hidden="true" />
+              <span>New project</span>
+            </StarfieldButton>
+          </div>
         </header>
 
         <div className={styles.dashboardBody} data-has-mascot="">
