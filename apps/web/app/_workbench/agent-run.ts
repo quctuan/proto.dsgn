@@ -195,7 +195,9 @@ function workbenchAgentPrompt(
       ? 'Create the first working interactive prototype from the request and attached references. Read attached specs before implementing. Replace the starter screen, keep src/App.tsx as the main entry, and when the request describes a user flow or multi-step journey (e.g. checkout, onboarding, booking), build ALL key screens with real clickable navigation between steps, realistic interactive state, and clean responsive styling.'
       : pageRun && turn.newProject
         ? 'This is a brand-new prototype project. Replace the starter screen in src/App.tsx and build a complete, clickable multi-screen interactive prototype matching the user request (with every key step reachable via interactive controls, realistic content in the user’s language, and clean visual hierarchy). When building a multi-step flow, also write a clean user-flow.json matching the created screens and transitions.'
-        : '',
+        : options.mode === 'Build'
+          ? 'INTERACTIVE PROTOTYPE REQUIREMENT (applies to this and every later Build turn): the result must behave like a real app inside the Preview tab, not a static mockup. Every visible control must do something real when clicked, tapped, or typed into: buttons navigate or change state, search boxes actually filter the list, tabs/chips actually switch the shown content, toggles flip, forms validate and show feedback, lists are rendered from data and respond to selection. Never ship inert buttons, dead inputs, placeholder links (href="#"), or screens that only look finished. Keep multi-screen navigation inside the existing project files (React screens or linked HTML screens with data-route attributes); do not create disconnected loose HTML files outside the editable project files, and do not rely on URL query parameters to pass state between screens — carry the selected item in app state or in the navigation payload. Before finishing, mentally click through every control you added and make sure each one visibly works.'
+          : '',
     hasLinkedDesignSystem
       ? 'STRICT DESIGN SYSTEM MODE: A custom Design System is linked to this project. You MUST build every UI element (buttons, inputs, top navigation, tabs, cards, cell/list items, badges, toggles, alerts, bottom sheets, menus, dialogs) strictly from the linked Design System’s COMPONENTS.md, source/components/*.tsx specs, and tokens.source.css. Do NOT fall back to generic shadcn/ui or arbitrary Tailwind styling when the Design System defines that component or token.'
       : hasReactFiles ? SHADCN_UI_PROMPT_GUIDE : '',
@@ -318,7 +320,40 @@ export async function runCloudWorkbenchAgent(project: string | (() => Promise<st
   }
 }
 
-const MAX_DESIGN_SYSTEM_CONTEXT_CHARS = 48_000;
+const MAX_DESIGN_SYSTEM_CONTEXT_CHARS = 72_000;
+
+/**
+ * Truncate a large token stylesheet without losing the tokens agents
+ * actually reach for. A plain slice(0, n) keeps only the first color
+ * block of a real Figma-exported token file (the VNPT source sheet is
+ * 420 tokens / ~37k chars) and drops every radius/spacing/type token
+ * after it, so the agent invents those scales. Instead, when the sheet
+ * exceeds the budget, keep every line whose token name carries a
+ * priority segment (surface/border/content/brand/radius/spacing/font)
+ * first, then fill the remaining budget with the rest in file order.
+ */
+function compactTokenCss(content: string, budget: number): string {
+  if (content.length <= budget) return content;
+  const prioritySegments = ['border', 'bg-', 'content-', 'brand', 'radius', 'spacing', 'font-', 'surface', 'neutral'];
+  const priority: string[] = [];
+  const rest: string[] = [];
+  let header = '';
+  for (const line of content.split('\n')) {
+    const decl = line.match(/^\s*(--[\w-]+)\s*:/)?.[1];
+    if (decl && prioritySegments.some((seg) => decl.includes(seg))) priority.push(line);
+    else if (decl) rest.push(line);
+    else if (!header && !priority.length && !rest.length) header += line + '\n';
+    else rest.push(line);
+  }
+  const kept: string[] = [];
+  let used = header.length;
+  for (const line of [...priority, ...rest]) {
+    if (used + line.length + 1 > budget) continue;
+    kept.push(line);
+    used += line.length + 1;
+  }
+  return `${header}${kept.join('\n')}\n/* …token sheet truncated to fit the prompt budget; full sheet is staged in .design-system/tokens.source.css / tokens.css — read it on disk for any token not listed here. */`;
+}
 const MAX_SKILL_CONTEXT_CHARS = 18_000;
 
 function summarizeAssetManifest(content: string | undefined): string | null {
@@ -404,7 +439,7 @@ export async function loadDesignSystemAgentContext(designSystemId: string): Prom
     const componentSnippets = filePaths
       .filter(p => /(?:^|\/)(?:source\/components|source\/snippets|(?:source-evidence\/)?components)\/.+\.(?:tsx|jsx|css|md|html)$/i.test(p) && !priorityPaths.includes(p))
       .sort((a, b) => coreComponentPriority(a) - coreComponentPriority(b) || a.localeCompare(b))
-      .slice(0, 4);
+      .slice(0, 10);
     const toFetch = [...priorityPaths, ...componentSnippets];
 
     const loaded = await Promise.all(
@@ -420,13 +455,14 @@ export async function loadDesignSystemAgentContext(designSystemId: string): Prom
       const remaining = MAX_DESIGN_SYSTEM_CONTEXT_CHARS - usedChars;
       if (remaining < 400) break;
       const budget = item.path === 'COMPONENTS.md'
-        ? Math.min(remaining, 14_000)
+        ? Math.min(remaining, 28_000)
         : item.path === 'DS-CONTEXT.md'
-          ? Math.min(remaining, 9_000)
+          ? Math.min(remaining, 12_000)
           : item.path === 'tailwind-v4.css' || item.path === 'tokens.css' || item.path === 'tokens.source.css'
-            ? Math.min(remaining, 9_000)
-            : Math.min(remaining, 4_000);
-      const block = `### ${item.path}\n${content.slice(0, budget)}`;
+            ? Math.min(remaining, 16_000)
+            : Math.min(remaining, 3_000);
+      const rendered = /\.css$/i.test(item.path) ? compactTokenCss(content, budget) : content.slice(0, budget);
+      const block = `### ${item.path}\n${rendered}`;
       sections.push(block);
       usedChars += block.length;
     }

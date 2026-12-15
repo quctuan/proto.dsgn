@@ -2430,7 +2430,7 @@ export function Workbench({
                   />
                 ) : (
                 <>
-                <iframe key={`${scopeKey}-${screen}-${frameEpoch}`} ref={iframeRef} title={`Preview · ${nameForScreen(screen)}`} sandbox={cloud ? "allow-same-origin" : "allow-same-origin allow-forms"} srcDoc={doc} onLoad={attachPreview} data-panel={collapsed ? 'Agent' : pickingForChat ? 'Pick for chat' : panel} />
+                <iframe key={`${scopeKey}-${screen}-${frameEpoch}`} ref={iframeRef} title={`Preview · ${nameForScreen(screen)}`} sandbox={cloud ? "allow-same-origin" : "allow-same-origin allow-scripts allow-forms"} srcDoc={doc} onLoad={attachPreview} data-panel={collapsed ? 'Agent' : pickingForChat ? 'Pick for chat' : panel} />
                 {!collapsed && panel === 'Visual Edit' && !inlineEditingId && (
                   <div
                     className={styles.previewVisualOverlay}

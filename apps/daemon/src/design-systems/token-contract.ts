@@ -66,6 +66,14 @@ type RoleHint = {
   needles: string[];
   validator?: (value: string) => boolean;
   fallback?: string;
+  /** Trailing tone segment bonus, best first (e.g. white > light). */
+  preferredTail?: readonly string[];
+  /** Trailing tone segments that rarely mean the schema role (e.g. strong/disabled). */
+  avoidTail?: readonly string[];
+  /** Namespace head segment bonus (content-… text, bg-… surfaces, border-… edges). */
+  preferredHead?: readonly string[];
+  /** Tone segment (second segment) that disqualifies the candidate for this role. */
+  avoidTone?: readonly string[];
 };
 
 const DEFAULT_BODY_FONT =
@@ -103,27 +111,179 @@ const DEFAULT_TOKEN_VALUES: TokenDefaults = {
 };
 
 const ROLE_HINTS: Partial<Record<string, RoleHint>> = {
-  '--bg': { needles: ['background', 'bg'], validator: isColorValue },
-  '--surface': { needles: ['surface', 'card', 'popover', 'panel'], validator: isColorValue },
+  // Figma-exported token sets are usually namespaced as {head}-{tone}-{state}
+  // e.g. --bg-brand-light, --content-neutral-strong, --border-neutral-medium.
+  // The head decides the role family; the tail decides the tier. Hints below
+  // say both explicitly so e.g. --bg never binds a brand tint and --accent
+  // only binds the brand-default tone from the content/bg/border families.
+  '--bg': {
+    needles: ['background', 'bg'],
+    validator: isColorValue,
+    preferredHead: ['bg', 'background'],
+    preferredTail: ['white', 'light', 'default'],
+    avoidTail: ['strong', 'contrast'],
+  },
+  '--surface': {
+    needles: ['surface', 'card', 'popover', 'panel'],
+    validator: isColorValue,
+    preferredTail: ['white', 'default', 'light'],
+    avoidTail: ['strong', 'contrast'],
+  },
   '--surface-warm': { needles: ['surface-warm', 'secondary', 'subtle'], validator: isColorValue },
-  '--fg': { needles: ['foreground', 'text', 'fg'], validator: isColorValue },
-  '--fg-2': { needles: ['text-secondary', 'secondary-foreground', 'secondary-fg', 'fg-2'], validator: isColorValue },
-  '--muted': { needles: ['muted', 'placeholder', 'subtext'], validator: isColorValue },
-  '--meta': { needles: ['meta', 'caption', 'tertiary'], validator: isColorValue },
-  '--border': { needles: ['border'], validator: isColorValue },
-  '--border-soft': { needles: ['border-soft', 'border-subtle', 'separator'], validator: isColorValue },
-  '--accent': { needles: ['accent', 'primary', 'brand'], validator: isColorValue },
+  '--fg': {
+    needles: ['foreground', 'text', 'fg', 'content'],
+    validator: isColorValue,
+    preferredHead: ['content', 'text', 'fg', 'foreground'],
+    preferredTail: ['strong', 'default'],
+    avoidTail: ['white', 'light', 'medium', 'placeholder', 'disabled'],
+    avoidTone: ['brand', 'danger', 'warning', 'success', 'error'],
+  },
+  '--fg-2': {
+    needles: ['text-secondary', 'secondary-foreground', 'secondary-fg', 'fg-2'],
+    validator: isColorValue,
+    preferredHead: ['content'],
+    preferredTail: ['medium'],
+    avoidTone: ['brand', 'danger', 'warning', 'success', 'error'],
+  },
+  '--muted': {
+    needles: ['muted', 'placeholder', 'subtext', 'content'],
+    validator: isColorValue,
+    preferredHead: ['content'],
+    preferredTail: ['medium', 'light', 'placeholder'],
+    avoidTone: ['brand', 'danger', 'warning', 'success', 'error'],
+  },
+  '--meta': {
+    needles: ['meta', 'caption', 'tertiary', 'content'],
+    validator: isColorValue,
+    preferredHead: ['content'],
+    preferredTail: ['light'],
+    avoidTone: ['brand', 'danger', 'warning', 'success', 'error'],
+  },
+  '--border': {
+    needles: ['border'],
+    validator: isColorValue,
+    preferredHead: ['border'],
+    preferredTail: ['medium', 'default'],
+    avoidTail: ['strong', 'brand', 'danger', 'warning', 'success', 'white'],
+  },
+  '--border-soft': {
+    needles: ['border-soft', 'border-subtle', 'separator'],
+    validator: isColorValue,
+    preferredHead: ['border'],
+    preferredTail: ['light'],
+  },
+  '--accent': {
+    needles: ['accent', 'primary', 'brand'],
+    validator: isColorValue,
+    preferredHead: ['content', 'bg'],
+    preferredTail: ['default'],
+    avoidTail: ['light', 'medium', 'strong', 'high-contrast'],
+  },
   '--accent-on': { needles: ['accent-on', 'primary-foreground', 'accent-foreground', 'on-primary'], validator: isColorValue },
-  '--success': { needles: ['success', 'positive'], validator: isColorValue },
-  '--warn': { needles: ['warning', 'warn'], validator: isColorValue },
-  '--danger': { needles: ['danger', 'error', 'destructive'], validator: isColorValue },
+  '--success': {
+    needles: ['success', 'positive'],
+    validator: isColorValue,
+    preferredHead: ['content', 'bg'],
+    preferredTail: ['default'],
+    avoidTail: ['light', 'medium', 'strong', 'high-contrast'],
+  },
+  '--warn': {
+    needles: ['warning', 'warn'],
+    validator: isColorValue,
+    preferredHead: ['content', 'bg'],
+    preferredTail: ['default'],
+    avoidTail: ['light', 'medium', 'strong', 'high-contrast'],
+  },
+  '--danger': {
+    needles: ['danger', 'error', 'destructive'],
+    validator: isColorValue,
+    preferredHead: ['content', 'bg'],
+    preferredTail: ['default'],
+    avoidTail: ['light', 'medium', 'strong', 'high-contrast'],
+  },
   '--font-display': { needles: ['font-display', 'font-heading', 'font-title', 'font-sans', 'font-family'], validator: isFontValue },
   '--font-body': { needles: ['font-body', 'font-sans', 'font-family', 'font'], validator: isFontValue },
   '--font-mono': { needles: ['font-mono', 'font-code', 'font-monospace'], validator: isFontValue },
-  '--radius-sm': { needles: ['radius-sm', 'radius-small'], validator: isLengthLike },
-  '--radius-md': { needles: ['radius-md', 'radius-card', 'radius'], validator: isLengthLike },
-  '--radius-lg': { needles: ['radius-lg', 'radius-xl', 'radius-panel'], validator: isLengthLike },
-  '--radius-pill': { needles: ['radius-pill', 'radius-full'], validator: isLengthLike },
+  '--text-xs': {
+    needles: ['font-size-xxs', 'font-size-xs', 'text-xs'],
+    validator: isLengthLike,
+    preferredTail: ['xs'],
+    avoidTail: ['md', 'lg', 'xl', '2xl', '3xl', '4xl'],
+  },
+  '--text-sm': {
+    needles: ['font-size-sm', 'text-sm'],
+    validator: isLengthLike,
+    preferredTail: ['sm'],
+    avoidTail: ['md', 'lg', 'xl', '2xl', '3xl', '4xl'],
+  },
+  '--text-base': {
+    needles: ['font-size-md', 'font-size-base', 'text-base'],
+    validator: isLengthLike,
+    avoidTail: ['xs', 'sm', '2xl', '3xl', '4xl'],
+  },
+  '--text-lg': {
+    needles: ['font-size-lg', 'text-lg'],
+    validator: isLengthLike,
+    preferredTail: ['lg'],
+    avoidTail: ['md', 'xl', '2xl', '3xl', '4xl'],
+  },
+  '--text-xl': {
+    needles: ['font-size-xl', 'text-xl'],
+    validator: isLengthLike,
+    preferredTail: ['xl'],
+    avoidTail: ['2xl', '3xl', '4xl', 'md', 'lg'],
+  },
+  '--text-2xl': {
+    needles: ['font-size-2xl', 'text-2xl'],
+    validator: isLengthLike,
+    preferredTail: ['2xl'],
+    avoidTail: ['3xl', '4xl', 'xl'],
+  },
+  '--text-3xl': {
+    needles: ['font-size-3xl', 'text-3xl'],
+    validator: isLengthLike,
+    preferredTail: ['3xl'],
+    avoidTail: ['4xl', '2xl'],
+  },
+  '--text-4xl': {
+    needles: ['font-size-4xl', 'text-4xl'],
+    validator: isLengthLike,
+    preferredTail: ['4xl'],
+    avoidTail: ['3xl', '2xl'],
+  },
+  '--radius-sm': {
+    needles: ['radius-sm', 'radius-small', 'radius-8x', 'radius-6x', 'radius-4x', 'radius-2x'],
+    validator: isLengthLike,
+    preferredTail: ['8x', '6x', '4x'],
+    avoidTail: ['12x', '16x', '20x', '24x', '32x', 'full'],
+  },
+  '--leading-body': {
+    needles: ['font-line-height-md', 'line-height-md', 'leading-md'],
+    validator: isNumberLike,
+  },
+  '--leading-tight': {
+    needles: ['font-line-height-sm', 'line-height-sm', 'leading-sm', 'font-line-height-xs'],
+    validator: isNumberLike,
+  },
+  '--section-y-desktop': { needles: ['spacing-96x', 'section-y-desktop'], validator: isLengthLike },
+  '--section-y-phone': { needles: ['spacing-48x', 'section-y-phone'], validator: isLengthLike },
+  '--radius-md': {
+    needles: ['radius-md', 'radius-card', 'radius'],
+    validator: isLengthLike,
+    preferredTail: ['10x', '12x', 'md'],
+    avoidTail: ['full', '16x', '20x', '24x', '32x'],
+  },
+  '--radius-lg': {
+    needles: ['radius-lg', 'radius-xl', 'radius-panel', 'radius-16x'],
+    validator: isLengthLike,
+    preferredTail: ['16x', 'lg', 'xl'],
+    avoidTail: ['full', '20x', '24x', '32x'],
+  },
+  '--radius-pill': {
+    needles: ['radius-pill', 'radius-full'],
+    validator: isLengthLike,
+    preferredTail: ['full', 'pill'],
+  },
   '--elev-flat': { needles: ['elev-flat', 'shadow-none'], validator: isShadowValue },
   '--elev-ring': { needles: ['elev-ring', 'ring'], validator: isShadowValue },
   '--elev-raised': { needles: ['elev-raised', 'shadow', 'elevation'], validator: isShadowValue },
@@ -149,7 +309,14 @@ export function buildDesignTokenContract(input: {
     name: token.name.trim(),
     value: token.value.trim(),
   }));
-  const bindings = TOKEN_SCHEMA.map((spec) => bindSchemaToken(spec, sourceTokens));
+  const assignments = assignCandidates(TOKEN_SCHEMA, sourceTokens);
+  const assignedByToken = new Map<string, Set<string>>();
+  for (const [specName, token] of assignments) {
+    const owners = assignedByToken.get(token.name) ?? new Set<string>();
+    owners.add(specName);
+    assignedByToken.set(token.name, owners);
+  }
+  const bindings = TOKEN_SCHEMA.map((spec) => bindSchemaToken(spec, sourceTokens, assignments.get(spec.name), assignedByToken));
   const tokensCss = renderDesignTokenContractCss(bindings);
   const selfCheck = validateDesignTokenOutputs({ tokensCss });
   const report = buildReport(bindings, generatedAt, selfCheck);
@@ -207,24 +374,93 @@ export function buildReportWithSelfCheck(
   return buildReport(report.tokens, report.generatedAt, selfCheck);
 }
 
-function bindSchemaToken(spec: TokenSpec, sourceTokens: readonly SourceDesignToken[]): DesignTokenBinding {
-  const exact = sourceTokens.find((token) => token.name === spec.name && valueIsUsableForSchema(token.value));
+type ScoredCandidate = { token: SourceDesignToken; score: number };
+
+/**
+ * Score every (schema token, source token) pair once, then assign greedily
+ * by descending score. Two invariants matter for real Figma token sets:
+ *  - a source token backs at most one schema token, so --accent and
+ *    --border can never silently share the same brand value;
+ *  - head/tail segment bonuses decide tiers (--bg-brand-light is the page
+ *    background, --content-brand-default is the accent), instead of an
+ *    alphabetical tie-break among substring matches.
+ */
+function assignCandidates(
+  specs: readonly TokenSpec[],
+  sourceTokens: readonly SourceDesignToken[],
+): Map<string, SourceDesignToken> {
+  const pairs: Array<{ specName: string; candidate: ScoredCandidate; exact: boolean }> = [];
+  for (const spec of specs) {
+    const hint = ROLE_HINTS[spec.name];
+    for (const token of sourceTokens) {
+      if (!valueIsUsableForSchema(token.value)) continue;
+      if (token.name === spec.name) {
+        pairs.push({ specName: spec.name, candidate: { token, score: 1000 }, exact: true });
+        continue;
+      }
+      if (!hint) continue;
+      const score = scoreTokenName(token.name, hint);
+      if (score <= 0) continue;
+      if (hint.validator && !hint.validator(token.value)) continue;
+      pairs.push({ specName: spec.name, candidate: { token, score }, exact: false });
+    }
+  }
+  pairs.sort((a, b) => b.candidate.score - a.candidate.score
+    || a.candidate.token.name.localeCompare(b.candidate.token.name)
+    || a.specName.localeCompare(b.specName));
+  const bySpec = new Map<string, SourceDesignToken>();
+  const usedTokens = new Set<string>();
+  for (const pair of pairs) {
+    if (bySpec.has(pair.specName) || usedTokens.has(pair.candidate.token.name)) continue;
+    bySpec.set(pair.specName, pair.candidate.token);
+    usedTokens.add(pair.candidate.token.name);
+  }
+  return bySpec;
+}
+
+function bindSchemaToken(
+  spec: TokenSpec,
+  sourceTokens: readonly SourceDesignToken[],
+  assigned?: SourceDesignToken,
+  assignedByToken?: Map<string, Set<string>>,
+): DesignTokenBinding {
+  const exact = assigned?.name === spec.name ? assigned : undefined;
   if (exact !== undefined) {
     return binding(spec, exact.value, 'high', `Exact source token ${exact.name} matched TOKEN_SCHEMA.`, sourceRefs(exact), exact.name);
   }
 
-  const hint = ROLE_HINTS[spec.name];
-  if (hint !== undefined) {
-    const candidate = bestCandidate(sourceTokens, hint);
-    if (candidate !== undefined) {
-      return binding(
-        spec,
-        candidate.value,
-        'medium',
-        `Mapped source token ${candidate.name} to ${spec.name} by role/name heuristic.`,
-        sourceRefs(candidate),
-        candidate.name,
-      );
+  if (assigned !== undefined) {
+    return binding(
+      spec,
+      assigned.value,
+      'medium',
+      `Mapped source token ${assigned.name} to ${spec.name} by role/name heuristic.`,
+      sourceRefs(assigned),
+      assigned.name,
+    );
+  }
+
+  // Spacing scale: schema --space-{n} tiers are defined by their pixel
+  // size (see each spec fallback: --space-2 is the 8px tier), while source
+  // scales name tokens either by step (--spacing-md) or by raw pixel value
+  // (--spacing-24x = 24px). Match on the pixel value so a 2px-based scale
+  // cannot land on the 8px tier by numeric coincidence.
+  const spaceTierPx = /^--space-\d+$/.test(spec.name)
+    ? Number.parseFloat(spec.fallback ?? DEFAULT_TOKEN_VALUES[spec.name] ?? '')
+    : Number.NaN;
+  if (Number.isFinite(spaceTierPx)) {
+    const scaled = sourceTokens.find(
+      (token) => /spacing|space/.test(token.name)
+        && Number.parseFloat(token.value) === spaceTierPx
+        && isLengthLike(token.value)
+        && valueIsUsableForSchema(token.value)
+        // The greedy assignment already gave some spacing tokens to other
+        // schema roles (e.g. --section-y-phone); a source token backs one
+        // schema token only.
+        && [...(assignedByToken?.get(token.name) ?? [])].every((owner) => owner === spec.name),
+    );
+    if (scaled !== undefined) {
+      return binding(spec, scaled.value, 'medium', `Mapped spacing token ${scaled.name} (${spaceTierPx}px) to ${spec.name} by pixel tier.`, sourceRefs(scaled), scaled.name);
     }
   }
 
@@ -245,26 +481,42 @@ function bindSchemaToken(spec: TokenSpec, sourceTokens: readonly SourceDesignTok
   return binding(spec, 'initial', 'low', 'No source-backed value or schema fallback found.', []);
 }
 
-function bestCandidate(tokens: readonly SourceDesignToken[], hint: RoleHint): SourceDesignToken | undefined {
-  const validator = hint.validator ?? (() => true);
-  return tokens
-    .map((token) => ({
-      token,
-      score: scoreTokenName(token.name, hint.needles),
-    }))
-    .filter(({ token, score }) => score > 0 && validator(token.value) && valueIsUsableForSchema(token.value))
-    .sort((a, b) => b.score - a.score || a.token.name.localeCompare(b.token.name))[0]?.token;
-}
-
-function scoreTokenName(name: string, needles: readonly string[]): number {
+function scoreTokenName(name: string, hint: RoleHint): number {
   const normalized = name.toLowerCase().replace(/^--/, '');
+  const segments = normalized.split('-');
   let best = 0;
-  for (const needle of needles) {
+  for (const needle of hint.needles) {
     const normalizedNeedle = needle.toLowerCase().replace(/^--/, '');
     if (normalized === normalizedNeedle) best = Math.max(best, 100);
     else if (normalized.endsWith(`-${normalizedNeedle}`)) best = Math.max(best, 80);
     else if (normalized.includes(normalizedNeedle)) best = Math.max(best, 40);
   }
+  if (best === 0) return 0;
+
+  const head = segments[0] ?? '';
+  if (hint.preferredHead?.includes(head)) best += 30;
+  else if (hint.preferredHead?.length) best -= 15;
+
+  const tone = segments[1] ?? '';
+  if (hint.avoidTone?.includes(tone)) best -= 80;
+
+  // Tail matching works on the joined tail so multi-segment states such as
+  // "high-contrast" or tone words like "brand"/"danger" compare correctly.
+  const tailOf = (count: number) => segments.slice(-count).join('-');
+  const tailBonus = (count: number, wanted: readonly string[] | undefined, weight: number) => {
+    if (!wanted?.length) return 0;
+    return wanted.includes(tailOf(count)) ? weight : 0;
+  };
+  for (let count = 1; count <= 3; count += 1) {
+    best += tailBonus(count, hint.preferredTail, 45 - (count - 1) * 10);
+  }
+  // A forbidden tone anywhere in the name disqualifies the tier, not only
+  // at the tail: --border-brand-default must lose to the neutral border
+  // even though its last segment reads "default".
+  const avoidHit = hint.avoidTail?.some(
+    (avoid) => segments.includes(avoid) || tailOf(1) === avoid || tailOf(2) === avoid || tailOf(3) === avoid,
+  );
+  if (avoidHit) best -= 60;
   return best;
 }
 
@@ -376,6 +628,10 @@ function isColorValue(value: string): boolean {
 
 function isFontValue(value: string): boolean {
   return /[A-Za-z]/.test(value) && value.length <= 180;
+}
+
+function isNumberLike(value: string): boolean {
+  return /^(?:\d+(?:\.\d+)?|var\()/i.test(value.trim());
 }
 
 function isLengthLike(value: string): boolean {

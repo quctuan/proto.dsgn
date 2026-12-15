@@ -1220,7 +1220,7 @@ function ScreensBoardContent({ isolated = false, files, screens, active: boardVi
                   </div>
                 </header>
                 <div className={styles.frameBody} style={{ height: h * zoom }}>
-                  {boardVisible && <iframe key={refresh[key]} title={name} ref={node => { frameRefs.current[key] = node; }} tabIndex={-1} sandbox={react ? (isolated ? "allow-scripts" : "allow-same-origin allow-scripts") : "allow-same-origin"}
+                  {boardVisible && <iframe key={refresh[key]} title={name} ref={node => { frameRefs.current[key] = node; }} tabIndex={-1} sandbox={react ? (isolated ? "allow-scripts" : "allow-same-origin allow-scripts") : isolated ? "allow-same-origin" : "allow-same-origin allow-scripts"}
                     referrerPolicy={isolated ? 'no-referrer' : undefined}
                     srcDoc={isolated ? cloudPreviewDocument(frameDocuments[key] ?? '', react) : frameDocuments[key]} style={{ width: w, height: h, transform: `scale(${zoom})` }} />}
                   <button type="button" data-movable-frame className={styles.frameOverlay} aria-label={effectiveTool === 'edit' ? `Pick an element on ${name}` : annotationActive ? `Annotate ${name}` : `Select ${name} frame`} aria-pressed={effectiveTool === 'select' ? active : undefined}

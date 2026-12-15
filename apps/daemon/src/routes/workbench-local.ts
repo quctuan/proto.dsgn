@@ -1426,8 +1426,12 @@ export function registerWorkbenchLocalRoutes(
         ? `Connected MCP connectors available via your MCP tools: ${connectedMcpServers.map((s) => `${s.label || s.id} (${s.id})`).join(', ')}. Use their MCP tools directly when the user asks to search, reference, or pull UI patterns, screens, notes, or issues from them.`
         : '';
 
+      const interactiveHint = req.mode === 'Build'
+        ? 'INTERACTIVE PROTOTYPE REQUIREMENT: the result must behave like a real app in the Preview tab, not a static mockup. Every visible control must work when clicked/tapped/typed into: buttons navigate or change state, search filters the list, tabs/chips/segmented controls switch content, toggles flip, forms validate with feedback, lists render from data and respond to selection. Never ship inert buttons, dead inputs, placeholder href="#" links, or screens that only look finished. Keep navigation inside the staged project files (React state/screens or data-route links); do not create loose HTML files outside the staged workspace and do not pass state between screens via URL query parameters — carry the selection in app state. Before finishing, click through every control you added and verify each one visibly works.'
+        : '';
       const effectivePrompt = [
         req.page && workbenchPageRunGuidance(req.page.base, req.mode),
+        interactiveHint,
         workspaceHint,
         skillsCatalogHint,
         mcpCatalogHint,
