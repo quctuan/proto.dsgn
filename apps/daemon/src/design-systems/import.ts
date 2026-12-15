@@ -11,6 +11,7 @@ import {
   type DesignTokenContractReport,
 } from './token-contract.js';
 import { extractCssCustomProperties } from './token-evidence.js';
+import { extractJsonAndZipTokens } from './token-sources.js';
 
 export type LocalDesignSystemImportResult = {
   id: string;
@@ -60,6 +61,7 @@ type ProjectScan = {
   packageTech: string[];
   readmeExcerpt: string | undefined;
   cssVariables: CssVariable[];
+  componentPageNames: string[];
   tailwindSignals: string[];
   assets: AssetCandidate[];
   fonts: FileCandidate[];
@@ -140,7 +142,11 @@ export async function importLocalDesignSystemProject(
     throw new LocalDesignSystemImportError('BAD_REQUEST', 'local project path must be a directory');
   }
 
-  const scan = await scanProject(sourceRoot);
+  const scan = await scanProject(sourceRoot, [
+    options.name,
+    options.fallbackName,
+    path.basename(sourceRoot),
+  ]);
   const displayName = cleanDisplayName(options.name ?? scan.packageName ?? options.fallbackName ?? path.basename(sourceRoot));
   const id = await reserveNextAvailableSlug(userDesignSystemsRoot, slugify(displayName), options.reservedIds);
   const outDir = path.join(userDesignSystemsRoot, id);
@@ -152,6 +158,7 @@ export async function importLocalDesignSystemProject(
     'USAGE.md',
     'DESIGN.md',
     'tokens.css',
+    'tokens.source.css',
     'design-tokens.json',
     'tailwind-v4.css',
     'components.html',
@@ -175,6 +182,7 @@ export async function importLocalDesignSystemProject(
   await writeFile(path.join(outDir, 'USAGE.md'), renderUsageMd(displayName, scan), 'utf8');
   await writeFile(path.join(outDir, 'DESIGN.md'), designMd, 'utf8');
   await writeFile(path.join(outDir, 'tokens.css'), tokensCss, 'utf8');
+  await writeFile(path.join(outDir, 'tokens.source.css'), renderSourceTokensCss(scan.cssVariables), 'utf8');
   await writeFile(path.join(outDir, 'design-tokens.json'), renderDesignTokensJson({
     bindings: tokenContract.bindings,
     report: tokenContractReport,
@@ -231,7 +239,7 @@ export class LocalDesignSystemImportError extends Error {
   }
 }
 
-async function scanProject(sourceRoot: string): Promise<ProjectScan> {
+async function scanProject(sourceRoot: string, modeHints: Array<string | undefined> = []): Promise<ProjectScan> {
   const [packageJson, readmeExcerpt, files] = await Promise.all([
     readPackageJson(sourceRoot),
     readReadme(sourceRoot),
@@ -241,15 +249,30 @@ async function scanProject(sourceRoot: string): Promise<ProjectScan> {
     .filter((file) => STYLE_EXTENSIONS.has(path.extname(file.absPath).toLowerCase()))
     .slice(0, 120);
   const cssVariables = (await Promise.all(styleFiles.map((file) => readCssVariables(file.absPath, file.relPath))))
-    .flat()
-    .slice(0, 240);
+    .flat();
+  // Repos whose tokens live in JSON inventories (Figma exports), Style
+  // Dictionary files, or zipped collections expose no CSS custom
+  // properties for the scan above; extract those token sources too so the
+  // contract binds the brand's real values instead of docs-site chrome.
+  const jsonExtraction = await extractJsonAndZipTokens(files, {
+    modeHints: [...modeHints, packageJson.name, readmeExcerpt].filter(
+      (hint): hint is string => typeof hint === 'string' && hint.trim().length > 0,
+    ),
+  });
+  const seenNames = new Set(cssVariables.map((token) => token.name));
+  for (const token of jsonExtraction.tokens) {
+    if (seenNames.has(token.name)) continue;
+    seenNames.add(token.name);
+    cssVariables.push(token);
+  }
   return {
     sourceRoot,
     packageName: packageJson.name,
     packageDescription: packageJson.description,
     packageTech: packageJson.tech,
     readmeExcerpt,
-    cssVariables,
+    cssVariables: cssVariables.slice(0, 900),
+    componentPageNames: jsonExtraction.componentNames,
     tailwindSignals: await readTailwindSignals(sourceRoot),
     assets: await findAssets(sourceRoot, files),
     fonts: findFonts(sourceRoot, files),
@@ -300,7 +323,7 @@ async function walkProject(sourceRoot: string): Promise<Array<{ absPath: string;
     ...STYLE_EXTENSIONS,
     ...COMPONENT_EXTENSIONS,
     ...FONT_EXTENSIONS,
-    '.ts', '.js', '.mjs', '.cjs', '.json', '.md', '.html', '.svg',
+    '.ts', '.js', '.mjs', '.cjs', '.json', '.md', '.html', '.svg', '.zip',
   ]);
   while (queue.length > 0 && out.length < 3000) {
     const current = queue.shift()!;
@@ -325,7 +348,11 @@ async function walkProject(sourceRoot: string): Promise<Array<{ absPath: string;
       if (!relevantExt.has(ext) && !isNamedAsset) continue;
       try {
         const info = await stat(absPath);
-        if (info.size > 512 * 1024) continue;
+        // Token-bearing JSON inventories and zipped collections are often
+        // far larger than source files; admit them under their own caps
+        // instead of dropping the design system's real tokens.
+        const maxSize = ext === '.zip' ? 32 * 1024 * 1024 : ext === '.json' ? 8 * 1024 * 1024 : 512 * 1024;
+        if (info.size > maxSize) continue;
         out.push({ absPath, relPath, size: info.size });
       } catch {
         // Skip files that disappear during the scan.
@@ -554,11 +581,38 @@ function normalizeCraftList(value: unknown): string[] {
   return out;
 }
 
+/**
+ * Every extracted source token as plain CSS variables, verbatim. Unlike
+ * `tokens.css` (the schema contract subset), this preserves the source
+ * system's own full token set — Figma variables, Style Dictionary tokens,
+ * zipped collections — so agents can reference the brand's real names
+ * instead of guessing values from the normalized schema alone.
+ */
+function renderSourceTokensCss(tokens: readonly CssVariable[]): string {
+  const seen = new Set<string>();
+  const lines = [
+    '/* All tokens extracted from the source design system, verbatim names and values. */',
+    ':root {',
+  ];
+  for (const token of tokens) {
+    const name = token.name.trim().toLowerCase();
+    if (!/^--[a-z0-9][a-z0-9-]*$/.test(name) || seen.has(name)) continue;
+    const value = token.value.trim();
+    if (!value || /[\r\n;{}]/.test(value)) continue;
+    seen.add(name);
+    lines.push(`  ${name}: ${value}; /* from ${token.source} */`);
+  }
+  lines.push('}', '');
+  return lines.join('\n');
+}
+
 function renderDesignMd(id: string, name: string, scan: ProjectScan): string {
   const colors = tokenCandidates(scan.cssVariables, ['color', 'accent', 'primary', 'background', 'surface', 'border'])
     .slice(0, 16)
     .map((token) => `- \`${token.name}: ${token.value}\` from \`${token.source}\``);
-  const components = scan.components.map((component) => `- ${component.name}: \`${component.relPath}\``);
+  const components = scan.components.length > 0
+    ? scan.components.map((component) => `- ${component.name}: \`${component.relPath}\``)
+    : scan.componentPageNames.map((componentName) => `- ${componentName} (documented in the source design system)`);
   const assets = scan.assets.map((asset) => `- \`${asset.relPath}\``);
   return [
     `# ${name}`,
@@ -594,6 +648,7 @@ function renderDesignMd(id: string, name: string, scan: ProjectScan): string {
     '## Agent Guidance',
     '',
     '- Use `tokens.css` as the first source of truth for color, radius, spacing, and type.',
+    '- Use `tokens.source.css` for the source system\'s own full token set (verbatim names/values); reference those variables with `var(--…)` instead of hard-coding hex/px values.',
     '- Treat `components.html` as a compact fixture for proportions and state styling.',
     '- When a token is a direct extraction from the source project, preserve its semantic role before inventing new values.',
     '',
@@ -920,7 +975,7 @@ function renderEvidenceMd(scan: ProjectScan): string {
     '## Token Evidence',
     '',
     scan.cssVariables.length > 0
-      ? scan.cssVariables.slice(0, 40).map((token) => `- \`${token.name}: ${token.value}\` from \`${token.source}\``).join('\n')
+      ? scan.cssVariables.slice(0, 120).map((token) => `- \`${token.name}: ${token.value}\` from \`${token.source}\``).join('\n')
       : '- No CSS custom properties detected; normalized tokens use fallback values.',
     '',
   ].join('\n');

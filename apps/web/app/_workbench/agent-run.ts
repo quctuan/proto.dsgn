@@ -311,7 +311,7 @@ export async function runCloudWorkbenchAgent(project: string | (() => Promise<st
   }
 }
 
-const MAX_DESIGN_SYSTEM_CONTEXT_CHARS = 24_000;
+const MAX_DESIGN_SYSTEM_CONTEXT_CHARS = 36_000;
 const MAX_SKILL_CONTEXT_CHARS = 18_000;
 
 /**
@@ -325,8 +325,9 @@ export async function loadDesignSystemAgentContext(designSystemId: string): Prom
 
   const sections: string[] = [
     `Active Design System: ${design.title || designSystemId}\n`
-      + 'You MUST apply this design system strictly: mirror its CSS variables / @theme tokens in src/globals.css, use its color/typography/radius/spacing scale, and reuse its documented component patterns instead of generic defaults.',
-    `### Design Specification (DESIGN.md)\n${design.body.slice(0, 9_000)}`,
+      + 'You MUST apply this design system strictly: mirror its CSS variables / @theme tokens in src/globals.css, use its color/typography/radius/spacing scale, and reuse its documented component patterns instead of generic defaults. '
+      + 'Copy every variable from tokens.css AND tokens.source.css into the page stylesheet :root, then reference them with var(--…) throughout the UI — do not hard-code brand colors, spacing, radius, or font sizes outside :root, and do not invent token names that are not defined in those files.',
+    `### Design Specification (DESIGN.md)\n${design.body.slice(0, 7_000)}`,
   ];
 
   let usedChars = sections.reduce((sum, part) => sum + part.length, 0);
@@ -334,7 +335,7 @@ export async function loadDesignSystemAgentContext(designSystemId: string): Prom
   if (catalogFiles.length > 0) {
     const filePaths = catalogFiles.map(file => file.path);
     const priorityPaths: string[] = [];
-    for (const preferred of ['tailwind-v4.css', 'tokens.css', 'USAGE.md', 'components.html', 'design-tokens.json']) {
+    for (const preferred of ['tokens.source.css', 'tokens.css', 'tailwind-v4.css', 'USAGE.md', 'components.html', 'design-tokens.json']) {
       if (filePaths.includes(preferred)) priorityPaths.push(preferred);
     }
     const componentSnippets = filePaths
@@ -354,8 +355,8 @@ export async function loadDesignSystemAgentContext(designSystemId: string): Prom
       if (!content) continue;
       const remaining = MAX_DESIGN_SYSTEM_CONTEXT_CHARS - usedChars;
       if (remaining < 400) break;
-      const budget = item.path === 'tailwind-v4.css' || item.path === 'tokens.css'
-        ? Math.min(remaining, 6_000)
+      const budget = item.path === 'tailwind-v4.css' || item.path === 'tokens.css' || item.path === 'tokens.source.css'
+        ? Math.min(remaining, 9_000)
         : Math.min(remaining, 4_000);
       const block = `### ${item.path}\n${content.slice(0, budget)}`;
       sections.push(block);

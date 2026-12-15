@@ -283,6 +283,61 @@ describe('importLocalDesignSystemProject', () => {
     expect(second.id).toBe('kami-app-3');
   });
 
+  it('extracts Figma inventory and Style Dictionary JSON tokens when no CSS variables exist', async () => {
+    fs.rmSync(sourceRoot, { recursive: true, force: true });
+    fs.mkdirSync(path.join(sourceRoot, 'docsite', 'source'), { recursive: true });
+    fs.writeFileSync(
+      path.join(sourceRoot, 'README.md'),
+      '# VNPT Design System\n\nBrand tokens for the VNPT app.\n',
+    );
+    fs.writeFileSync(
+      path.join(sourceRoot, 'docsite', 'source', 'inventory.json'),
+      JSON.stringify({
+        tokens: [
+          { collection: '1. Color modes', mode: 'VIBE CLUB', name: 'bg/brand/primary', type: 'color', value: { hex: '#FF00AA' } },
+          { collection: '1. Color modes', mode: 'VNPT', name: 'bg/brand/primary', type: 'color', value: { hex: '#0B5FFF' } },
+          { collection: '1. Color modes', mode: 'VNPT', name: 'content/neutral/strong', type: 'color', value: { components: [0.2, 0.25, 0.3], alpha: 1 } },
+          { collection: '2. Radius', mode: 'Mode 1', name: 'radius-md', type: 'number', value: 12 },
+          { collection: '4. Typography', mode: 'Mode 1', name: 'font/Family/iOS', type: 'string', value: 'SF Pro Display' },
+        ],
+        pages: [
+          { displayName: 'Alert', pageKind: 'component' },
+          { displayName: 'Buttons', pageKind: 'component' },
+          { displayName: 'Cover', pageKind: 'cover' },
+        ],
+      }),
+    );
+    fs.writeFileSync(
+      path.join(sourceRoot, 'tokens.json'),
+      JSON.stringify({
+        color: { brand: { primary: { $value: '#12B76A', $type: 'color' } } },
+        space: { md: { value: 16, type: 'dimension' } },
+      }),
+    );
+
+    const result = await importLocalDesignSystemProject(sourceRoot, userDesignSystemsRoot, {
+      now: new Date('2026-05-18T09:00:00.000Z'),
+    });
+
+    const sourceCss = fs.readFileSync(path.join(result.dir, 'tokens.source.css'), 'utf8');
+    // README names the VNPT mode, so it wins over VIBE CLUB for the same token.
+    expect(sourceCss).toContain('--bg-brand-primary: #0B5FFF;');
+    expect(sourceCss).not.toContain('#FF00AA');
+    expect(sourceCss).toContain('--content-neutral-strong: #33404d;');
+    expect(sourceCss).toContain('--radius-md: 12px;');
+    expect(sourceCss).toContain('--font-family-ios: SF Pro Display;');
+    expect(sourceCss).toContain('--color-brand-primary: #12B76A;');
+    expect(sourceCss).toContain('--space-md: 16px;');
+
+    const tokensCss = fs.readFileSync(path.join(result.dir, 'tokens.css'), 'utf8');
+    expect(tokensCss).toContain('--accent:');
+
+    const designMd = fs.readFileSync(path.join(result.dir, 'DESIGN.md'), 'utf8');
+    expect(designMd).toContain('Alert (documented in the source design system)');
+    expect(designMd).toContain('Buttons (documented in the source design system)');
+    expect(result.files).toContain('tokens.source.css');
+  });
+
   it('writes selected importMode and applied craft semantics into manifest', async () => {
     const result = await importLocalDesignSystemProject(sourceRoot, userDesignSystemsRoot, {
       now: new Date('2026-05-18T09:00:00.000Z'),
