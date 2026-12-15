@@ -78,8 +78,21 @@ describe('importLocalDesignSystemProject', () => {
         'source/token-contract.report.json',
         'source/snippets/INDEX.json',
         'source/snippets/button.tsx',
+        'DS-CONTEXT.md',
+        'assets.manifest.json',
       ]),
     );
+
+    const assetsManifest = JSON.parse(
+      fs.readFileSync(path.join(result.dir, 'assets.manifest.json'), 'utf8'),
+    ) as { assets: Array<{ path: string; kind: string }>; totalFiles: number };
+    expect(assetsManifest.assets.map((asset) => asset.path)).toEqual(
+      expect.arrayContaining(['public/logo.svg', 'src/assets/fonts/AcmeSans-Regular.woff2']),
+    );
+
+    const dsContext = fs.readFileSync(path.join(result.dir, 'DS-CONTEXT.md'), 'utf8');
+    expect(dsContext).toContain('Copied into this package: `assets/logo.svg`');
+    expect(dsContext).toContain('Copied font files:');
 
     const manifest = JSON.parse(fs.readFileSync(path.join(result.dir, 'manifest.json'), 'utf8')) as Record<string, unknown>;
     expect(manifest).toMatchObject({
@@ -331,6 +344,10 @@ describe('importLocalDesignSystemProject', () => {
 
     const tokensCss = fs.readFileSync(path.join(result.dir, 'tokens.css'), 'utf8');
     expect(tokensCss).toContain('--accent:');
+
+    const dsContext = fs.readFileSync(path.join(result.dir, 'DS-CONTEXT.md'), 'utf8');
+    expect(dsContext).toContain('--accent:');
+    expect(dsContext).toContain('Alert (documented in the source design system)');
 
     const designMd = fs.readFileSync(path.join(result.dir, 'DESIGN.md'), 'utf8');
     expect(designMd).toContain('Alert (documented in the source design system)');

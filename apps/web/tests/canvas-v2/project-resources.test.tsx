@@ -127,24 +127,40 @@ describe('ProjectResources (Design Systems & Skills management)', () => {
       body: '# My VNPT Design System\nPrimary brand blue #0066CC.',
     });
     registryApi.fetchDesignSystemFiles.mockResolvedValue([
+      { path: 'DS-CONTEXT.md' },
+      { path: 'tokens.source.css' },
       { path: 'tailwind-v4.css' },
       { path: 'tokens.css' },
       { path: 'USAGE.md' },
       { path: 'components.html' },
+      { path: 'assets.manifest.json' },
       { path: 'source-evidence/components/Button.tsx' },
     ]);
     registryApi.fetchDesignSystemFile.mockImplementation(async (_id: string, filePath: string) => ({
       path: filePath,
-      content: `content-of-${filePath}`,
+      content: filePath === 'assets.manifest.json'
+        ? JSON.stringify({
+          totalFiles: 3,
+          byKind: { image: 2, font: 1 },
+          assets: [
+            { path: 'public/logo.svg', size: 2048, kind: 'image' },
+            { path: 'public/gallery/hero.png', size: 1024, kind: 'image' },
+          ],
+        })
+        : `content-of-${filePath}`,
     }));
 
     const context = await loadDesignSystemAgentContext('ds-vnpt');
     expect(context).toContain('Active Design System: My VNPT');
+    expect(context).toContain('content-of-DS-CONTEXT.md');
+    expect(context).toContain('content-of-tokens.source.css');
     expect(context).toContain('content-of-tailwind-v4.css');
     expect(context).toContain('content-of-tokens.css');
     expect(context).toContain('content-of-USAGE.md');
     expect(context).toContain('content-of-components.html');
     expect(context).toContain('content-of-source-evidence/components/Button.tsx');
+    expect(context).toContain('Source system holds 3 asset files (2 image, 1 font)');
+    expect(context).toContain('public/logo.svg');
   });
 
   it('loads active skill instructions and reference markdown files for the agent prompt', async () => {

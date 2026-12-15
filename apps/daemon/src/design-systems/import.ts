@@ -62,6 +62,7 @@ type ProjectScan = {
   readmeExcerpt: string | undefined;
   cssVariables: CssVariable[];
   componentPageNames: string[];
+  assetInventory: AssetInventoryEntry[];
   tailwindSignals: string[];
   assets: AssetCandidate[];
   fonts: FileCandidate[];
@@ -86,6 +87,12 @@ type FileCandidate = {
   absPath: string;
   relPath: string;
   size: number;
+};
+
+type AssetInventoryEntry = {
+  path: string;
+  size: number;
+  kind: 'image' | 'vector' | 'font';
 };
 
 type ProjectFile = {
@@ -163,6 +170,8 @@ export async function importLocalDesignSystemProject(
     'tailwind-v4.css',
     'components.html',
     'components.manifest.json',
+    'DS-CONTEXT.md',
+    'assets.manifest.json',
     'manifest.json',
   ];
   const designMd = [renderDesignMd(id, displayName, scan), options.documentation].filter(Boolean).join('\n\n');
@@ -224,6 +233,12 @@ export async function importLocalDesignSystemProject(
 
   const copiedAssets = await copyAssets(scan.assets, outDir);
   const copiedFonts = await copyFonts(scan.fonts, outDir);
+  await writeFile(
+    path.join(outDir, 'DS-CONTEXT.md'),
+    renderDsContextMd(displayName, id, scan, tokenContract.bindings, copiedAssets, copiedFonts),
+    'utf8',
+  );
+  await writeFile(path.join(outDir, 'assets.manifest.json'), renderAssetsManifest(scan, now), 'utf8');
   files.push(...copiedAssets);
   files.push(...copiedFonts);
   return { id, dir: outDir, files };
@@ -273,6 +288,7 @@ async function scanProject(sourceRoot: string, modeHints: Array<string | undefin
     readmeExcerpt,
     cssVariables: cssVariables.slice(0, 900),
     componentPageNames: jsonExtraction.componentNames,
+    assetInventory: await scanAssetInventory(sourceRoot),
     tailwindSignals: await readTailwindSignals(sourceRoot),
     assets: await findAssets(sourceRoot, files),
     fonts: findFonts(sourceRoot, files),
@@ -360,6 +376,75 @@ async function walkProject(sourceRoot: string): Promise<Array<{ absPath: string;
     }
   }
   return out;
+}
+
+const ASSET_INVENTORY_EXTENSIONS = new Map<string, AssetInventoryEntry['kind']>([
+  ...Array.from(ASSET_EXTENSIONS).map((ext): [string, AssetInventoryEntry['kind']] =>
+    [ext, ext === '.svg' ? 'vector' : 'image']),
+  ...Array.from(FONT_EXTENSIONS).map((ext): [string, AssetInventoryEntry['kind']] => [ext, 'font']),
+  ['.avif', 'image'],
+]);
+
+/**
+ * Metadata-only inventory of every image/vector/font file in the source
+ * tree. Binaries are not copied into the package except the small brand
+ * subset (`copyAssets`/`copyFonts`); the inventory lets the agent know
+ * what exists in the source system and which paths were actually copied.
+ */
+async function scanAssetInventory(sourceRoot: string): Promise<AssetInventoryEntry[]> {
+  const out: AssetInventoryEntry[] = [];
+  const queue = [sourceRoot];
+  while (queue.length > 0 && out.length < 4000) {
+    const current = queue.shift()!;
+    let entries;
+    try {
+      entries = await readdir(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      const absPath = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        if (!IGNORED_DIRS.has(entry.name)) queue.push(absPath);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const kind = ASSET_INVENTORY_EXTENSIONS.get(path.extname(entry.name).toLowerCase());
+      if (!kind) continue;
+      try {
+        const info = await stat(absPath);
+        out.push({
+          path: normalizeRel(path.relative(sourceRoot, absPath)),
+          size: info.size,
+          kind,
+        });
+      } catch {
+        // Skip files that disappear during the scan.
+      }
+      if (out.length >= 4000) break;
+    }
+  }
+  out.sort((a, b) => a.path.localeCompare(b.path));
+  return out;
+}
+
+function renderAssetsManifest(scan: ProjectScan, generatedAt: Date): string {
+  const byKind: Record<string, number> = {};
+  let totalBytes = 0;
+  for (const entry of scan.assetInventory) {
+    byKind[entry.kind] = (byKind[entry.kind] ?? 0) + 1;
+    totalBytes += entry.size;
+  }
+  return `${JSON.stringify({
+    generatedAt: generatedAt.toISOString(),
+    sourceRoot: scan.sourceRoot,
+    totalFiles: scan.assetInventory.length,
+    totalBytes,
+    byKind,
+    note: 'Metadata inventory of the source tree. Only files listed under assets/ and fonts/ in this package were copied into Proto; other paths exist only in the source repository.',
+    assets: scan.assetInventory.slice(0, 2000),
+  }, null, 2)}\n`;
 }
 
 async function readCssVariables(absPath: string, relPath: string): Promise<CssVariable[]> {
@@ -604,6 +689,87 @@ function renderSourceTokensCss(tokens: readonly CssVariable[]): string {
   }
   lines.push('}', '');
   return lines.join('\n');
+}
+
+/**
+ * Compact, agent-first brief generated for every imported design system.
+ * The Workbench agent loader puts this file first in the prompt so the
+ * model gets the resolved schema tokens, the verbatim source-token pointer,
+ * the component inventory, and the copied-vs-source-only asset split in one
+ * read — instead of inferring the brand from whichever files happen to fit
+ * the context budget.
+ */
+function renderDsContextMd(
+  name: string,
+  id: string,
+  scan: ProjectScan,
+  bindings: readonly DesignTokenBinding[],
+  copiedAssets: readonly string[],
+  copiedFonts: readonly string[],
+): string {
+  const formatKb = (size: number) => `${Math.max(1, Math.round(size / 1024))} KB`;
+  const bindingLines = bindings.map(
+    (binding) => `- \`${binding.name}: ${binding.value}\`${binding.confidence === 'fallback' || binding.confidence === 'low' ? ' (fallback — prefer a tokens.source.css value)' : ''}`,
+  );
+  const colorLines = tokenCandidates(scan.cssVariables, ['color', 'accent', 'primary', 'brand', 'background', 'surface', 'border', 'content', 'bg'])
+    .slice(0, 24)
+    .map((token) => `- \`${token.name}: ${token.value}\``);
+  const fontLines = bindings
+    .filter((binding) => binding.name.startsWith('--font-'));
+  const componentLines = scan.components.length > 0
+    ? scan.components.map((component) => `- ${component.name}: \`${component.relPath}\``)
+    : scan.componentPageNames.map((componentName) => `- ${componentName} (documented in the source design system)`);
+  const notableInventory = scan.assetInventory
+    .filter((entry) => /(logo|icon|favicon|brand|mark|avatar)/i.test(path.basename(entry.path)))
+    .slice(0, 20);
+  const inventoryByKind = scan.assetInventory.reduce<Record<string, number>>((acc, entry) => {
+    acc[entry.kind] = (acc[entry.kind] ?? 0) + 1;
+    return acc;
+  }, {});
+  return [
+    `# ${name} — agent brief`,
+    '',
+    `Design system id: \`${id}\`. Read this file first, then \`tokens.source.css\` for the full verbatim token set.`,
+    '',
+    '## Rules',
+    '',
+    '- Copy the `:root` variables from `tokens.css` and `tokens.source.css` into the page stylesheet, then reference them with `var(--…)` everywhere. Do not hard-code brand colors, spacing, radius, or font sizes outside `:root`.',
+    '- Use only token names defined in `tokens.css` / `tokens.source.css`; when a schema token is marked fallback, prefer the closest source token instead.',
+    '- Build components from the documented component patterns below (see also `components.html`); do not substitute generic library styling.',
+    '- For brand imagery use only the copied assets listed under "Copied into this package". Paths in `assets.manifest.json` that are not copied exist only in the source repository — do not reference them as local files or invent URLs.',
+    '- Font families named in tokens are only guaranteed to render if the font file is listed under "Copied fonts"; otherwise the stack falls back to the next family.',
+    '',
+    '## Schema tokens (resolved)',
+    '',
+    ...bindingLines,
+    '',
+    '## Source tokens',
+    '',
+    `- ${scan.cssVariables.length} source tokens extracted into \`tokens.source.css\` (verbatim names/values from the source system).`,
+    ...colorLines,
+    '',
+    '## Typography & fonts',
+    '',
+    ...fontLines.map((binding) => `- \`${binding.name}: ${binding.value}\``),
+    copiedFonts.length > 0
+      ? `- Copied font files: ${copiedFonts.map((font) => `\`${font}\``).join(', ')}`
+      : '- No font files were copied into this package; named families rely on system fallbacks unless the page bundles its own.',
+    '',
+    '## Components',
+    '',
+    ...(componentLines.length > 0 ? componentLines : ['- No component inventory detected; follow `components.html` proportions.']),
+    '',
+    '## Assets',
+    '',
+    `- Source inventory: ${scan.assetInventory.length} asset files (${Object.entries(inventoryByKind).map(([kind, count]) => `${count} ${kind}`).join(', ') || 'none'}); full list in \`assets.manifest.json\`.`,
+    copiedAssets.length > 0
+      ? `- Copied into this package: ${copiedAssets.map((asset) => `\`${asset}\``).join(', ')}`
+      : '- No brand assets were copied into this package.',
+    ...(notableInventory.length > 0
+      ? [`- Notable source assets (not copied unless listed above): ${notableInventory.map((entry) => `\`${entry.path}\` (${formatKb(entry.size)})`).join(', ')}`]
+      : []),
+    '',
+  ].join('\n');
 }
 
 function renderDesignMd(id: string, name: string, scan: ProjectScan): string {

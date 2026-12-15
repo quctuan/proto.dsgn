@@ -314,6 +314,44 @@ export async function runCloudWorkbenchAgent(project: string | (() => Promise<st
 const MAX_DESIGN_SYSTEM_CONTEXT_CHARS = 36_000;
 const MAX_SKILL_CONTEXT_CHARS = 18_000;
 
+function summarizeAssetManifest(content: string | undefined): string | null {
+  if (!content) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const manifest = parsed as Record<string, unknown>;
+  const assets = Array.isArray(manifest.assets) ? manifest.assets : [];
+  const byKind = manifest.byKind && typeof manifest.byKind === 'object' && !Array.isArray(manifest.byKind)
+    ? manifest.byKind as Record<string, unknown>
+    : {};
+  const lines: string[] = [];
+  const totalFiles = typeof manifest.totalFiles === 'number' ? manifest.totalFiles : assets.length;
+  const kindSummary = Object.entries(byKind)
+    .filter(([, count]) => typeof count === 'number')
+    .map(([kind, count]) => `${count} ${kind}`)
+    .join(', ');
+  lines.push(
+    `Source system holds ${totalFiles} asset files${kindSummary ? ` (${kindSummary})` : ''}; full inventory in assets.manifest.json. `
+    + 'Only assets copied into this package (assets/ and fonts/ folders, see DS-CONTEXT.md) are available locally — do not reference other inventory paths as files.',
+  );
+  const notable = assets.filter((entry) => {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+    const asset = entry as Record<string, unknown>;
+    return typeof asset.path === 'string'
+      && (/(logo|icon|favicon|brand|mark|avatar)/i.test(asset.path) || asset.kind === 'font');
+  });
+  for (const entry of notable.slice(0, 25)) {
+    const asset = entry as Record<string, unknown>;
+    const sizeKb = typeof asset.size === 'number' ? ` (${Math.max(1, Math.round(asset.size / 1024))} KB)` : '';
+    lines.push(`- \`${asset.path}\`${sizeKb}`);
+  }
+  return lines.join('\n');
+}
+
 /**
  * Loads the full actionable context for a linked Design System:
  * DESIGN.md specification, design tokens (tailwind-v4.css / tokens.css / design-tokens.json),
@@ -326,7 +364,8 @@ export async function loadDesignSystemAgentContext(designSystemId: string): Prom
   const sections: string[] = [
     `Active Design System: ${design.title || designSystemId}\n`
       + 'You MUST apply this design system strictly: mirror its CSS variables / @theme tokens in src/globals.css, use its color/typography/radius/spacing scale, and reuse its documented component patterns instead of generic defaults. '
-      + 'Copy every variable from tokens.css AND tokens.source.css into the page stylesheet :root, then reference them with var(--…) throughout the UI — do not hard-code brand colors, spacing, radius, or font sizes outside :root, and do not invent token names that are not defined in those files.',
+      + 'Copy every variable from tokens.css AND tokens.source.css into the page stylesheet :root, then reference them with var(--…) throughout the UI — do not hard-code brand colors, spacing, radius, or font sizes outside :root, and do not invent token names that are not defined in those files. '
+      + 'Start from DS-CONTEXT.md when present (resolved tokens, components, copied assets/fonts); for imagery and fonts use only assets listed there or in the asset inventory as copied into this package.',
     `### Design Specification (DESIGN.md)\n${design.body.slice(0, 7_000)}`,
   ];
 
@@ -335,7 +374,7 @@ export async function loadDesignSystemAgentContext(designSystemId: string): Prom
   if (catalogFiles.length > 0) {
     const filePaths = catalogFiles.map(file => file.path);
     const priorityPaths: string[] = [];
-    for (const preferred of ['tokens.source.css', 'tokens.css', 'tailwind-v4.css', 'USAGE.md', 'components.html', 'design-tokens.json']) {
+    for (const preferred of ['DS-CONTEXT.md', 'tokens.source.css', 'tokens.css', 'tailwind-v4.css', 'USAGE.md', 'components.html', 'design-tokens.json']) {
       if (filePaths.includes(preferred)) priorityPaths.push(preferred);
     }
     const componentSnippets = filePaths
@@ -355,12 +394,31 @@ export async function loadDesignSystemAgentContext(designSystemId: string): Prom
       if (!content) continue;
       const remaining = MAX_DESIGN_SYSTEM_CONTEXT_CHARS - usedChars;
       if (remaining < 400) break;
-      const budget = item.path === 'tailwind-v4.css' || item.path === 'tokens.css' || item.path === 'tokens.source.css'
+      const budget = item.path === 'DS-CONTEXT.md'
         ? Math.min(remaining, 9_000)
-        : Math.min(remaining, 4_000);
+        : item.path === 'tailwind-v4.css' || item.path === 'tokens.css' || item.path === 'tokens.source.css'
+          ? Math.min(remaining, 9_000)
+          : Math.min(remaining, 4_000);
       const block = `### ${item.path}\n${content.slice(0, budget)}`;
       sections.push(block);
       usedChars += block.length;
+    }
+
+    // Compact asset inventory: which brand assets/fonts exist in the source
+    // system and (per DS-CONTEXT.md) which were copied into the package.
+    // Full manifest paths are source-repo paths, so only names/counts are
+    // summarized here to stop the agent referencing uncopied files.
+    if (filePaths.includes('assets.manifest.json')) {
+      const remaining = MAX_DESIGN_SYSTEM_CONTEXT_CHARS - usedChars;
+      if (remaining >= 600) {
+        const detail = await fetchDesignSystemFile(designSystemId, 'assets.manifest.json').catch(() => null);
+        const summary = summarizeAssetManifest(detail?.content);
+        if (summary) {
+          const block = `### Asset inventory (assets.manifest.json)\n${summary.slice(0, Math.min(remaining, 2_500))}`;
+          sections.push(block);
+          usedChars += block.length;
+        }
+      }
     }
   }
 
