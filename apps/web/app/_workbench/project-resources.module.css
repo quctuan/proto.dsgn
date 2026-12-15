@@ -168,21 +168,30 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  opacity: 0.7;
+  /* Hidden until the row is hovered/focused: the previous `@media (hover:hover)`
+     gate failed to match in some webviews, leaving every trash icon visible. */
+  opacity: 0;
+  pointer-events: none;
   transition: background-color 140ms ease-out, color 140ms ease-out, opacity 140ms ease-out;
+}
+.resourceRow:hover .deleteButton,
+.resourceRow:focus-within .deleteButton {
+  opacity: 1;
+  pointer-events: auto;
+}
+.deleteButton:hover:not(:disabled) {
+  background: var(--ui-destructive-accent, #472626);
+  color: var(--ui-destructive-foreground, #fca5a5);
 }
 .deleteButton:focus-visible {
   outline: 2px solid var(--ui-ring);
   outline-offset: 2px;
   opacity: 1;
+  pointer-events: auto;
 }
-@media (hover: hover) {
-  .deleteButton { opacity: 0; }
-  .resourceRow:is(:hover, :focus-within) .deleteButton { opacity: 1; }
-  .deleteButton:hover:not(:disabled) {
-    background: var(--ui-destructive-accent, #472626);
-    color: var(--ui-destructive-foreground, #fca5a5);
-  }
+@media (hover: none) {
+  /* Touch devices have no hover: keep the affordance visible but muted. */
+  .deleteButton { opacity: 0.55; pointer-events: auto; }
 }
 .confirmDialog {
   composes: theme dialog from './proto-ui.module.css';
