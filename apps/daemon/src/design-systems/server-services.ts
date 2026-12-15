@@ -144,6 +144,7 @@ function designSystemUserReadOptions(
 
 export function createDesignSystemServerServices({
   getDb,
+  getDisabledSkillIds,
   roots,
   paths,
   skills,
@@ -157,6 +158,11 @@ export function createDesignSystemServerServices({
   // server.ts opens its database connection; the closure defers the read
   // until a request actually needs it, long after `openDatabase()` has run.
   getDb?: () => Database.Database;
+  /** Persisted user removals (`app-config.disabledSkills`). Built-in and
+   *  shipped default skills can be removed from local catalogs without
+   *  touching the bundled files; this keeps every catalog and prompt
+   *  resolution path on the same visibility rule. */
+  getDisabledSkillIds?: () => readonly string[];
   roots: {
     SKILL_ROOTS: string[];
     DESIGN_TEMPLATE_ROOTS: string[];
@@ -245,13 +251,23 @@ export function createDesignSystemServerServices({
    * branch the way a plain `options.workspaceId ? … : …` truthiness check
    * would.
    */
+  const filterDisabledSkills = (entries: SkillEntry[]) => {
+    const disabled = new Set(getDisabledSkillIds?.() ?? []);
+    if (disabled.size === 0) return entries;
+    const isDisabled = (id: string) => {
+      const variants = [id, id.split(':')[0] ?? id, id.replace(/^user:/, '')];
+      return variants.some((variant) => disabled.has(variant));
+    };
+    return entries.filter((entry) => !isDisabled(String(entry.id)));
+  };
+
   async function listAllSkills(options: {
     workspaceId?: string | null;
     workspaceMemberId?: string | null;
   } = {}) {
     const db = getDb?.();
     if (!db || options.workspaceId === undefined) {
-      return skills.listSkills(roots.SKILL_ROOTS);
+      return filterDisabledSkills(await skills.listSkills(roots.SKILL_ROOTS));
     }
     const personalAndBuiltIn = await skills.listSkills(roots.SKILL_ROOTS, {
       db,
@@ -260,13 +276,13 @@ export function createDesignSystemServerServices({
     });
     const workspaceId = options.workspaceId?.trim();
     const userSkillsRoot = roots.SKILL_ROOTS[0];
-    if (!workspaceId || !userSkillsRoot) return personalAndBuiltIn;
+    if (!workspaceId || !userSkillsRoot) return filterDisabledSkills(personalAndBuiltIn);
     const workspaceRoot = teamResourceWorkspaceRoot(userSkillsRoot, workspaceId);
     let directories: fs.Dirent[] = [];
     try {
       directories = await fs.promises.readdir(workspaceRoot, { withFileTypes: true });
     } catch {
-      return personalAndBuiltIn;
+      return filterDisabledSkills(personalAndBuiltIn);
     }
     const markerByDirectory = new Map<string, string>();
     await Promise.all(
@@ -294,7 +310,7 @@ export function createDesignSystemServerServices({
           markerByDirectory.set(path.join(workspaceRoot, entry.name), marker.resourceId);
         }),
     );
-    if (markerByDirectory.size === 0) return personalAndBuiltIn;
+    if (markerByDirectory.size === 0) return filterDisabledSkills(personalAndBuiltIn);
     const discoveredTeam = await skills.listSkills([workspaceRoot]);
     // Re-check the exact binding after filesystem parsing. Reconciliation can
     // tombstone a Team Skill while SKILL.md and its attachments are being
@@ -310,14 +326,14 @@ export function createDesignSystemServerServices({
       );
     });
     const teamIds = new Set(team.map((entry) => entry.id));
-    return [
+    return filterDisabledSkills([
       ...team.map((entry) => ({ ...entry, teamSynced: true })),
       ...personalAndBuiltIn.filter((entry) => !teamIds.has(entry.id)),
-    ];
+    ]);
   }
 
   async function listAllDesignTemplates() {
-    return skills.listSkills(roots.DESIGN_TEMPLATE_ROOTS);
+    return filterDisabledSkills(await skills.listSkills(roots.DESIGN_TEMPLATE_ROOTS));
   }
 
   async function listAllSkillLikeEntries(
@@ -327,7 +343,7 @@ export function createDesignSystemServerServices({
     } = {},
   ) {
     if (options.workspaceId === undefined) {
-      return skills.listSkills(roots.ALL_SKILL_LIKE_ROOTS);
+      return filterDisabledSkills(await skills.listSkills(roots.ALL_SKILL_LIKE_ROOTS));
     }
     const [functional, templates] = await Promise.all([
       listAllSkills(options),

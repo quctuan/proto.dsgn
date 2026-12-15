@@ -57,7 +57,7 @@ import { importShadcnDesignSystemProject } from '../design-systems/shadcn-import
 import { renderDesignSystemPreview } from '../design-systems/preview.js';
 import { renderDesignSystemShowcase } from '../design-systems/showcase.js';
 import { listPromptTemplates, readPromptTemplate } from '../media/prompt-templates.js';
-import { readAppConfig } from '../app-config.js';
+import { readAppConfig, writeAppConfig } from '../app-config.js';
 import {
   installFromTarget,
   sanitizeRepoName,
@@ -181,6 +181,23 @@ export function registerStaticResourceRoutes(app: Express, ctx: RegisterStaticRe
       createdByWorkspaceMemberId: authority.workspaceMemberId,
       updatedByWorkspaceMemberId: authority.workspaceMemberId,
     });
+  };
+  // Default/built-in skills ship inside the app bundle and cannot be removed
+  // from disk. Deleting one records a local tombstone in app-config.json
+  // (`disabledSkills`) so `listAllSkills` hides it from catalogs and prompt
+  // resolution across restarts. Importing/installing the same id clears the
+  // tombstone again.
+  const setPersistedSkillDisabled = async (
+    skillId: string,
+    disabled: boolean,
+  ): Promise<void> => {
+    const config = await readAppConfig(RUNTIME_DATA_DIR);
+    const current = config.disabledSkills ?? [];
+    const next = new Set(current);
+    if (disabled) next.add(skillId);
+    else next.delete(skillId);
+    if (next.size === new Set(current).size && current.every((id) => next.has(id))) return;
+    await writeAppConfig(RUNTIME_DATA_DIR, { disabledSkills: [...next] });
   };
   const readSkillIdFromDirectory = (directory: string): string | null => {
     try {
@@ -588,6 +605,7 @@ export function registerStaticResourceRoutes(app: Express, ctx: RegisterStaticRe
         : '';
       if (requestedSkillId && await rejectSkillIdentityConflict(res, authority, requestedSkillId)) return;
       const result = await importUserSkill(USER_SKILLS_DIR, req.body || {});
+      await setPersistedSkillDisabled(result.id, false);
       bindImportedSkillToWorkspace(authority, result.id);
       const skills = await listAllSkills({
         workspaceId: authority?.workspaceId ?? null,
@@ -1166,6 +1184,7 @@ export function registerStaticResourceRoutes(app: Express, ctx: RegisterStaticRe
           'a Personal skill with this id belongs to another workspace member',
         );
       }
+      if (installedSkillId) await setPersistedSkillDisabled(installedSkillId, false);
       const installedDir = fs.realpathSync.native(result.dir);
       const unscopedSkills = await listAllSkills();
       const installed = unscopedSkills.find(
@@ -1217,16 +1236,23 @@ export function registerStaticResourceRoutes(app: Express, ctx: RegisterStaticRe
         return sendApiError(res, 404, 'NOT_FOUND', 'skill not found');
       }
       if (denyTeamSkillMutation(res, authority, skill.id, skill.teamSynced === true)) return;
-      // Shipped system skills (skills/default-ui) are never deletable, even
-      // when an install seeded a copy into the user-skills root so it lists
-      // as source "user". The web panel hides the delete control for the
-      // same ids; this is the authoritative guard behind it.
-      if (isSystemSkillId(skill.id)) {
-        return sendApiError(res, 403, 'FORBIDDEN', `"${skill.id}" is a built-in skill and cannot be deleted.`);
-      }
       if (!await enforceSkillWorkspaceMutation(req, res, req.params.id, 'delete')) return;
-      const result = await uninstallById(req.params.id, USER_SKILLS_DIR, SKILLS_DIR, 'skill');
-      if (!result.ok) return res.status(result.status || 400).json({ error: result.error });
+      // Every visible skill is removable. User-owned folders are uninstalled
+      // from disk; shipped defaults stay in the bundle but are tombstoned in
+      // app-config so they disappear from catalogs and prompt resolution. A
+      // default that was seeded into the user-skills root needs both: remove
+      // the writable copy, then tombstone the id so the bundled copy cannot
+      // resurface.
+      const isBundledDefault = skill.source === 'built-in' || isSystemSkillId(skill.id);
+      if (skill.source === 'user') {
+        const result = await uninstallById(req.params.id, USER_SKILLS_DIR, SKILLS_DIR, 'skill');
+        if (!result.ok && !(isBundledDefault && result.status === 404)) {
+          return res.status(result.status || 400).json({ error: result.error });
+        }
+      }
+      if (isBundledDefault) {
+        await setPersistedSkillDisabled(skill.id, true);
+      }
       // Clean up the binding row too — `workspace_resources` has no
       // FOREIGN KEY ... ON DELETE CASCADE (see db.ts's doc comment on the
       // table), so skipping this would leave an orphan binding that

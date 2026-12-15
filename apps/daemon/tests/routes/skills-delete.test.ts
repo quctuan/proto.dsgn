@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
+import { readAppConfig, writeAppConfig } from '../../src/app-config.js';
 import { startServer } from '../../src/server.js';
 
 describe('DELETE /api/skills/:id', () => {
@@ -43,10 +44,11 @@ describe('DELETE /api/skills/:id', () => {
     mkdirSync(userSkillsDir, { recursive: true });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     for (const dir of tempDirs.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
     }
+    await writeAppConfig(process.env.OD_DATA_DIR!, { disabledSkills: [] });
   });
 
   afterAll(() => {
@@ -107,32 +109,47 @@ describe('DELETE /api/skills/:id', () => {
     expect(existsSync(path.join(sourceTree, 'guard.txt'))).toBe(true);
   });
 
-  it('refuses to delete a built-in skill', async () => {
-    // `live-artifact` ships under the repo's design-templates root and is
-    // surfaced with `source: 'built-in'`; the handler must reject it
-    // regardless of the resolution path.
-    const resp = await fetch(`${baseUrl}/api/skills/live-artifact`, { method: 'DELETE' });
-    // The id may not even appear under the user/built-in skill roots
-    // (functional-only) — in that case the route returns 404 without
-    // falling through to a built-in deletion. uninstallById returns 403
-    // ("Cannot uninstall built-in items") when the id IS present in the
-    // bundled skills root. Both shapes are safe; what we forbid is a 200
-    // that would have removed the bundled folder.
-    expect([400, 403, 404]).toContain(resp.status);
-    expect(resp.status).not.toBe(200);
+  it('removes a shipped default skill from the catalog without touching the bundled folder', async () => {
+    const before = (await (await fetch(`${baseUrl}/api/skills`)).json()) as {
+      skills: Array<{ id: string }>;
+    };
+    expect(before.skills.some((skill) => skill.id === 'baseline-ui')).toBe(true);
+
+    const resp = await fetch(`${baseUrl}/api/skills/baseline-ui`, { method: 'DELETE' });
+    expect(resp.status).toBe(200);
+
+    const after = (await (await fetch(`${baseUrl}/api/skills`)).json()) as {
+      skills: Array<{ id: string }>;
+    };
+    expect(after.skills.some((skill) => skill.id === 'baseline-ui')).toBe(false);
+    expect((await readAppConfig(process.env.OD_DATA_DIR!)).disabledSkills).toContain('baseline-ui');
+    expect(existsSync(path.resolve(import.meta.dirname, '../../../../skills/default-ui/baseline-ui'))).toBe(true);
   });
 
-  it('refuses to delete a shipped system skill even when seeded as a user skill', async () => {
+  it('removes a shipped system skill seeded as a user skill and tombstones the bundled copy', async () => {
     // Some installs seed `skills/default-ui/` copies into the user-skills
-    // root, so the listing reports them with source "user". They are still
-    // system skills: DELETE must 403 and leave the folder in place.
+    // root, so the listing reports them with source "user". Deleting must
+    // remove the writable copy AND tombstone the id so the bundled copy does
+    // not immediately reappear on the next catalog read.
     const dir = seedSkill('baseline-ui', 'baseline-ui');
     expect(existsSync(dir)).toBe(true);
 
     const resp = await fetch(`${baseUrl}/api/skills/baseline-ui`, { method: 'DELETE' });
-    expect(resp.status).toBe(403);
-    expect(existsSync(dir)).toBe(true);
-    rmSync(dir, { recursive: true, force: true });
+    expect(resp.status).toBe(200);
+    expect(existsSync(dir)).toBe(false);
+    expect((await readAppConfig(process.env.OD_DATA_DIR!)).disabledSkills).toContain('baseline-ui');
+    const after = (await (await fetch(`${baseUrl}/api/skills`)).json()) as {
+      skills: Array<{ id: string }>;
+    };
+    expect(after.skills.some((skill) => skill.id === 'baseline-ui')).toBe(false);
+  });
+
+  it('returns 404 for a skill that is outside the skills catalog', async () => {
+    // `live-artifact` ships under the repo's design-templates root, not the
+    // skills roots; DELETE /api/skills must not fall through to another root.
+    const resp = await fetch(`${baseUrl}/api/skills/live-artifact`, { method: 'DELETE' });
+    expect([400, 403, 404]).toContain(resp.status);
+    expect(resp.status).not.toBe(200);
   });
 
   it('returns 404 for an unknown id', async () => {

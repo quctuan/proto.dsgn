@@ -116,9 +116,10 @@ describe('ProjectResources (Design Systems & Skills management)', () => {
     expect(onLink).toHaveBeenCalledWith(null);
   });
 
-  it('lists skills, allows selecting a skill for the agent, and deletes only custom skills on hover', async () => {
+  it('shows delete on hover for default and custom skills, confirms before deleting, and removes the row', async () => {
     // A shipped system skill seeded into the user-skills root reports
-    // source "user" but must still never offer delete.
+    // source "user" but is still a default skill; every visible skill is
+    // removable through the confirmation dialog.
     registryApi.fetchSkills.mockResolvedValue([
       ...SKILLS,
       { id: 'baseline-ui', name: 'baseline-ui', description: 'Seeded system skill', source: 'user' },
@@ -128,30 +129,47 @@ describe('ProjectResources (Design Systems & Skills management)', () => {
 
     const customSkillBtn = await screen.findByRole('button', { name: 'vnpt-ui' });
     expect(customSkillBtn).toHaveAttribute('aria-pressed', 'true');
-    // Hidden at rest for both custom and built-in skills.
+    // Hidden at rest for custom, built-in, and seeded default skills.
     expect(screen.queryByRole('button', { name: 'Delete vnpt-ui' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete motion-design' })).not.toBeInTheDocument();
-
-    // Hovering built-in skill still never renders a delete button.
-    const builtInBtn = screen.getByRole('button', { name: 'motion-design' });
-    fireEvent.mouseEnter(builtInBtn.closest('li')!);
-    expect(screen.queryByRole('button', { name: 'Delete motion-design' })).not.toBeInTheDocument();
-
-    // Hovering a system skill seeded as source "user" also never deletes.
-    const seededBtn = screen.getByRole('button', { name: 'baseline-ui' });
-    fireEvent.mouseEnter(seededBtn.closest('li')!);
     expect(screen.queryByRole('button', { name: 'Delete baseline-ui' })).not.toBeInTheDocument();
 
-    // Hovering custom skill reveals only its delete button.
+    // Built-in defaults reveal their delete icon on hover and hide it on leave.
+    const builtInBtn = screen.getByRole('button', { name: 'motion-design' });
+    const builtInRow = builtInBtn.closest('li')!;
+    fireEvent.mouseEnter(builtInRow);
+    expect(screen.getByRole('button', { name: 'Delete motion-design' })).toBeInTheDocument();
+    fireEvent.mouseLeave(builtInRow);
+    expect(screen.queryByRole('button', { name: 'Delete motion-design' })).not.toBeInTheDocument();
+
+    // Seeded default skill: delete opens confirmation; Cancel keeps it.
+    const seededBtn = screen.getByRole('button', { name: 'baseline-ui' });
+    fireEvent.mouseEnter(seededBtn.closest('li')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete baseline-ui' }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Delete skill?');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('baseline-ui');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(registryApi.deleteSkill).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'baseline-ui' })).toBeInTheDocument();
+
+    // Custom skill: its delete icon also requires confirmation.
     fireEvent.mouseEnter(customSkillBtn.closest('li')!);
     expect(screen.getByRole('button', { name: 'Delete vnpt-ui' })).toBeInTheDocument();
-
     fireEvent.click(screen.getByRole('button', { name: 'Delete vnpt-ui' }));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Delete skill?');
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(registryApi.deleteSkill).toHaveBeenCalledWith('custom-vnpt'));
     await waitFor(() => expect(screen.queryByRole('button', { name: /vnpt-ui/ })).not.toBeInTheDocument());
     expect(onSelectSkill).toHaveBeenCalledWith(null);
+
+    // Default skill can also be deleted once confirmed.
+    fireEvent.mouseEnter(seededBtn.closest('li')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete baseline-ui' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(registryApi.deleteSkill).toHaveBeenCalledWith('baseline-ui'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'baseline-ui' })).not.toBeInTheDocument());
   });
 
   it('loads design system tokens, usage, and component snippets for the agent prompt', async () => {

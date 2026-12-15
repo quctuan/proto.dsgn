@@ -3404,6 +3404,9 @@ export async function startServer({
     // pass a getter so `listAllSkills`'s workspace filter reads it lazily,
     // once the first request that needs it actually arrives.
     getDb: () => db,
+    // User-removed default/built-in skills live in app-config.json so the
+    // bundled skill folders stay untouched and the removal survives restarts.
+    getDisabledSkillIds: () => readAppConfigSync(RUNTIME_DATA_DIR).disabledSkills ?? [],
     roots: { SKILL_ROOTS, DESIGN_TEMPLATE_ROOTS, ALL_SKILL_LIKE_ROOTS },
     paths: { PROJECTS_DIR, DESIGN_SYSTEMS_DIR, USER_DESIGN_SYSTEMS_DIR },
     skills: { listSkills, findSkillById },

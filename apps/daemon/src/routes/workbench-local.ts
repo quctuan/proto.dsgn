@@ -33,6 +33,7 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { isAntigravityAuthFailureText } from '../runtimes/auth.js';
+import { readAppConfig } from '../app-config.js';
 import { listSkills } from '../skills.js';
 import { buildClaudeMcpJson, effectiveMcpAuthMode, readMcpConfig, type McpServerConfig } from '../mcp-config.js';
 import { isTokenExpired, readAllTokens } from '../mcp-tokens.js';
@@ -1391,11 +1392,18 @@ export function registerWorkbenchLocalRoutes(
       const workspaceHint = stagedPaths.length > 0
         ? `Workspace files already staged in current directory (${stagedPaths.length}): ${stagedPaths.join(', ')}. Read only the files you need and apply changes directly without running redundant directory scans or shell checks.${localDirHint}${dsDirHint}`
         : `Current workspace directory is empty. Create the requested files directly without running redundant shell scans.${localDirHint}${dsDirHint}`;
-      const userSkills = await listSkills(
+      const disabledSkillIds = new Set(
+        (await readAppConfig(dataDir).catch(() => ({} as { disabledSkills?: string[] }))).disabledSkills ?? [],
+      );
+      const userSkills = (await listSkills(
         options?.skillRoots && options.skillRoots.length > 0
           ? options.skillRoots
           : [path.join(dataDir, 'skills')],
-      ).catch(() => []);
+      ).catch(() => [])).filter((skill) => {
+        if (disabledSkillIds.size === 0) return true;
+        const variants = [skill.id, skill.id.split(':')[0] ?? skill.id, skill.id.replace(/^user:/, '')];
+        return !variants.some((variant) => disabledSkillIds.has(variant));
+      });
       const skillsCatalogHint = userSkills.length > 0
         ? [
             'Available skills (auto-discover — read a skill’s SKILL.md ONLY when the user’s request clearly matches it; skip unrelated skills):',

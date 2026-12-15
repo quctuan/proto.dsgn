@@ -35,40 +35,6 @@ type DeleteTarget =
   | { kind: 'design'; id: string; label: string }
   | { kind: 'skill'; id: string; label: string };
 
-/**
- * Shipped system skills (mirrors `skills/default-ui/` in the repo).
- * Some installs seed copies of these into the user-skills directory, so the
- * API reports them as `source: 'user'` — they are still system skills and
- * must never offer a delete control. Keep in sync with the daemon's
- * DELETE /api/skills/:id guard.
- */
-const SYSTEM_SKILL_IDS = new Set([
-  'baseline-ui',
-  'better-accessibility',
-  'better-colors',
-  'better-interface',
-  'better-layout',
-  'better-motion',
-  'better-typography',
-  'better-ui',
-  'better-writing',
-  'create-design-md',
-  'design-critique',
-  'explain-interface',
-  'figma-design-system-ui',
-  'figma-mcp-api',
-  'find-break-ui',
-  'fixing-accessibility',
-  'interface-review',
-  'state-machine',
-  'stageshow',
-  'variant',
-]);
-
-function isSystemSkill(skill: { id: string; source?: string }): boolean {
-  return skill.source === 'built-in' || SYSTEM_SKILL_IDS.has(skill.id);
-}
-
 export function ProjectResources({
   projectId,
   readOnly,
@@ -151,9 +117,6 @@ export function ProjectResources({
   const sortedSkills = useMemo(() => {
     const list = [...(skills ?? [])];
     return list.sort((a, b) => {
-      const aCustom = isSystemSkill(a) ? 1 : 0;
-      const bCustom = isSystemSkill(b) ? 1 : 0;
-      if (aCustom !== bCustom) return aCustom - bCustom;
       const aLabel = a.displayName?.en || a.name;
       const bLabel = b.displayName?.en || b.name;
       return aLabel.localeCompare(bLabel);
@@ -396,7 +359,9 @@ export function ProjectResources({
               {sortedSkills.map((skill) => {
                 const label = skill.displayName?.en || skill.name;
                 const isSelected = activeSkillId === skill.id;
-                const canDelete = !readOnly && skill.source === 'user' && !isSystemSkill(skill);
+                // Default skills are available out of the box, but users can
+                // still remove any of them from this list (with confirmation).
+                const canDelete = !readOnly;
                 const rowKey = `skill:${skill.id}`;
                 const showDelete = canDelete && (hoveredRow === rowKey || focusedRow === rowKey);
                 return (
