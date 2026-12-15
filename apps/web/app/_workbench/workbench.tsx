@@ -75,6 +75,7 @@ import { BackgroundAgents, usePageApproval } from './agent-activity';
 import { AgentActivity, AgentReply } from './agent-reply';
 import { AgentChainOfThought, AgentCheckpoint, mergeAgentTrace, type AgentTraceStep } from './ai-agent-timeline';
 import { DotMatrixLoader } from './dot-matrix-loader';
+import { AgentMessageActions, InlineUserMessageEditor, UserMessageActions } from './chat-message-actions';
 import { showSystemToast } from './system-toast';
 import { consumeInitialProjectPrompt } from './initial-prompt-handoff';
 import { renderMarkdown } from '../../src/runtime/markdown';
@@ -148,6 +149,8 @@ type Turn = Omit<WorkbenchTurnRequest, 'options'> & {
   baseRevisionId?: number | null;
   failed?: boolean;
   declined?: boolean;
+  createdAt?: number;
+  respondedAt?: number;
 };
 type RevisionPreferences = Record<string, Record<number, { label?: string; bookmarked?: boolean }>>;
 type AgentState = {
@@ -266,6 +269,8 @@ export function Workbench({
   const [pickingForChat, setPickingForChat] = useState(false);
   const [context, setContext] = useState<string[]>([]);
   const [turns, setTurns] = useState<Turn[]>([]);
+  const [editingTurnId, setEditingTurnId] = useState<string | null>(null);
+  const [replyTo, setReplyTo] = useState<{ id: string; author: string; excerpt: string } | null>(null);
   const [revisionPreferences, setRevisionPreferences] = useState<RevisionPreferences>({});
   const [annotations, setAnnotations] = useState<UIAnnotation[]>([]);
   const [annotationArrival, setAnnotationArrival] = useState<{ id: string; pageId: string; frameId?: string; missingAnchor: boolean }>();
@@ -1387,11 +1392,15 @@ export function Workbench({
     const target = { projectId: projectKey, pageId, baseRevisionId: fence.baseRevisionId, turnId };
     const active = { cancel: new AbortController(), stream: new AbortController() };
     const signal = AbortSignal.any([active.cancel.signal, active.stream.signal]);
+    const effectiveContext = replyTo
+      ? [`Replying to ${replyTo.author}: "${replyTo.excerpt}"`, ...context]
+      : context;
+    const now = Date.now();
     const turn: WorkbenchTurnRequest = {
       id: turnId,
       message,
       mentions,
-      context,
+      context: effectiveContext,
       options,
       ...(extra?.newProject ? { newProject: true } : {}),
     };
@@ -1400,6 +1409,7 @@ export function Workbench({
       options: { ...options, files: options.files.map(file => ({ name: file.name })) },
       steps: [{ id: 'thought-start', kind: 'thought', label: 'Thinking', status: 'running' }],
       response: '',
+      createdAt: now,
     };
     const updateTurn = (patch: Partial<Turn>) =>
       setTurns(previous => previous.map(item => item.id === turnId ? { ...item, ...patch } : item));
@@ -1414,6 +1424,8 @@ export function Workbench({
     setTurns(previous => [...previous, savedTurn]);
     setMentions([]);
     setContext([]);
+    setReplyTo(null);
+    setEditingTurnId(null);
     setPrompt('');
     showPanel('Agent');
     followConversation.current = true;
@@ -1440,7 +1452,7 @@ export function Workbench({
         });
         const reply = result.error?.message || result.text || (result.status === 'canceled' ? 'Stopped.' : 'No response received.');
         if (result.status !== 'succeeded') {
-          updateTurn({ response: reply, failed: true });
+          updateTurn({ response: reply, failed: true, respondedAt: Date.now() });
           return;
         }
         if (options.mode === 'Build' && result.pageResult) {
@@ -1450,7 +1462,7 @@ export function Workbench({
             const allowed = await approval.ask(savedTurn.pageName ?? projectTitle, files, next.files, signal);
             signal.throwIfAborted();
             if (!allowed) {
-              updateTurn({ response: 'Page changes declined.', declined: true });
+              updateTurn({ response: 'Page changes declined.', declined: true, respondedAt: Date.now() });
               return;
             }
           }
@@ -1463,9 +1475,9 @@ export function Workbench({
         }
         chatHistory.current = [...chatHistory.current, { id: turnId, role: 'user', content: message },
           { id: crypto.randomUUID(), role: 'assistant', content: reply, agentId: options.agentId }];
-        updateTurn({ response: reply });
+        updateTurn({ response: reply, respondedAt: Date.now() });
       } catch (error) {
-        updateTurn({ response: signal.aborted ? 'Stopped.' : error instanceof Error ? error.message : 'Could not complete the run.', failed: true });
+        updateTurn({ response: signal.aborted ? 'Stopped.' : error instanceof Error ? error.message : 'Could not complete the run.', failed: true, respondedAt: Date.now() });
       } finally {
         pendingRun.current = null;
         setRunningPageId(null);
@@ -2649,52 +2661,117 @@ export function Workbench({
                       onCommit: () => setCurrentScreen(startScreen),
                     })}><span className={styles.artifactThumbnail} data-kind={source ? 'icon' : 'image'}>{source ? <Layers size={16} aria-hidden="true" /> : <img src="/workbench-demo/atlas-mountains.jpg" alt="" />}</span><span className={styles.artifactMeta}><strong>{pageShell.metadata?.name ?? projectTitle}</strong><small>v{revisionId} · {screens.length} {screens.length === 1 ? 'screen' : 'screens'}</small></span><ArrowUpRight className={styles.artifactArrow} aria-hidden="true" /></button>}
                     {chatFilter && !chatTurns.length && <p role="status">No matching chats</p>}
-                    {chatTurns.map(turn => <div key={turn.id} className={styles.turn}><div className={styles.userMessage}>{turn.message}
-                      {(turn.mentions.length > 0 || turn.context.length > 0 || turn.options.files.length > 0 || turn.options.skill || turn.options.mode !== 'Build') &&
-                        <div className={styles.turnContext}>
-                          {turn.mentions.map(mention => <span key={mention.file + ':' + mention.id}>@{mention.file} · {mention.tag}</span>)}
-                          {turn.context.map(item => <span key={item}>{item}</span>)}
-                          {turn.options.files.map((file, index) => <span key={index}>{file.name}</span>)}
-                          {turn.options.skill && <span>/{turn.options.skill.displayName?.en || turn.options.skill.name}</span>}
-                          {turn.options.mode !== 'Build' && <span>{turn.options.mode}</span>}
-                        </div>}
-                    </div>
-                      <AgentReply agent={turn.options.agentId ?? defaultWorkbenchAgent} activity={activeTurnId === turn.id && !turn.steps?.length ? agentActivity : undefined}>
-                        {turn.steps && turn.steps.length > 0 && (
-                          <AgentChainOfThought steps={turn.steps} running={activeTurnId === turn.id && runState !== 'idle'} />
-                        )}
-                        {turn.response && (
-                          <div className={styles.agentReplyText}>
-                            {renderMarkdown(turn.response, { syntaxHighlight: activeTurnId !== turn.id || runState === 'idle' })}
+                    {chatTurns.map(turn => {
+                      const turnAgentId = turn.options.agentId ?? defaultWorkbenchAgent;
+                      const isTurnStreaming = activeTurnId === turn.id && runState !== 'idle';
+                      const isEditingTurn = editingTurnId === turn.id;
+                      const composerReadOnly = !pageShell.content || pageShell.archived || Boolean(pageShell.error) || !pageShell.canManage;
+                      const canEditTurn = runState === 'idle' && !composerReadOnly && agentConnection === 'ready';
+                      return (
+                        <div key={turn.id} className={styles.turn}>
+                          <div className={styles.userMessageGroup}>
+                            {isEditingTurn ? (
+                              <InlineUserMessageEditor
+                                initialValue={turn.message}
+                                busy={runState !== 'idle'}
+                                onCancel={() => setEditingTurnId(null)}
+                                onSave={(nextMessage) => {
+                                  setEditingTurnId(null);
+                                  void submitPrompt(nextMessage, {
+                                    agentId: modelChoice.agentId,
+                                    mode: turn.options.mode,
+                                    model: turn.options.model ?? defaultWorkbenchModel,
+                                    reasoning: modelChoice.reasoning || turn.options.reasoning,
+                                    serviceTier: modelChoice.serviceTier || turn.options.serviceTier,
+                                    skill: turn.options.skill ?? null,
+                                    files: [],
+                                  });
+                                }}
+                              />
+                            ) : (
+                              <>
+                                <div className={styles.userMessage}>{turn.message}
+                                  {(turn.mentions.length > 0 || turn.context.length > 0 || turn.options.files.length > 0 || turn.options.skill || turn.options.mode !== 'Build') &&
+                                    <div className={styles.turnContext}>
+                                      {turn.mentions.map(mention => <span key={mention.file + ':' + mention.id}>@{mention.file} · {mention.tag}</span>)}
+                                      {turn.context.map(item => <span key={item}>{item}</span>)}
+                                      {turn.options.files.map((file, index) => <span key={index}>{file.name}</span>)}
+                                      {turn.options.skill && <span>/{turn.options.skill.displayName?.en || turn.options.skill.name}</span>}
+                                      {turn.options.mode !== 'Build' && <span>{turn.options.mode}</span>}
+                                    </div>}
+                                </div>
+                                <UserMessageActions
+                                  text={turn.message}
+                                  timestamp={turn.createdAt}
+                                  canEdit={canEditTurn}
+                                  editDisabledReason={runState !== 'idle' ? 'Wait for the current run to finish' : 'Edit unavailable'}
+                                  onEdit={() => setEditingTurnId(turn.id)}
+                                />
+                              </>
+                            )}
                           </div>
-                        )}
-                        {turn.failed && turn.pageId && <button type="button" className={styles.button} onClick={async () => {
-                          const targetPage = turn.pageId!;
-                          if (!pageIndex?.pages.some(page => page.pageId === targetPage && !page.archivedAt) || !pageShell.canManage) {
-                            setNotice('This Page is unavailable for Build.');
-                            return;
-                          }
-                          if (await navigateWorkbench({ pageId: targetPage, revisionId: null, tab: 'Preview' })) {
-                            setComposerHandoff({ pageId: targetPage, prompt: turn.message });
-                            openAgent();
-                          }
-                        }}>Try again</button>}
-                        {turn.revision && (
-                          <AgentCheckpoint
-                            revision={turn.revision}
-                            filesChanged={turn.filesChanged}
-                            onOpen={() => {
-                              const pinnedId = turn.revision === headRevisionId ? null : turn.revision!;
-                              void navigateWorkbench({
-                                pageId: turn.pageId ?? legacyPageId ?? null,
-                                revisionId: pinnedId,
-                                tab: 'Preview',
-                              });
-                            }}
-                          />
-                        )}
-                      </AgentReply>
-                    </div>)}
+                          <div className={styles.agentReplyGroup}>
+                            <AgentReply agent={turnAgentId} activity={activeTurnId === turn.id && !turn.steps?.length ? agentActivity : undefined}>
+                              {turn.steps && turn.steps.length > 0 && (
+                                <AgentChainOfThought steps={turn.steps} running={isTurnStreaming} />
+                              )}
+                              {turn.response && (
+                                <div className={styles.agentReplyText}>
+                                  {renderMarkdown(turn.response, { syntaxHighlight: !isTurnStreaming })}
+                                </div>
+                              )}
+                              {turn.failed && turn.pageId && <button type="button" className={styles.button} onClick={async () => {
+                                const targetPage = turn.pageId!;
+                                if (!pageIndex?.pages.some(page => page.pageId === targetPage && !page.archivedAt) || !pageShell.canManage) {
+                                  setNotice('This Page is unavailable for Build.');
+                                  return;
+                                }
+                                if (await navigateWorkbench({ pageId: targetPage, revisionId: null, tab: 'Preview' })) {
+                                  setComposerHandoff({ pageId: targetPage, prompt: turn.message });
+                                  openAgent();
+                                }
+                              }}>Try again</button>}
+                              {turn.revision && (
+                                <AgentCheckpoint
+                                  revision={turn.revision}
+                                  filesChanged={turn.filesChanged}
+                                  onOpen={() => {
+                                    const pinnedId = turn.revision === headRevisionId ? null : turn.revision!;
+                                    void navigateWorkbench({
+                                      pageId: turn.pageId ?? legacyPageId ?? null,
+                                      revisionId: pinnedId,
+                                      tab: 'Preview',
+                                    });
+                                  }}
+                                />
+                              )}
+                            </AgentReply>
+                            {turn.response && !isTurnStreaming && (
+                              <AgentMessageActions
+                                text={turn.response}
+                                timestamp={turn.respondedAt ?? turn.createdAt}
+                                canReply={!composerReadOnly}
+                                onReply={() => {
+                                  const cleaned = turn.response
+                                    .replace(/```[\s\S]*?```/g, ' ')
+                                    .replace(/[`*_#>\[\]]/g, '')
+                                    .replace(/\s+/g, ' ')
+                                    .trim();
+                                  const excerpt = cleaned.length > 96 ? `${cleaned.slice(0, 95)}…` : cleaned;
+                                  setReplyTo({
+                                    id: turn.id,
+                                    author: workbenchAgents[turnAgentId],
+                                    excerpt: excerpt || 'Agent response',
+                                  });
+                                  openAgent();
+                                  requestAnimationFrame(() => promptRef.current?.focus());
+                                }}
+                              />
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                   {runState === 'preparing' && <AgentActivity>Preparing agent…</AgentActivity>}
                 </div>
@@ -2709,6 +2786,7 @@ export function Workbench({
               mentions={mentions} onRemoveMention={removeMention}
               cloud={Boolean(cloud)} choice={modelChoice} agents={agents} onChoiceChange={changeModel} renderConnection={renderAgentConnection}
               selectedSkill={selectedSkill} onSkillChange={setSelectedSkill}
+              replyTo={replyTo} onClearReply={() => setReplyTo(null)}
               ready={agentConnection === 'ready'} runState={runState} onStop={() => pendingRun.current?.cancel.abort()}
               readOnly={!pageShell.content || pageShell.archived || Boolean(pageShell.error) || !pageShell.canManage}
               context={context} onRemoveContext={item => setContext(current => current.filter(entry => entry !== item))}

@@ -5,6 +5,7 @@ import { CheckIcon as Check } from '@phosphor-icons/react/dist/ssr/Check';
 import { CommandIcon as Command } from '@phosphor-icons/react/dist/ssr/Command';
 import { FileTextIcon as FileText } from '@phosphor-icons/react/dist/ssr/FileText';
 import { ChatCircleIcon as MessageCircle } from '@phosphor-icons/react/dist/ssr/ChatCircle';
+import { ArrowBendUpLeftIcon } from '@phosphor-icons/react/dist/ssr/ArrowBendUpLeft';
 import { PaperclipIcon } from '@phosphor-icons/react/dist/ssr/Paperclip';
 import { MicrophoneIcon as Mic } from '@phosphor-icons/react/dist/ssr/Microphone';
 import { XIcon as X } from '@phosphor-icons/react/dist/ssr/X';
@@ -46,7 +47,7 @@ const modes = [
 const slashQuery = /^\/([^\s/]*)$/;
 
 export function AgentComposer({ inputRef, value, onChange, onSubmit, mentions,
-  onRemoveMention, context, onRemoveContext, readOnly, ready, runState, onStop, agents, choice, onChoiceChange, renderConnection, selectedSkill, onSkillChange, cloud = false, newProject = false, pageScope, canPick = true, active = true }: {
+  onRemoveMention, context, onRemoveContext, readOnly, ready, runState, onStop, agents, choice, onChoiceChange, renderConnection, selectedSkill, onSkillChange, replyTo, onClearReply, cloud = false, newProject = false, pageScope, canPick = true, active = true }: {
   active?: boolean;
   pageScope?: string | null;
   canPick?: boolean;
@@ -70,6 +71,8 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, mentions,
   renderConnection: (id: WorkbenchAgentId) => ReactNode;
   selectedSkill?: Skill | null;
   onSkillChange?: (skill: Skill | null) => void;
+  replyTo?: { author: string; excerpt: string } | null;
+  onClearReply?: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -207,7 +210,7 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, mentions,
   const query = slashQuery.exec(value.trimStart())?.[1]?.toLowerCase() ?? '';
   const visibleModes = modes.filter(item => item.id.toLowerCase().includes(query));
   const visibleSkills = skills?.filter(item => [item.name, item.displayName?.en, item.id].some(label => label?.toLowerCase().includes(query))) ?? [];
-  const hasContext = mentions.length || context.length || skill || mode !== 'Build' || files.length;
+  const hasContext = mentions.length || context.length || skill || mode !== 'Build' || files.length || Boolean(replyTo);
 
   const commands = menu === 'actions' && <div ref={popup} id={menuId} className={styles.composerMenu} role="group"
     aria-label="Chat commands">
@@ -279,6 +282,23 @@ export function AgentComposer({ inputRef, value, onChange, onSubmit, mentions,
       efforts={efforts} disabled={listening || (!newProject && readOnly)} sendDisabled={!ready || readOnly || runState === 'preparing'}
       status={runState !== 'idle' ? 'streaming' : 'idle'} onStop={onStop} hint={null}
       leading={hasContext ? <div className={styles.composerContext}>
+        {replyTo && (
+          <div className={styles.composerReply} role="status">
+            <ArrowBendUpLeftIcon size={13} aria-hidden="true" className={styles.composerReplyIcon} />
+            <span className={styles.composerReplyText} title={replyTo.excerpt}>
+              <strong>{replyTo.author}</strong>: {replyTo.excerpt}
+            </span>
+            <button
+              type="button"
+              className={styles.composerReplyDismiss}
+              aria-label="Cancel reply"
+              title="Cancel reply"
+              onClick={() => onClearReply?.()}
+            >
+              <X size={12} aria-hidden="true" />
+            </button>
+          </div>
+        )}
         {mentions.map(mention => <button type="button" key={mention.file + ':' + mention.id}
           title={mention.label + ' · ' + mention.file + ' · ' + mention.id}
           aria-label={`Remove selected ${mention.tag}: ${mention.label}`} onClick={() => onRemoveMention(mention)}>

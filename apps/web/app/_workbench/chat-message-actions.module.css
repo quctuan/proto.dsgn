@@ -1,0 +1,164 @@
+.actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  margin-top: 4px;
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity 140ms cubic-bezier(0.2, 0, 0, 1), transform 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.actions[data-align='end'] {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+
+.actions[data-align='start'] {
+  justify-content: flex-start;
+}
+
+.actions[data-active='true'],
+.actions:focus-within {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+@media (hover: none) {
+  .actions {
+    opacity: 0.72;
+    transform: translateY(0);
+  }
+}
+
+.timestamp {
+  padding-inline: 4px;
+  font-size: 11px;
+  font-weight: 450;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-muted-foreground);
+  user-select: none;
+  white-space: nowrap;
+}
+
+.actionButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ui-muted-foreground);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.actionButton:hover:not(:disabled) {
+  background: var(--ui-accent);
+  color: var(--ui-foreground);
+}
+
+.actionButton:active:not(:disabled) {
+  background: var(--ui-pressed);
+}
+
+.actionButton:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
+}
+
+.actionButton:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.actionButton[data-copied='true'] {
+  color: #4ade80;
+}
+
+.editBox {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 9px;
+  border: 1px solid var(--ui-ring);
+  border-radius: calc(var(--ui-radius) + 6px);
+  background: var(--ui-secondary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-ring) 25%, transparent);
+}
+
+.editInput {
+  width: 100%;
+  min-height: 44px;
+  max-height: 220px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--ui-foreground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-y: auto;
+}
+
+.editFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.editCancel,
+.editSend {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
+}
+
+.editCancel {
+  border: 1px solid var(--ui-border);
+  background: transparent;
+  color: var(--ui-muted-foreground);
+}
+
+.editCancel:hover {
+  background: var(--ui-accent);
+  color: var(--ui-foreground);
+}
+
+.editSend {
+  border: 0;
+  background: var(--ui-primary);
+  color: var(--ui-primary-foreground);
+  font-weight: 600;
+}
+
+.editSend:hover:not(:disabled) {
+  background: var(--ui-primary-hover);
+}
+
+.editSend:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .actions,
+  .actionButton,
+  .editCancel,
+  .editSend {
+    transition: none;
+    transform: none;
+  }
+}
