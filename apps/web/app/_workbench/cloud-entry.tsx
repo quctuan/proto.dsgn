@@ -41,8 +41,6 @@ import styles from './cloud-entry.module.css';
 
 type Workspace = { id: string; name: string; members?: { user_id: string; role: 'owner' | 'editor' | 'viewer' }[] };
 type Connection = { auth: SupabaseClient; aiAvailable: boolean; session: Session | null };
-const UpdateDialog = dynamic(() => import('../../src/components/UpdateDialog').then(module => module.UpdateDialog), { ssr: false });
-const UpdaterPopup = dynamic(() => import('../../src/components/UpdaterPopup').then(module => module.UpdaterPopup), { ssr: false });
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Could not open the cloud workspace.';
@@ -66,14 +64,10 @@ export function CloudWorkbenchEntry({
   initialProvider?: WorkbenchSubscriptionProvider | null | undefined;
 }) {
   if (share) return <SharedPreviewViewer token={share} />;
-  return <>
+  return (
     <CloudWorkspace project={project} invite={invite} signin={signin} showFiles={showFiles}
       desktop={desktop} initialProvider={initialProvider} />
-    {desktop && isOpenDesignHostAvailable() && <>
-      <div className={styles.desktopUpdate}><UpdaterPopup /></div>
-      <UpdateDialog />
-    </>}
-  </>;
+  );
 }
 
 function readAiOnboarded(): boolean {

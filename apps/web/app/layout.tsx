@@ -1,20 +1,9 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
-import { I18nProvider } from '../src/i18n';
-import { AnalyticsProvider } from '../src/analytics/provider';
 import { ClickEffects } from './click-effects';
 import { SystemToastHost } from './_workbench/system-toast';
-import '@excalidraw/excalidraw/index.css';
 import '../src/index.css';
-import '../src/styles/home/index.css';
 import '../src/styles/framer-theme.css';
-// These hosts render from the client-only App entry. Keep their layout CSS in
-// the root route stylesheet so Turbopack does not leave the lazy chunk as a
-// preload-only resource after the host mounts.
-import '../src/components/TestCampaignModal.module.css';
-import '../src/components/HoverTouchpointOverlay.module.css';
-import '../src/components/ProductionCampaignBadge.module.css';
-import '../src/components/OnboardingWelcome.module.css';
 
 export const metadata: Metadata = {
   title: 'proto.dsgn',
@@ -68,9 +57,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body suppressHydrationWarning>
-        <I18nProvider>
-          <AnalyticsProvider>{children}</AnalyticsProvider>
-        </I18nProvider>
+        {children}
         <ClickEffects />
         <SystemToastHost />
       </body>

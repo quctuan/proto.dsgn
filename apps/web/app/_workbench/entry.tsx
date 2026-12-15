@@ -11,7 +11,6 @@ import { LocalDashboard } from './local-dashboard';
 import { ProjectWorkbenchEntry } from './project-entry';
 import { Workbench, type Tab } from './workbench';
 
-const ProjectsApp = dynamic(() => import('../[[...slug]]/client-app').then(module => module.ClientApp), { ssr: false });
 const SharedPreviewViewer = dynamic(() => import('./shared-preview-viewer').then(module => module.SharedPreviewViewer), { ssr: false });
 const ShareViewerLanding = dynamic(() => import('./shared-preview-viewer').then(module => module.ShareViewerLanding), { ssr: false });
 
@@ -107,7 +106,6 @@ export function WorkbenchEntry() {
   if (route.share) return <SharedPreviewViewer token={route.share} />;
   // The cloud host serves shared preview links only; Proto itself runs locally.
   if (cloudWorkbenchEnabled) return <ShareViewerLanding />;
-  if (route.projects) return <ProjectsApp />;
   if (showAiOnboarding) {
     return (
       <LocalAiOnboarding
