@@ -292,12 +292,12 @@ export function ProjectResources({
           ) : sortedSystems.length === 0 ? (
             <p className={styles.empty}>No design systems registered yet.</p>
           ) : (
-            <ul className={styles.dsList}>
+            <ul className={styles.dsList} onMouseLeave={() => setHoveredRow(null)}>
               {sortedSystems.map((system) => {
                 const isLinked = linked?.id === system.id;
                 const canDelete = !readOnly && system.source !== 'built-in';
                 const rowKey = `ds:${system.id}`;
-                const showDelete = hoveredRow === rowKey || focusedRow === rowKey;
+                const showDelete = canDelete && (hoveredRow === rowKey || focusedRow === rowKey);
                 return (
                   <li
                     key={system.id}
@@ -328,16 +328,18 @@ export function ProjectResources({
                           ? <CheckIcon size={13} aria-hidden="true" className={styles.dsCheck} />
                           : null}
                     </button>
-                    {canDelete && (
+                    {showDelete && (
                       <button
                         type="button"
                         data-shape="rect"
                         className={styles.deleteButton}
-                        style={{ opacity: showDelete ? 1 : 0, pointerEvents: showDelete ? 'auto' : 'none' }}
                         aria-label={`Delete ${system.title}`}
                         title={`Delete ${system.title}`}
                         disabled={savingId !== null || deleting}
-                        onClick={() => setPendingDelete({ kind: 'design', id: system.id, label: system.title })}
+                        onClick={() => {
+                          setHoveredRow(null);
+                          setPendingDelete({ kind: 'design', id: system.id, label: system.title });
+                        }}
                       >
                         <TrashIcon size={13} aria-hidden="true" />
                       </button>
@@ -356,13 +358,13 @@ export function ProjectResources({
           ) : sortedSkills.length === 0 ? (
             <p className={styles.empty}>No skills available yet.</p>
           ) : (
-            <ul className={styles.dsList}>
+            <ul className={styles.dsList} onMouseLeave={() => setHoveredRow(null)}>
               {sortedSkills.map((skill) => {
                 const label = skill.displayName?.en || skill.name;
                 const isSelected = activeSkillId === skill.id;
                 const canDelete = !readOnly && skill.source !== 'built-in';
                 const rowKey = `skill:${skill.id}`;
-                const showDelete = hoveredRow === rowKey || focusedRow === rowKey;
+                const showDelete = canDelete && (hoveredRow === rowKey || focusedRow === rowKey);
                 return (
                   <li
                     key={skill.id}
@@ -389,16 +391,18 @@ export function ProjectResources({
                       <span className={styles.dsName}>{label}</span>
                       {isSelected && <CheckIcon size={13} aria-hidden="true" className={styles.dsCheck} />}
                     </button>
-                    {canDelete && (
+                    {showDelete && (
                       <button
                         type="button"
                         data-shape="rect"
                         className={styles.deleteButton}
-                        style={{ opacity: showDelete ? 1 : 0, pointerEvents: showDelete ? 'auto' : 'none' }}
                         aria-label={`Delete ${label}`}
                         title={`Delete ${label}`}
                         disabled={deleting}
-                        onClick={() => setPendingDelete({ kind: 'skill', id: skill.id, label })}
+                        onClick={() => {
+                          setHoveredRow(null);
+                          setPendingDelete({ kind: 'skill', id: skill.id, label });
+                        }}
                       >
                         <TrashIcon size={13} aria-hidden="true" />
                       </button>

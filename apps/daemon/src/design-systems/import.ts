@@ -12,6 +12,11 @@ import {
 } from './token-contract.js';
 import { extractCssCustomProperties } from './token-evidence.js';
 import { extractJsonAndZipTokens } from './token-sources.js';
+import {
+  extractComponentSpecsFromProject,
+  renderComponentsCatalogMd,
+  type ExtractedComponentSpec,
+} from './component-specs.js';
 
 export type LocalDesignSystemImportResult = {
   id: string;
@@ -67,6 +72,7 @@ type ProjectScan = {
   assets: AssetCandidate[];
   fonts: FileCandidate[];
   components: ComponentSignal[];
+  componentSpecs: ExtractedComponentSpec[];
   files: ProjectFile[];
 };
 
@@ -238,6 +244,14 @@ export async function importLocalDesignSystemProject(
     renderDsContextMd(displayName, id, scan, tokenContract.bindings, copiedAssets, copiedFonts),
     'utf8',
   );
+  if (scan.componentSpecs.length > 0) {
+    await writeFile(
+      path.join(outDir, 'COMPONENTS.md'),
+      renderComponentsCatalogMd(displayName, scan.componentSpecs),
+      'utf8',
+    );
+    files.push('COMPONENTS.md');
+  }
   await writeFile(path.join(outDir, 'assets.manifest.json'), renderAssetsManifest(scan, now), 'utf8');
   files.push(...copiedAssets);
   files.push(...copiedFonts);
@@ -263,23 +277,37 @@ async function scanProject(sourceRoot: string, modeHints: Array<string | undefin
   const styleFiles = files
     .filter((file) => STYLE_EXTENSIONS.has(path.extname(file.absPath).toLowerCase()))
     .slice(0, 120);
-  const cssVariables = (await Promise.all(styleFiles.map((file) => readCssVariables(file.absPath, file.relPath))))
+  const styleCssVariables = (await Promise.all(styleFiles.map((file) => readCssVariables(file.absPath, file.relPath))))
     .flat();
   // Repos whose tokens live in JSON inventories (Figma exports), Style
-  // Dictionary files, or zipped collections expose no CSS custom
-  // properties for the scan above; extract those token sources too so the
-  // contract binds the brand's real values instead of docs-site chrome.
+  // Dictionary files, or zipped collections often also ship a docs-site
+  // stylesheet (e.g. `docsite/src/site.css`) with generic chrome variables
+  // (`--accent`, `--border`, `--background`). Put extracted JSON/ZIP design
+  // tokens FIRST so the brand's real tokens win over docs-site chrome.
   const jsonExtraction = await extractJsonAndZipTokens(files, {
     modeHints: [...modeHints, packageJson.name, readmeExcerpt].filter(
       (hint): hint is string => typeof hint === 'string' && hint.trim().length > 0,
     ),
   });
-  const seenNames = new Set(cssVariables.map((token) => token.name));
+  const isDocsChromeStyle = (source: string): boolean =>
+    /(?:^|\/)(?:docsite|docs-site|docs|storybook|website)\/(?:src|styles)\//i.test(source.replace(/\\/g, '/'));
+  const cssVariables: CssVariable[] = [];
+  const seenNames = new Set<string>();
   for (const token of jsonExtraction.tokens) {
     if (seenNames.has(token.name)) continue;
     seenNames.add(token.name);
     cssVariables.push(token);
   }
+  for (const token of styleCssVariables) {
+    // When real JSON/ZIP tokens exist, skip docs-site chrome stylesheets so
+    // generic docsite colors never hijack the brand's token contract.
+    if (jsonExtraction.tokens.length > 0 && isDocsChromeStyle(token.source)) continue;
+    if (seenNames.has(token.name)) continue;
+    seenNames.add(token.name);
+    cssVariables.push(token);
+  }
+  const components = findComponentSignals(files);
+  const componentExtraction = await extractComponentSpecsFromProject(files, components);
   return {
     sourceRoot,
     packageName: packageJson.name,
@@ -292,7 +320,8 @@ async function scanProject(sourceRoot: string, modeHints: Array<string | undefin
     tailwindSignals: await readTailwindSignals(sourceRoot),
     assets: await findAssets(sourceRoot, files),
     fonts: findFonts(sourceRoot, files),
-    components: findComponentSignals(files),
+    components,
+    componentSpecs: componentExtraction.specs,
     files,
   };
 }
@@ -341,7 +370,7 @@ async function walkProject(sourceRoot: string): Promise<Array<{ absPath: string;
     ...FONT_EXTENSIONS,
     '.ts', '.js', '.mjs', '.cjs', '.json', '.md', '.html', '.svg', '.zip',
   ]);
-  while (queue.length > 0 && out.length < 3000) {
+  while (queue.length > 0 && out.length < 8000) {
     const current = queue.shift()!;
     let entries = [];
     try {
@@ -349,6 +378,21 @@ async function walkProject(sourceRoot: string): Promise<Array<{ absPath: string;
     } catch {
       continue;
     }
+    // Walk high-signal source directories before noisy build/audit/output dumps
+    // so large repos never hit the file cap before component specs and tokens.
+    const dirRank = (name: string): number => {
+      const lower = name.toLowerCase();
+      if (['src', 'source', 'components', 'ui', 'primitives', 'tokens', 'tokens-source', 'live-contexts', 'docsite', 'packages', 'design-system'].includes(lower)) return 0;
+      if (['outputs', 'backups', 'screenshots', 'public'].includes(lower)) return 2;
+      return 1;
+    };
+    entries.sort((a, b) => {
+      if (a.isDirectory() && b.isDirectory()) {
+        const diff = dirRank(a.name) - dirRank(b.name);
+        if (diff !== 0) return diff;
+      }
+      return a.name.localeCompare(b.name);
+    });
     for (const entry of entries) {
       if (entry.name.startsWith('.') && entry.name !== '.storybook') continue;
       const absPath = path.join(current, entry.name);
@@ -727,9 +771,14 @@ function renderDsContextMd(
     .map((token) => `- \`${token.name}: ${token.value}\``);
   const fontLines = bindings
     .filter((binding) => binding.name.startsWith('--font-'));
-  const componentLines = scan.components.length > 0
-    ? scan.components.map((component) => `- ${component.name}: \`${component.relPath}\``)
-    : scan.componentPageNames.map((componentName) => `- ${componentName} (documented in the source design system)`);
+  const componentLines = scan.componentSpecs.length > 0
+    ? scan.componentSpecs.map((spec) => {
+        const propsHint = spec.componentNames.length > 0 ? ` — exports: ${spec.componentNames.slice(0, 3).join(', ')}` : '';
+        return `- ${spec.name}: \`source/components/${spec.slug}.tsx\` (${spec.variantCount} variant${spec.variantCount === 1 ? '' : 's'}${propsHint})`;
+      })
+    : scan.components.length > 0
+      ? scan.components.map((component) => `- ${component.name}: \`${component.relPath}\``)
+      : scan.componentPageNames.map((componentName) => `- ${componentName} (documented in the source design system)`);
   const notableInventory = scan.assetInventory
     .filter((entry) => /(logo|icon|favicon|brand|mark|avatar)/i.test(path.basename(entry.path)))
     .slice(0, 20);
@@ -746,7 +795,9 @@ function renderDsContextMd(
     '',
     '- Copy the `:root` variables from `tokens.css` and `tokens.source.css` into the page stylesheet, then reference them with `var(--…)` everywhere. Do not hard-code brand colors, spacing, radius, or font sizes outside `:root`.',
     '- Use only token names defined in `tokens.css` / `tokens.source.css`; when a schema token is marked fallback, prefer the closest source token instead.',
-    '- Build components from the documented component patterns below (see also `components.html`); do not substitute generic library styling.',
+    scan.componentSpecs.length > 0
+      ? '- MANDATORY: Read `COMPONENTS.md` and the matching `source/components/<slug>.tsx` spec files before writing ANY UI component. Replicate the exact component structure, variants, dimensions, spacing, border-radius, typography, and `var(--…)` tokens — NEVER invent generic UI or fall back to shadcn/Tailwind defaults.'
+      : '- Build components from the documented component patterns below (see also `components.html`); do not substitute generic library styling.',
     '- For brand imagery use only the copied assets listed under "Copied into this package". Paths in `assets.manifest.json` that are not copied exist only in the source repository — do not reference them as local files or invent URLs.',
     '- Font families named in tokens are only guaranteed to render if the font file is listed under "Copied fonts"; otherwise the stack falls back to the next family.',
     '',
@@ -945,7 +996,38 @@ async function writeSourceEvidenceFiles(
 ): Promise<string[]> {
   const sourceDir = path.join(outDir, 'source');
   const snippetsDir = path.join(sourceDir, 'snippets');
+  const componentsDir = path.join(sourceDir, 'components');
   await mkdir(snippetsDir, { recursive: true });
+  await mkdir(componentsDir, { recursive: true });
+
+  const writtenComponentFiles: string[] = [];
+  const componentIndexEntries: Array<{
+    name: string;
+    slug: string;
+    path: string;
+    variantCount: number;
+    componentNames: string[];
+    sourcePaths: string[];
+  }> = [];
+  for (const spec of scan.componentSpecs) {
+    const targetRel = `source/components/${spec.slug}.tsx`;
+    await writeFile(path.join(outDir, targetRel), `${spec.code}\n`, 'utf8');
+    writtenComponentFiles.push(targetRel);
+    componentIndexEntries.push({
+      name: spec.name,
+      slug: spec.slug,
+      path: targetRel,
+      variantCount: spec.variantCount,
+      componentNames: spec.componentNames,
+      sourcePaths: spec.sourcePaths,
+    });
+  }
+  await writeFile(
+    path.join(componentsDir, 'INDEX.json'),
+    `${JSON.stringify({ schemaVersion: 1, components: componentIndexEntries }, null, 2)}\n`,
+    'utf8',
+  );
+  writtenComponentFiles.push('source/components/INDEX.json');
 
   const snippetEntries: Array<{
     path: string;
@@ -1027,6 +1109,7 @@ async function writeSourceEvidenceFiles(
     'source/token-contract.report.json',
     'source/snippets/INDEX.json',
     ...writtenSnippetFiles,
+    ...writtenComponentFiles,
   ];
 }
 

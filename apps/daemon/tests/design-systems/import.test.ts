@@ -355,6 +355,52 @@ describe('importLocalDesignSystemProject', () => {
     expect(result.files).toContain('tokens.source.css');
   });
 
+  it('extracts Figma live-contexts component specs into COMPONENTS.md and source/components/*.tsx', async () => {
+    fs.rmSync(sourceRoot, { recursive: true, force: true });
+    fs.mkdirSync(path.join(sourceRoot, 'docsite', 'source', 'live-contexts'), { recursive: true });
+    fs.writeFileSync(path.join(sourceRoot, 'README.md'), '# VNPT Design System\n');
+    fs.writeFileSync(
+      path.join(sourceRoot, 'docsite', 'source', 'live-contexts', '11649-12205.json'),
+      JSON.stringify({
+        page: 'Buttons',
+        nodeId: '11649:12205',
+        code: [
+          'const imgLiveArea = "https://www.figma.com/api/mcp/asset/expired-123.svg";',
+          'type ButtonsPrimaryProps = {',
+          '  label?: string;',
+          '  size?: "Large" | "Medium" | "Small";',
+          '};',
+          'export default function ButtonsPrimary({ label = "Continue", size = "Large" }: ButtonsPrimaryProps) {',
+          '  return <button className="h-[48px] px-[var(--spacing\\/inset\\/16x,16px)] rounded-[32px] bg-[var(--bg\\/brand\\/primary,#0B5FFF)]">{label}</button>;',
+          '}',
+        ].join('\n'),
+      }),
+    );
+
+    const result = await importLocalDesignSystemProject(sourceRoot, userDesignSystemsRoot, {
+      now: new Date('2026-05-18T09:00:00.000Z'),
+    });
+
+    expect(result.files).toContain('COMPONENTS.md');
+    expect(result.files).toContain('source/components/buttons.tsx');
+    expect(result.files).toContain('source/components/INDEX.json');
+
+    const componentsMd = fs.readFileSync(path.join(result.dir, 'COMPONENTS.md'), 'utf8');
+    expect(componentsMd).toContain('### Buttons (`source/components/buttons.tsx`');
+    expect(componentsMd).toContain('ButtonsPrimaryProps');
+    expect(componentsMd).toContain('--bg-brand-primary (#0B5FFF)');
+    expect(componentsMd).toContain('--spacing-inset-16x (16px)');
+
+    const buttonsTsx = fs.readFileSync(path.join(result.dir, 'source', 'components', 'buttons.tsx'), 'utf8');
+    expect(buttonsTsx).not.toContain('figma.com/api/mcp/asset');
+    expect(buttonsTsx).toContain('var(--spacing-inset-16x,16px)');
+    expect(buttonsTsx).toContain('var(--bg-brand-primary,#0B5FFF)');
+
+    const dsContext = fs.readFileSync(path.join(result.dir, 'DS-CONTEXT.md'), 'utf8');
+    expect(dsContext).toContain('COMPONENTS.md');
+    expect(dsContext).toContain('source/components/buttons.tsx');
+  });
+
   it('writes selected importMode and applied craft semantics into manifest', async () => {
     const result = await importLocalDesignSystemProject(sourceRoot, userDesignSystemsRoot, {
       now: new Date('2026-05-18T09:00:00.000Z'),

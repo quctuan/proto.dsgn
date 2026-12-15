@@ -88,12 +88,25 @@ describe('ProjectResources (Design Systems & Skills management)', () => {
     expect(onLink).toHaveBeenCalledWith('ds-moc-tra');
   });
 
-  it('allows deleting a user design system with confirmation and unlinks it if active', async () => {
+  it('only renders delete icons on row hover or focus and allows deleting a user design system with confirmation', async () => {
     const onLink = vi.fn();
     projectsApi.getProject.mockResolvedValue({ id: 'proj-1', designSystemId: 'ds-aurora' });
     render(<ProjectResources projectId="proj-1" onLink={onLink} />);
-    const deleteBtn = await screen.findByRole('button', { name: 'Delete Aurora' });
-    fireEvent.click(deleteBtn);
+    const auroraBtn = await screen.findByRole('button', { name: 'Aurora' });
+    // Delete icons must NOT be rendered at rest.
+    expect(screen.queryByRole('button', { name: 'Delete Aurora' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete Mộc Trà DS' })).not.toBeInTheDocument();
+
+    const auroraRow = auroraBtn.closest('li')!;
+    fireEvent.mouseEnter(auroraRow);
+    const deleteBtn = screen.getByRole('button', { name: 'Delete Aurora' });
+    expect(screen.queryByRole('button', { name: 'Delete Mộc Trà DS' })).not.toBeInTheDocument();
+
+    fireEvent.mouseLeave(auroraRow);
+    expect(screen.queryByRole('button', { name: 'Delete Aurora' })).not.toBeInTheDocument();
+
+    fireEvent.mouseEnter(auroraRow);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Aurora' }));
 
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
@@ -103,14 +116,24 @@ describe('ProjectResources (Design Systems & Skills management)', () => {
     expect(onLink).toHaveBeenCalledWith(null);
   });
 
-  it('lists skills, allows selecting a skill for the agent, and deletes only custom skills', async () => {
+  it('lists skills, allows selecting a skill for the agent, and deletes only custom skills on hover', async () => {
     const onSelectSkill = vi.fn();
     render(<ProjectResources projectId="proj-1" activeSkillId="custom-vnpt" onSelectSkill={onSelectSkill} />);
 
     const customSkillBtn = await screen.findByRole('button', { name: 'vnpt-ui' });
     expect(customSkillBtn).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Delete vnpt-ui' })).toBeInTheDocument();
+    // Hidden at rest for both custom and built-in skills.
+    expect(screen.queryByRole('button', { name: 'Delete vnpt-ui' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Delete motion-design' })).not.toBeInTheDocument();
+
+    // Hovering built-in skill still never renders a delete button.
+    const builtInBtn = screen.getByRole('button', { name: 'motion-design' });
+    fireEvent.mouseEnter(builtInBtn.closest('li')!);
+    expect(screen.queryByRole('button', { name: 'Delete motion-design' })).not.toBeInTheDocument();
+
+    // Hovering custom skill reveals only its delete button.
+    fireEvent.mouseEnter(customSkillBtn.closest('li')!);
+    expect(screen.getByRole('button', { name: 'Delete vnpt-ui' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete vnpt-ui' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
@@ -128,12 +151,14 @@ describe('ProjectResources (Design Systems & Skills management)', () => {
     });
     registryApi.fetchDesignSystemFiles.mockResolvedValue([
       { path: 'DS-CONTEXT.md' },
+      { path: 'COMPONENTS.md' },
       { path: 'tokens.source.css' },
       { path: 'tailwind-v4.css' },
       { path: 'tokens.css' },
       { path: 'USAGE.md' },
       { path: 'components.html' },
       { path: 'assets.manifest.json' },
+      { path: 'source/components/buttons.tsx' },
       { path: 'source-evidence/components/Button.tsx' },
     ]);
     registryApi.fetchDesignSystemFile.mockImplementation(async (_id: string, filePath: string) => ({
@@ -153,11 +178,13 @@ describe('ProjectResources (Design Systems & Skills management)', () => {
     const context = await loadDesignSystemAgentContext('ds-vnpt');
     expect(context).toContain('Active Design System: My VNPT');
     expect(context).toContain('content-of-DS-CONTEXT.md');
+    expect(context).toContain('content-of-COMPONENTS.md');
     expect(context).toContain('content-of-tokens.source.css');
     expect(context).toContain('content-of-tailwind-v4.css');
     expect(context).toContain('content-of-tokens.css');
     expect(context).toContain('content-of-USAGE.md');
     expect(context).toContain('content-of-components.html');
+    expect(context).toContain('content-of-source/components/buttons.tsx');
     expect(context).toContain('content-of-source-evidence/components/Button.tsx');
     expect(context).toContain('Source system holds 3 asset files (2 image, 1 font)');
     expect(context).toContain('public/logo.svg');

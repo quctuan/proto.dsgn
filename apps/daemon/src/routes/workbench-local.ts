@@ -1319,6 +1319,27 @@ export function registerWorkbenchLocalRoutes(
                 await writeFile(dest, `@import "tailwindcss";\n\n${seedBlock}`, 'utf8');
               }
             }
+            // Stage the linked design system's brief, component catalog, tokens,
+            // and per-component TSX specs inside `tmpDir/.design-system/` so
+            // sandboxed local agents (e.g. Codex workspace-write) can read them
+            // directly without needing filesystem access outside cwd. Dot-prefixed
+            // directories are ignored by SAFE_PROJECT_FILE_RE on commit.
+            const stagedDsDir = path.join(tmpDir, '.design-system');
+            await mkdir(stagedDsDir, { recursive: true });
+            for (const fileName of ['DS-CONTEXT.md', 'COMPONENTS.md', 'tokens.css', 'tokens.source.css', 'DESIGN.md']) {
+              const srcFile = path.join(linkedDs.dir, fileName);
+              if (existsSync(srcFile)) {
+                cpSync(srcFile, path.join(stagedDsDir, fileName));
+              }
+            }
+            const srcComponentsDir = path.join(linkedDs.dir, 'source', 'components');
+            if (existsSync(srcComponentsDir)) {
+              cpSync(srcComponentsDir, path.join(stagedDsDir, 'source', 'components'), { recursive: true });
+            }
+            const srcSnippetsDir = path.join(linkedDs.dir, 'source', 'snippets');
+            if (existsSync(srcSnippetsDir)) {
+              cpSync(srcSnippetsDir, path.join(stagedDsDir, 'source', 'snippets'), { recursive: true });
+            }
           } catch {
             // Seeding is best-effort; prompt context still applies.
           }
@@ -1364,7 +1385,7 @@ export function registerWorkbenchLocalRoutes(
         : '';
       const linkedDs = req.page ? options?.pageProjects?.designSystemDir?.(req.page.target.projectId) : null;
       const dsDirHint = linkedDs
-        ? ` Linked Design System "${linkedDs.id}" files on disk: ${linkedDs.dir} (read DS-CONTEXT.md first, then tokens.source.css for the full verbatim token set, tokens.css for schema tokens, tailwind-v4.css, design-tokens.json, DESIGN.md, USAGE.md, components.html, assets.manifest.json for the asset inventory, and source-evidence/). Its tokens are already seeded into the staged stylesheet — build on those variables instead of inventing generic defaults or new hard-coded values.`
+        ? ` MANDATORY DESIGN SYSTEM COMPLIANCE — Linked Design System "${linkedDs.id}" is staged directly in your workspace at .design-system/ (and on disk at ${linkedDs.dir}). Its tokens (tokens.css + tokens.source.css) are already seeded into the staged stylesheet. Before writing ANY UI component (buttons, inputs, top navigation, tabs, cards, cell/list items, badges, toggles, bottom sheets, modals, alerts, menus), you MUST read .design-system/DS-CONTEXT.md and .design-system/COMPONENTS.md, and inspect the matching component spec files in .design-system/source/components/ (and .design-system/source/snippets/). Replicate the Design System’s exact component anatomy, variants, heights, paddings, border-radius, borders, typography, and var(--…) tokens — NEVER invent generic Tailwind/shadcn defaults or arbitrary colors/dimensions.`
         : '';
       const workspaceHint = stagedPaths.length > 0
         ? `Workspace files already staged in current directory (${stagedPaths.length}): ${stagedPaths.join(', ')}. Read only the files you need and apply changes directly without running redundant directory scans or shell checks.${localDirHint}${dsDirHint}`

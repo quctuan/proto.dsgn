@@ -168,16 +168,7 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  /* Hidden until the row is hovered/focused: the previous `@media (hover:hover)`
-     gate failed to match in some webviews, leaving every trash icon visible. */
-  opacity: 0;
-  pointer-events: none;
-  transition: background-color 140ms ease-out, color 140ms ease-out, opacity 140ms ease-out;
-}
-.resourceRow:hover .deleteButton,
-.resourceRow:focus-within .deleteButton {
-  opacity: 1;
-  pointer-events: auto;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
 }
 .deleteButton:hover:not(:disabled) {
   background: var(--ui-destructive-accent, #472626);
@@ -186,12 +177,7 @@
 .deleteButton:focus-visible {
   outline: 2px solid var(--ui-ring);
   outline-offset: 2px;
-  opacity: 1;
-  pointer-events: auto;
 }
-/* No `hover: none` fallback: some desktop webviews report hover:none
-   (touch emulation), which previously forced every delete icon visible.
-   Row hover/focus-within above is the single reveal mechanism. */
 .confirmDialog {
   composes: theme dialog from './proto-ui.module.css';
   box-sizing: border-box;
