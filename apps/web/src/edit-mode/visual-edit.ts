@@ -110,7 +110,11 @@ export function buildVisualEditSource(
   for (const change of changes) {
     const { target, key, value, before } = change;
     const original = inspectVisualEditSource(source, target);
-    if (!original) return { ok: false, error: 'The selected element no longer maps to a unique source element.' };
+    // Runtime-rendered elements have no static source node; their edits
+    // persist through the runtime-override layer in applyManualEditPatch.
+    if (!original && !target.id.startsWith('runtime-')) {
+      return { ok: false, error: 'The selected element no longer maps to a unique source element.' };
+    }
     const error = visualEditValueError(key, value);
     if (error) return { ok: false, error };
     // Text content is patched separately from the link URL to preserve labels
@@ -120,7 +124,7 @@ export function buildVisualEditSource(
       : isVisualEditAttribute(key)
         ? { id: target.id, kind: 'set-attributes' as const, attributes: { [key]: value } }
         : { id: target.id, kind: 'set-style' as const, styles: { [key]: value } };
-    if (key === 'text' && original.text !== before) {
+    if (key === 'text' && original && original.text !== before) {
       return { ok: false, error: 'This text no longer matches the editable source.' };
     }
     const result = applyManualEditPatch(draft, patch);

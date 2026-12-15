@@ -361,6 +361,65 @@ describe('manual edit source patches', () => {
     expect(singleLine.ok).toBe(true);
     expect(singleLine.source).toContain('<h1 data-od-id="break-heading">Granite Peak</h1>');
   });
+
+  it('inspects and edits a runtime-rendered element through runtime overrides', async () => {
+    // The whole screen is rendered by page JS: no static source node exists
+    // for the button, so the panel must synthesize its original from the
+    // live selection snapshot instead of locking the page.
+    const runtimeSource = `<!doctype html>
+<html>
+  <head><title>Packages</title></head>
+  <body>
+    <div id="app"></div>
+    <script>
+      document.getElementById('app').innerHTML =
+        '<main><nav><button type="button">Đăng ký</button></nav></main>';
+    </script>
+  </body>
+</html>`;
+
+    const inspected = inspectVisualEditSource(runtimeSource, {
+      id: 'runtime-path-0-0-0-0',
+      tagName: 'button',
+      text: 'Đăng ký',
+      kind: 'text',
+      attributes: { 'data-od-id': 'runtime-path-0-0-0-0', type: 'button' },
+      styles: { backgroundColor: 'rgb(48, 121, 255)', color: 'rgb(255, 255, 255)' },
+    });
+    expect(inspected).not.toBeNull();
+    expect(inspected?.text).toBe('Đăng ký');
+    expect(inspected?.styles['background-color']).toBe('rgb(48, 121, 255)');
+    expect(inspected?.styles.color).toBe('rgb(255, 255, 255)');
+
+    // A missing static target without a runtime identity stays locked.
+    expect(inspectVisualEditSource(runtimeSource, { id: 'path-0-0-0', tagName: 'button' })).toBeNull();
+
+    const styled = applyManualEditPatch(runtimeSource, {
+      kind: 'set-style',
+      id: 'runtime-path-0-0-0-0',
+      styles: { backgroundColor: '#FF5040' },
+    });
+    expect(styled.ok).toBe(true);
+    expect(styled.source).toContain('[data-od-id="runtime-path-0-0-0-0"]');
+    expect(styled.source).toContain('background-color: #FF5040 !important');
+    expect(styled.source).toContain('id="od-manual-edit-runtime-apply"');
+
+    const renamed = applyManualEditPatch(styled.source, {
+      kind: 'set-text',
+      id: 'runtime-path-0-0-0-0',
+      value: 'Chọn gói',
+    });
+    expect(renamed.ok).toBe(true);
+
+    // Re-loading the saved source re-stamps the runtime id onto the freshly
+    // rendered button and re-applies the text override.
+    const dom = new JSDOM(renamed.source, { runScripts: 'dangerously', url: 'https://preview.test/' });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const button = dom.window.document.querySelector('button');
+    expect(button?.getAttribute('data-od-id')).toBe('runtime-path-0-0-0-0');
+    expect(button?.textContent).toBe('Chọn gói');
+    dom.window.close();
+  });
 });
 
 function readBrandPayload(source: string): {

@@ -22,11 +22,45 @@ const RUNTIME_OVERRIDE_APPLIER_SOURCE = `
   function byId(id) {
     return document.querySelector('[data-od-id="' + cssEscape(id) + '"]');
   }
+  var HOST_NODE_SELECTOR = '[data-od-sandbox-shim],[data-od-deck-bridge],[data-od-comment-bridge],[data-od-edit-bridge],[data-od-comment-bridge-style],[data-od-edit-bridge-style],[data-od-deck-fix]';
+  function elementByDomPath(pathId) {
+    var parts = pathId.slice(5).split('-');
+    var current = document.body;
+    if (!current) return null;
+    for (var i = 0; i < parts.length; i++) {
+      var kids = Array.prototype.filter.call(current.children, function (child) {
+        return !child.matches(HOST_NODE_SELECTOR);
+      });
+      current = kids[Number(parts[i])] || null;
+      if (!current) return null;
+    }
+    return current;
+  }
+  // Elements rendered by this document's own scripts carry no data-od-id in
+  // the saved source. Overrides keyed by runtime path ids re-stamp the id
+  // onto the freshly rendered element before applying, so edits survive
+  // reloads and re-renders instead of depending on a prior selection.
+  function ensureRuntimeIds(data) {
+    var ids = {};
+    ['text', 'links', 'images', 'attrs', 'html', 'styles'].forEach(function (key) {
+      Object.keys(data[key] || {}).forEach(function (id) { ids[id] = true; });
+    });
+    Object.keys(ids).forEach(function (id) {
+      if (byId(id)) return;
+      var pathId = id.indexOf('runtime-path-') === 0
+        ? id.slice(8)
+        : (id.indexOf('path-') === 0 ? id : null);
+      if (!pathId) return;
+      var el = elementByDomPath(pathId);
+      if (el && !el.hasAttribute('data-od-id')) el.setAttribute('data-od-id', id);
+    });
+  }
   function textValue(value) {
     return value == null ? '' : String(value);
   }
   function applyAll() {
     var data = readOverrides();
+    ensureRuntimeIds(data);
     Object.keys(data.text || {}).forEach(function (id) {
       var el = byId(id);
       var value = textValue(data.text[id]);
@@ -97,6 +131,7 @@ interface RuntimeContentOverrides {
   images?: Record<string, { src: string; alt: string }>;
   attrs?: Record<string, Record<string, string>>;
   html?: Record<string, string>;
+  styles?: Record<string, Partial<ManualEditStyles>>;
 }
 
 type ManualEditElementPatch = Extract<ManualEditPatch, { id: string }>;
@@ -123,7 +158,9 @@ export function applyManualEditPatch(source: string, patch: ManualEditPatch): Ma
   const el = findEditableElement(doc, patch.id);
   if (!el) {
     const dynamic = applyDynamicBrandKitPatch(doc, patch);
-    return dynamic.ok
+    if (dynamic.ok) return { ok: true, source: serializeSource(doc, source) };
+    const runtime = applyRuntimeElementPatch(doc, patch);
+    return runtime.ok
       ? { ok: true, source: serializeSource(doc, source) }
       : { ok: false, source, error: `Target not found: ${patch.id}` };
   }
@@ -312,13 +349,50 @@ function findEditableElement(doc: Document, id: string): Element | null {
   );
 }
 
-/** Describe only fields with a unique static source target. Runtime-generated
- * elements can still be inspected but cannot be mistaken for an HTML element. */
-export function inspectVisualEditSource(source: string, target: { id: string; tagName: string }) {
+type InspectTarget = {
+  id: string;
+  tagName: string;
+  text?: string;
+  kind?: string;
+  attributes?: Record<string, string>;
+  styles?: Partial<ManualEditStyles>;
+};
+
+/**
+ * Fallback inspection for elements that only exist at runtime (rendered by
+ * page JavaScript from templates, so there is no static source node). The
+ * live snapshot carried by the selection target becomes the "original";
+ * edits then persist through the runtime-override layer instead of source
+ * patches. Only targets with a stable runtime identity qualify.
+ */
+function inspectRuntimeElement(target: InspectTarget) {
+  const attrs = target.attributes ?? {};
+  const stable = target.id.startsWith('runtime-')
+    || Boolean(attrs['data-od-id'] || attrs['data-od-runtime-id'] || attrs['data-od-source-path']);
+  if (!stable) return null;
+  const tag = target.tagName.toLowerCase();
+  const isTextContainer = target.kind === 'text'
+    || /^(button|a|p|span|label|li|td|th|h[1-6]|strong|em|small)$/.test(tag);
+  const styles: Record<string, string> = {};
+  for (const key of MANUAL_EDIT_STYLE_PROPS) {
+    const value = target.styles?.[key];
+    if (typeof value === 'string') styles[camelToKebab(key)] = value;
+  }
+  return {
+    text: isTextContainer ? (target.text ?? '') : null,
+    textPath: undefined as number[] | undefined,
+    attributes: Object.fromEntries(['href', 'src', 'alt', 'placeholder'].map((name) => [name, attrs[name] ?? ''])),
+    styles,
+  };
+}
+
+export function inspectVisualEditSource(source: string, target: InspectTarget) {
   const doc = parseSource(source);
   if (!doc || !target.id || target.id === '__body__') return null;
   const element = findEditableElement(doc, target.id);
-  if (!element || element.tagName.toLowerCase() !== target.tagName.toLowerCase()) return null;
+  if (!element || element.tagName.toLowerCase() !== target.tagName.toLowerCase()) {
+    return inspectRuntimeElement(target);
+  }
   const explicitId = element.getAttribute('data-od-id');
   if (explicitId && doc.querySelectorAll(`[data-od-id="${cssEscape(explicitId)}"]`).length !== 1) return null;
   if (element.closest('script, style, template, textarea, option') && !element.matches('textarea, option')) return null;
@@ -339,6 +413,27 @@ export function inspectVisualEditSource(source: string, target: { id: string; ta
       ...Array.from(style), ...MANUAL_EDIT_STYLE_PROPS.map(camelToKebab),
     ])].map((key) => [key, style.getPropertyValue(key)])) : {},
   };
+}
+
+/**
+ * Persist an edit for a runtime-rendered element (one created by the page's
+ * own scripts, so no static source node exists) through the runtime
+ * override layer: style rules plus JSON content overrides keyed by the
+ * stable runtime id, re-applied by the in-document applier on every render.
+ * Only `runtime-` ids qualify — a missing static target with any other id
+ * means the source drifted and must surface as an error, not an override.
+ */
+function applyRuntimeElementPatch(doc: Document, patch: ManualEditPatch): { ok: boolean } {
+  if (!('id' in patch) || !patch.id.startsWith('runtime-')) return { ok: false };
+  if (patch.kind === 'set-style') {
+    setRuntimeStyleOverride(doc, patch.id, patch.styles);
+    return { ok: true };
+  }
+  if (patch.kind === 'remove-element') {
+    setRuntimeStyleOverride(doc, patch.id, { display: 'none' } as Partial<ManualEditStyles>);
+    return { ok: true };
+  }
+  return setRuntimeContentOverride(doc, patch);
 }
 
 function applyDynamicBrandKitPatch(doc: Document, patch: ManualEditPatch): { ok: boolean } {
@@ -562,6 +657,7 @@ function pruneRuntimeContentOverrides(overrides: RuntimeContentOverrides): Runti
   if (overrides.images && Object.keys(overrides.images).length > 0) next.images = overrides.images;
   if (overrides.attrs && Object.keys(overrides.attrs).length > 0) next.attrs = overrides.attrs;
   if (overrides.html && Object.keys(overrides.html).length > 0) next.html = overrides.html;
+  if (overrides.styles && Object.keys(overrides.styles).length > 0) next.styles = overrides.styles;
   return next;
 }
 
@@ -629,6 +725,17 @@ function setRuntimeStyleOverride(doc: Document, id: string, styles: Partial<Manu
     .filter(Boolean)
     .join('\n');
   style.textContent = body ? `${cleaned}\n${selector} {\n${body}\n}\n`.trimStart() : cleaned.trim();
+  // Mirror the applied styles into the JSON overrides so the runtime
+  // applier knows this id and re-stamps it onto re-rendered elements.
+  const overrides = readRuntimeContentOverrides(doc);
+  const merged = { ...(overrides.styles?.[id] ?? {}), ...styles };
+  const kept = Object.fromEntries(
+    Object.entries(merged).filter(([, value]) => typeof value === 'string' && value.trim() !== ''),
+  );
+  overrides.styles = { ...(overrides.styles ?? {}) };
+  if (Object.keys(kept).length > 0) overrides.styles[id] = kept as Partial<ManualEditStyles>;
+  else delete overrides.styles[id];
+  writeRuntimeContentOverrides(doc, overrides);
 }
 
 function runtimeStyleElement(doc: Document): HTMLStyleElement {

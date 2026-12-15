@@ -6,17 +6,23 @@ import { buildVisualEditSource, isVisualEditAttribute, visualEditCssName, type V
 import type { VisualLayerNode } from '../../src/components/WorkspaceLayerTree';
 
 export function targetInDocument(doc: Document, id: string): Element | null {
-  if (!/^path-\d+(?:-\d+)*$/.test(id)) return null;
-  let element: Element | null = doc.body;
-  for (const index of id.slice(5).split('-')) element = element?.children.item(Number(index)) ?? null;
-  return element;
+  if (/^path-\d+(?:-\d+)*$/.test(id)) {
+    let element: Element | null = doc.body;
+    for (const index of id.slice(5).split('-')) element = element?.children.item(Number(index)) ?? null;
+    return element;
+  }
+  if (!id || id === '__body__') return id === '__body__' ? doc.body : null;
+  const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id.replace(/["\\]/g, '\\$&');
+  return doc.querySelector(`[data-od-id="${escaped}"]`)
+    ?? doc.querySelector(`[data-od-runtime-id="${escaped}"]`)
+    ?? doc.querySelector(`[data-od-source-path="${escaped}"]`);
 }
 
 export function workbenchTarget(element: Element): ManualEditTarget {
   const browser = element.ownerDocument.defaultView!;
   const computed = browser.getComputedStyle(element);
   const tagName = element.tagName.toLowerCase();
-  const text = (element.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  const text = (element.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 2000);
   const rect = element.getBoundingClientRect();
   const html = element instanceof browser.HTMLElement ? element : null;
   const positioningParent = html?.offsetParent;
@@ -43,8 +49,18 @@ export function workbenchTarget(element: Element): ManualEditTarget {
     const value = computed.getPropertyValue(key).trim();
     return value && CSS.supports('color', value) ? [[key, value]] : [];
   }));
+  // Runtime-rendered elements (built by page JS templates) have no static
+  // source node to annotate at build time. Stamp a stable runtime id derived
+  // from the DOM path so selection, inspection, and the persisted runtime
+  // overrides all key off the same identity after re-renders.
+  const domPath = manualEditDomPathForElement(element);
+  let stableId = element.getAttribute('data-od-id') ?? '';
+  if (!stableId && domPath) {
+    stableId = `runtime-${domPath}`;
+    element.setAttribute('data-od-id', stableId);
+  }
   return {
-    id: manualEditDomPathForElement(element),
+    id: stableId || domPath,
     tagName, text, label: element.getAttribute('aria-label') || element.getAttribute('alt') || text || tagName,
     kind: manualEditKindForElement(element),
     className: element.getAttribute('class') ?? '',
@@ -133,7 +149,35 @@ export function previewWorkbenchDraft(frame: HTMLIFrameElement, base: string, ch
     }
     const element = targetInDocument(doc, change.target.id);
     const next = targetInDocument(draft, change.target.id);
-    if (!element || !next || element.tagName !== next.tagName) continue;
+    if (!element) continue;
+    if (!next) {
+      // Runtime-rendered element: no static counterpart in the draft, so
+      // preview the change directly on the live element (save persists it
+      // through the runtime-override layer in the source patches).
+      if (change.key === 'text') {
+        const originalText = element.textContent;
+        element.textContent = change.value;
+        reverts.push(() => { element.textContent = originalText; });
+      } else if (isVisualEditAttribute(change.key)) {
+        const original = element.getAttribute(change.key);
+        if (change.value) element.setAttribute(change.key, change.value);
+        else element.removeAttribute(change.key);
+        reverts.push(() => {
+          if (original === null) element.removeAttribute(change.key);
+          else element.setAttribute(change.key, original);
+        });
+      } else {
+        const property = visualEditCssName(change.key);
+        const original = (element as HTMLElement).style.getPropertyValue(property);
+        (element as HTMLElement).style.setProperty(property, change.value);
+        reverts.push(() => {
+          if (original) (element as HTMLElement).style.setProperty(property, original);
+          else (element as HTMLElement).style.removeProperty(property);
+        });
+      }
+      continue;
+    }
+    if (element.tagName !== next.tagName) continue;
     if (change.key === 'text') {
       if (change.textPath?.length) {
         const nodeAt = (root: Node) => (change.textPath ?? []).reduce<Node | null>((node, index) => node?.childNodes.item(index) ?? null, root);
