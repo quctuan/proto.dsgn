@@ -1058,13 +1058,8 @@ async function checkWebImportIsolation(): Promise<boolean> {
 }
 
 const toolsRootAllowlist = new Map<string, "directory" | "file">([
-  // Keep top-level tools intentionally small. `tools/launcher` was an incoming
-  // Windows shim experiment from PR #683 and is not an active repo boundary.
   ["AGENTS.md", "file"],
   ["dev", "directory"],
-  ["pack", "directory"],
-  ["release", "directory"],
-  ["serve", "directory"],
 ]);
 
 async function checkToolsLayout(): Promise<boolean> {
@@ -1078,7 +1073,7 @@ async function checkToolsLayout(): Promise<boolean> {
     const repositoryPath = `tools/${entry.name}${entry.isDirectory() ? "/" : ""}`;
 
     if (expected == null) {
-      violations.push(`${repositoryPath} -> tools/ top-level entries are allowlisted; expected only AGENTS.md, dev/, pack/, release/, and serve/`);
+      violations.push(`${repositoryPath} -> tools/ top-level entries are allowlisted; expected only AGENTS.md and dev/`);
       continue;
     }
 
