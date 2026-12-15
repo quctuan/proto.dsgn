@@ -1,3 +1,4 @@
+import { useNativePreview } from './useNativePreview';
 import { cloudPreviewDocument } from '../runtime/cloud-preview';
 import {
   forwardRef,
@@ -90,7 +91,7 @@ export const ReactTailwindPreviewFrame = forwardRef<
     hoverOid,
     altPressed,
     editEnabled = true,
-    isolated = false,
+    isolated: isolateFrame = false,
     zoom = 1,
     title = 'React + Tailwind Preview',
     onSelectOid,
@@ -101,6 +102,9 @@ export const ReactTailwindPreviewFrame = forwardRef<
   },
   ref,
 ) {
+  // Imported modules must never inherit the local workbench origin.
+  const isolated = isolateFrame || Object.keys(files).some(file => file.startsWith('src/components/ui/proto-source/'));
+  const native = useNativePreview(files, !isolateFrame && !editEnabled && !bundleSource && entryFile === 'src/main.tsx');
   const frameId = useId();
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [srcDoc, setSrcDoc] = useState<string>('');
@@ -368,14 +372,14 @@ export const ReactTailwindPreviewFrame = forwardRef<
 
   return (
     <div className={styles.frameWrap}>
-      {bundleError && (
+      {!native && bundleError && (
         <div className={styles.statusBanner} role="alert">
           <strong>Preview build error:</strong> {bundleError}
         </div>
       )}
 
       <div className={styles.iframeStage}>
-        {bundling && !srcDoc && (
+        {!native && bundling && !srcDoc && (
           <ProtoLoadingOverlay
             variant="panel"
             loaderSize={28}
@@ -388,8 +392,9 @@ export const ReactTailwindPreviewFrame = forwardRef<
           referrerPolicy={isolated ? 'no-referrer' : undefined}
           title={title}
           className={styles.iframe}
-          srcDoc={srcDoc || '<!doctype html><html><body></body></html>'}
-          sandbox={isolated ? "allow-scripts" : "allow-scripts allow-same-origin"}
+          src={native}
+          srcDoc={native ? undefined : srcDoc || '<!doctype html><html><body></body></html>'}
+          sandbox={native ? "allow-scripts allow-same-origin allow-forms" : isolated ? "allow-scripts" : "allow-scripts allow-same-origin"}
         />
 
         {editEnabled && (

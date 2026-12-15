@@ -34,6 +34,15 @@ import { createInterface } from 'node:readline';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { isAntigravityAuthFailureText } from '../runtimes/auth.js';
 import { readAppConfig } from '../app-config.js';
+import {
+  launchNative,
+  nativeMarker,
+  nativeOverlay,
+  nativeUrl,
+  snapshotFilesSignature,
+  trustedApp,
+} from '../design-systems/native-preview.js';
+import { stageRuntime, seedApplication, pruneRuntime } from '../design-systems/import-runtime.js';
 import { listSkills } from '../skills.js';
 import { buildClaudeMcpJson, effectiveMcpAuthMode, readMcpConfig, type McpServerConfig } from '../mcp-config.js';
 import { isTokenExpired, readAllTokens } from '../mcp-tokens.js';
@@ -155,7 +164,7 @@ export function injectDesignSystemSeed(existingCss: string, seedBlock: string): 
 }
 
 type BridgeRunState = { child?: ChildProcess; canceled: boolean };
-type PageBridgeRunRequest = BridgeRunRequest & { page?: { target: WorkbenchPageRunTarget; base: WorkbenchPageSnapshot | null } };
+type PageBridgeRunRequest = BridgeRunRequest & { localPage?: boolean; page?: { target: WorkbenchPageRunTarget; base: WorkbenchPageSnapshot | null } };
 type PageBridgeRunResult = BridgeRunResult & { pageResult?: WorkbenchPageRunResult };
 
 interface DetectAgentsEntry {
@@ -1381,6 +1390,18 @@ export function registerWorkbenchLocalRoutes(
       }
 
       const stagedPaths = entries.map(([filePath]) => filePath);
+      const runtimeDir = req.localPage && req.page && req.mode === 'Build'
+        ? options?.pageProjects?.designSystemDir?.(req.page.target.projectId)?.dir : undefined;
+      const runtime = runtimeDir ? await stageRuntime(runtimeDir, req.files).catch(() => undefined) : undefined;
+      const seed = runtime && !req.page?.base && !entries.length ? seedApplication(runtime) : {};
+      if (runtime) {
+        for (const [rel, source] of Object.entries({ ...runtime.additions, ...seed })) {
+          const file = path.join(tmpDir, rel);
+          await mkdir(path.dirname(file), { recursive: true });
+          await writeFile(file, source, {flag:'wx'});
+        }
+        stagedPaths.push(...Object.keys(seed), runtime.base);
+      }
       const localProjectDir = req.page ? options?.pageProjects?.projectDir?.(req.page.target.projectId) : null;
       const localDirHint = localProjectDir
         ? ` Local project folder on disk (auto-synced on commit): ${localProjectDir}. If the user explicitly asks for git operations (status/commit/push), run git inside that local folder's repository.`
@@ -1441,6 +1462,7 @@ export function registerWorkbenchLocalRoutes(
         req.page && workbenchPageRunGuidance(req.page.base, req.mode),
         interactiveHint,
         workspaceHint,
+        runtime?.hint,
         skillsCatalogHint,
         mcpCatalogHint,
         req.prompt,
@@ -1490,6 +1512,11 @@ export function registerWorkbenchLocalRoutes(
       let pageResult: WorkbenchPageRunResult | undefined;
       if (req.mode === 'Build') {
         const afterFiles = req.page ? await readStagedPageFiles(tmpDir) : await readPreviewFilesRecursive(tmpDir);
+        if (runtime) pruneRuntime(afterFiles, runtime.additions);
+        const originalEntry = seed['src/App.tsx'] || req.files[nativeMarker];
+        if (originalEntry && afterFiles['src/App.tsx'] && !afterFiles['index.html']) {
+          afterFiles[nativeMarker] = '{}';
+        }
         if (runState.canceled) return { ok: false, status: 'canceled', text: outcome.text || 'Stopped.', files: {} };
         for (const [filePath, content] of Object.entries(afterFiles)) {
           if (!Object.hasOwn(req.files, filePath) || req.files[filePath] !== content) {
@@ -1498,6 +1525,22 @@ export function registerWorkbenchLocalRoutes(
         }
         if (req.page) {
           pageResult = buildWorkbenchPageRunResult(req.page.target, req.page.base, changedFiles);
+          if (pageResult && runtime && runtimeDir && originalEntry && pageResult.snapshot.entryFile === 'src/App.tsx') {
+            const snapshotFiles = pageResult.snapshot.files;
+            const app = await trustedApp(runtimeDir).catch(() => undefined);
+            const overlay = app && nativeOverlay(runtime, snapshotFiles);
+            if (app && overlay && !runState.canceled) {
+              onDelta({ stage: 'Preparing application preview…' });
+              try {
+                const sessionKey = `${req.page.target.projectId}/${req.page.target.pageId}`;
+                const token = await launchNative(dataDir, sessionKey, app, overlay);
+                const signature = snapshotFilesSignature(snapshotFiles);
+                snapshotFiles[nativeMarker] = JSON.stringify({ token, signature });
+              } catch {
+                onDelta({ stage: 'Using the React preview because the application server could not start.' });
+              }
+            }
+          }
           if (pageResult && Buffer.byteLength(JSON.stringify(pageResult.snapshot)) >= WORKBENCH_PAGE_REQUEST_BYTES) {
             throw new WorkbenchPageError('PWB09');
           }
@@ -1600,6 +1643,12 @@ export function registerWorkbenchLocalRoutes(
   });
 
   app.options('/api/workbench/bridge-health', requireWorkbenchBridgeRequest);
+  app.get('/api/workbench/preview-session/:token', requireWorkbenchStateRequest, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!sameOrigin(req)) return res.sendStatus(403);
+    const url = nativeUrl(String(req.params.token));
+    return res.json({ url: url ?? null });
+  });
   app.get('/api/workbench/bridge-health', requireWorkbenchBridgeRequest, (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true, bridge: 'proto-local', version: '0.25.1', companion: true, subscriptionSetup: true });
@@ -1692,7 +1741,7 @@ export function registerWorkbenchLocalRoutes(
       heartbeat.unref?.();
       const result = await runCloudPrompt({
         runId: target?.turnId ?? runId,
-        agentId, mode, prompt, ...(page ? { page } : {}),
+        agentId, mode, prompt, localPage: useLocalPageStore, ...(page ? { page } : {}),
         model: typeof body.model === 'string' ? body.model : null,
         reasoning: typeof body.reasoning === 'string' ? body.reasoning : null,
         serviceTier: typeof body.serviceTier === 'string' ? body.serviceTier : null,

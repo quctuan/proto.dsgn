@@ -10,6 +10,8 @@ import {
   type DesignTokenBinding,
   type DesignTokenContractReport,
 } from './token-contract.js';
+import { writeRuntime } from './import-runtime.js';
+import { designEvidence, profileImport, type ImportProfile } from './import-profile.js';
 import { extractCssCustomProperties } from './token-evidence.js';
 import { extractJsonAndZipTokens } from './token-sources.js';
 import {
@@ -60,6 +62,7 @@ export type DesignSystemProjectSource =
     };
 
 type ProjectScan = {
+  profile: ImportProfile;
   sourceRoot: string;
   packageName: string | undefined;
   packageDescription: string | undefined;
@@ -211,6 +214,7 @@ export async function importLocalDesignSystemProject(
   );
   files.push(...(await writePreviewFiles(outDir, displayName, scan, tokenContract.bindings)));
   files.push(...(await writeSourceEvidenceFiles(outDir, scan, tokenContractReport)));
+  files.push(...await writeRuntime(outDir, scan.files, scan.profile));
   await writeFile(
     path.join(outDir, 'manifest.json'),
     `${JSON.stringify(
@@ -310,6 +314,7 @@ async function scanProject(sourceRoot: string, modeHints: Array<string | undefin
   const componentExtraction = await extractComponentSpecsFromProject(files, components);
   return {
     sourceRoot,
+    profile: await profileImport(files),
     packageName: packageJson.name,
     packageDescription: packageJson.description,
     packageTech: packageJson.tech,
@@ -656,6 +661,7 @@ function renderManifest(
     },
     usage: 'USAGE.md',
     componentsManifest: 'components.manifest.json',
+    importProfile: scan.profile,
     importMode,
     craft: {
       applies: craftApplies,
@@ -801,6 +807,7 @@ function renderDsContextMd(
     '- For brand imagery use only the copied assets listed under "Copied into this package". Paths in `assets.manifest.json` that are not copied exist only in the source repository — do not reference them as local files or invent URLs.',
     '- Font families named in tokens are only guaranteed to render if the font file is listed under "Copied fonts"; otherwise the stack falls back to the next family.',
     '',
+    ...designEvidence(scan.profile),
     '## Schema tokens (resolved)',
     '',
     ...bindingLines,
