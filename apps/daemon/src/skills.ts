@@ -283,8 +283,15 @@ export async function listSkills(
         // rest of the frontmatter to keep the shadowed-skill path cheap.
         if (seenIds.has(parentId)) continue;
         seenIds.add(parentId);
-        const mode = normalizeMode(data.od?.mode, body, data.description);
-        const surface = normalizeSurface(data.od?.surface, mode);
+        const isDefaultUiRoot = path.basename(skillsRoot) === "default-ui";
+        const mode =
+          isDefaultUiRoot && !data.od?.mode
+            ? "prototype"
+            : normalizeMode(data.od?.mode, body, data.description);
+        const surface =
+          isDefaultUiRoot && !data.od?.surface
+            ? "web"
+            : normalizeSurface(data.od?.surface, mode);
         const platform = normalizePlatform(
           data.od?.platform,
           mode,

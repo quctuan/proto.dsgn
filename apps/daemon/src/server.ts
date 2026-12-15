@@ -930,7 +930,7 @@ import { registerSocialShareRoutes } from './routes/social-share.js';
 import { registerOpenDesignPublicMetadataRoutes } from './routes/open-design-public-metadata.js';
 import { registerWhatsNewRoutes } from './routes/whats-new.js';
 import { registerMemoryRoutes } from './routes/memory.js';
-import { allProjectLocations, ensureProjectLocation } from './project-locations.js';
+import { allProjectLocations, ensureProjectLocation, resolveProjectEmbeddedDesignSystemDir } from './project-locations.js';
 import {
   reconcilePortableProjectsOnStartup,
   scheduleProjectConversationsSync,
@@ -1373,6 +1373,7 @@ const SKILLS_DIR = resolveDaemonResourceDir(
   'skills',
   path.join(PROJECT_ROOT, 'skills'),
 );
+const DEFAULT_UI_SKILLS_DIR = path.join(SKILLS_DIR, 'default-ui');
 const DESIGN_SYSTEMS_DIR = resolveDaemonResourceDir(
   DAEMON_RESOURCE_ROOT,
   'design-systems',
@@ -1500,7 +1501,7 @@ const USER_DESIGN_TEMPLATES_DIR = path.join(RUNTIME_DATA_DIR, 'design-templates'
 // gallery; ALL_SKILL_LIKE_ROOTS spans both for chat run system-prompt
 // composition and the orbit template resolver, where stored project ids
 // can resolve to either root after the split.
-const SKILL_ROOTS = [USER_SKILLS_DIR];
+const SKILL_ROOTS = [USER_SKILLS_DIR, DEFAULT_UI_SKILLS_DIR];
 const DESIGN_TEMPLATE_ROOTS = [USER_DESIGN_TEMPLATES_DIR, DESIGN_TEMPLATES_DIR];
 const ALL_SKILL_LIKE_ROOTS = [
   USER_SKILLS_DIR,
@@ -9020,6 +9021,7 @@ export async function startServer({
     : localProjectRequestAuthority;
   registerWorkbenchLocalRoutes(app, RUNTIME_DATA_DIR, {
     detectAgents: () => detectAgents(),
+    skillRoots: SKILL_ROOTS,
     pageProjects: {
       authorize: authorizeProjectRequest,
       legacySource: (id) => {
@@ -9054,6 +9056,13 @@ export async function startServer({
         const slug = dsId.startsWith('user:') ? dsId.slice('user:'.length) : dsId;
         const userDir = path.join(USER_DESIGN_SYSTEMS_DIR, slug);
         if (fs.existsSync(userDir)) return { id: dsId, dir: userDir };
+        const baseDir = typeof project?.metadata?.baseDir === 'string' && project.metadata.baseDir.trim()
+          ? project.metadata.baseDir
+          : null;
+        if (baseDir) {
+          const embeddedDir = resolveProjectEmbeddedDesignSystemDir(baseDir, dsId);
+          if (embeddedDir) return { id: dsId, dir: embeddedDir };
+        }
         const builtInDir = path.join(DESIGN_SYSTEMS_DIR, slug);
         if (fs.existsSync(builtInDir)) return { id: dsId, dir: builtInDir };
         return null;

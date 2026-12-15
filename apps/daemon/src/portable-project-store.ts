@@ -28,11 +28,13 @@ import {
 import type { WorkspaceResourceContext } from './collab/workspace-resource-mutation.js';
 import {
   conversationsSnapshotPath,
+  hydrateProjectEmbeddedDesignSystem,
   manifestPath,
   readProjectConversationsSnapshot,
   readProjectManifest,
   sanitizePortableProjectMetadata,
   scanProjectLocation,
+  syncProjectEmbeddedDesignSystem,
   writeProjectConversationsSnapshot,
   writeProjectManifest,
   type ProjectLocation,
@@ -224,6 +226,11 @@ export async function syncProjectManifestToDisk(
       await mkdir(projectDirPath, { recursive: true });
     }
     await writeProjectManifest(projectDirPath, buildProjectManifestFromRow(project));
+    await syncProjectEmbeddedDesignSystem(
+      projectDirPath,
+      project.designSystemId,
+      path.join(path.dirname(projectsDir), 'design-systems'),
+    );
   }).then(() => true, (err) => {
     console.warn(`[portable-project] manifest sync failed for ${projectId}:`, String(err));
     return false;
@@ -281,6 +288,11 @@ export async function syncProjectSnapshotToDisk(
       await mkdir(projectDirPath, { recursive: true });
     }
     await writeProjectManifest(projectDirPath, buildProjectManifestFromRow(project));
+    await syncProjectEmbeddedDesignSystem(
+      projectDirPath,
+      project.designSystemId,
+      path.join(path.dirname(projectsDir), 'design-systems'),
+    );
     const snapshot = buildProjectConversationsSnapshotFromDb(db, project.id);
     await writeProjectConversationsSnapshot(projectDirPath, snapshot);
   }).then(() => true, (err) => {
@@ -544,6 +556,11 @@ export async function scanLocationsIntoDb(
   let scanned = 0;
   const now = Date.now();
 
+  const builtInLocation = locations.find((loc) => loc.builtIn);
+  const userDesignSystemsDir = builtInLocation
+    ? path.join(path.dirname(builtInLocation.path), 'design-systems')
+    : null;
+
   for (const location of locations) {
     let found: Array<{ dir: string; manifest: ProjectManifest }>;
     try {
@@ -555,6 +572,11 @@ export async function scanLocationsIntoDb(
     }
 
     for (const entry of found) {
+      if (userDesignSystemsDir) {
+        await hydrateProjectEmbeddedDesignSystem(entry.dir, userDesignSystemsDir).catch((err) => {
+          console.warn(`[portable-project] design system hydration failed for ${entry.dir}:`, String(err));
+        });
+      }
       const { manifest } = entry;
       const existingProject = getProject(db, manifest.id);
 

@@ -2352,9 +2352,10 @@ export function Workbench({
                     </div>
                   </div>
                 </div>
-              ) : pageShell.ready && !pageShell.error && !pageShell.notFound && !pageShell.archived && tab === 'Preview' ? (
+              ) : pageShell.ready && !pageShell.error && !pageShell.notFound && !pageShell.archived ? (
                 <PreviewEmptyWorkspace
                   pageName={pageShell.metadata?.name}
+                  initialRoom={tab === 'Screens' ? 'screens' : tab === 'User Flow' ? 'flow' : tab === 'Code' ? 'code' : 'preview'}
                   onOpenAgent={openAgent}
                 />
               ) : (

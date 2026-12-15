@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { WORKBENCH_SUBSCRIPTION_PROVIDERS, type WorkbenchSubscriptionProvider } from '@open-design/contracts';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { cloudWorkbenchEnabled } from '../../src/runtime/workbench-cloud';
@@ -26,6 +26,7 @@ export function WorkbenchEntry() {
     localAgent: WorkbenchSubscriptionProvider | null;
   }>();
   const [localOnboarded, setLocalOnboarded] = useState<boolean>(false);
+  const localOnboardedRef = useRef<boolean>(false);
   const [showAiOnboarding, setShowAiOnboarding] = useState<boolean>(false);
   const [onboardingProvider, setOnboardingProvider] = useState<WorkbenchSubscriptionProvider | null>(null);
 
@@ -35,11 +36,18 @@ export function WorkbenchEntry() {
   }
 
   useEffect(() => {
-    let alreadyOnboarded = false;
-    try {
-      alreadyOnboarded = window.localStorage.getItem(LOCAL_AI_ONBOARDED_KEY) === '1';
-    } catch { /* localStorage optional */ }
-    setLocalOnboarded(alreadyOnboarded);
+    function isLocallyOnboarded(): boolean {
+      if (localOnboardedRef.current) return true;
+      try {
+        return window.localStorage.getItem(LOCAL_AI_ONBOARDED_KEY) === '1';
+      } catch {
+        return false;
+      }
+    }
+
+    const initialOnboarded = isLocallyOnboarded();
+    localOnboardedRef.current = initialOnboarded;
+    setLocalOnboarded(initialOnboarded);
 
     function readRoute() {
       const { pathname, search, hash } = window.location;
@@ -56,7 +64,7 @@ export function WorkbenchEntry() {
         signin,
         localAgent: signin ? WORKBENCH_SUBSCRIPTION_PROVIDERS.find(id => id === params.get('agent')) ?? null : null,
       });
-      if (!cloudWorkbenchEnabled && !share && (signin || !alreadyOnboarded)) {
+      if (!cloudWorkbenchEnabled && !share && (signin || !isLocallyOnboarded())) {
         setShowAiOnboarding(true);
       }
     }
@@ -70,6 +78,7 @@ export function WorkbenchEntry() {
   }, []);
 
   function finishLocalOnboarding(preferredAgent: WorkbenchAgentId | null) {
+    localOnboardedRef.current = true;
     try {
       window.localStorage.setItem(LOCAL_AI_ONBOARDED_KEY, '1');
       if (preferredAgent) {

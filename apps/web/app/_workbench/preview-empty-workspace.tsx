@@ -1,7 +1,7 @@
 'use client';
 
 import { SparkleIcon } from '@phosphor-icons/react/dist/ssr/Sparkle';
-import { useCallback, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Button as ArcButton } from './arc/button';
 import styles from './preview-empty-workspace.module.css';
 
@@ -94,13 +94,19 @@ function IsometricRoomTile({
 
 export function PreviewEmptyWorkspace({
   pageName,
+  initialRoom = DEFAULT_ROOM,
   onOpenAgent,
 }: {
   pageName?: string;
+  initialRoom?: WorkspaceRoomId;
   onOpenAgent: () => void;
 }) {
-  const [activeRoom, setActiveRoom] = useState<WorkspaceRoomId>(DEFAULT_ROOM);
+  const [activeRoom, setActiveRoom] = useState<WorkspaceRoomId>(initialRoom);
   const pillRefs = useRef<Partial<Record<WorkspaceRoomId, HTMLButtonElement | null>>>({});
+
+  useEffect(() => {
+    setActiveRoom(initialRoom);
+  }, [initialRoom]);
 
   const currentRoom = WORKSPACE_ROOMS.find((room) => room.id === activeRoom) ?? WORKSPACE_ROOMS[0]!;
   const heading = pageName?.trim() || 'Empty page';

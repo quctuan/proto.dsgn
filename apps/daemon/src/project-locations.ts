@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { lstat, mkdir, readdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { cp, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   ChatSessionMode,
@@ -21,6 +22,7 @@ export type {
 
 export const BUILT_IN_PROJECT_LOCATION_ID = 'default';
 export const PROJECT_METADATA_DIR_NAME = '.open-design';
+export const PROJECT_DESIGN_SYSTEM_DIR_NAME = 'design-system';
 export const PROJECT_MANIFEST_RELATIVE_PATH = path.join(PROJECT_METADATA_DIR_NAME, 'project.json');
 export const PROJECT_CONVERSATIONS_RELATIVE_PATH = path.join(
   PROJECT_METADATA_DIR_NAME,
@@ -170,6 +172,122 @@ export function manifestPath(projectDir: string): string {
 
 export function conversationsSnapshotPath(projectDir: string): string {
   return path.join(projectDir, PROJECT_CONVERSATIONS_RELATIVE_PATH);
+}
+
+export function embeddedDesignSystemsRoot(projectDir: string): string {
+  return path.join(projectDir, PROJECT_METADATA_DIR_NAME, PROJECT_DESIGN_SYSTEM_DIR_NAME);
+}
+
+export function resolveProjectEmbeddedDesignSystemDir(
+  projectDir: string,
+  designSystemId: string,
+): string | null {
+  const slug = designSystemId.startsWith('user:')
+    ? designSystemId.slice('user:'.length)
+    : designSystemId;
+  if (!isSafeId(slug)) return null;
+  const candidate = path.join(embeddedDesignSystemsRoot(projectDir), slug);
+  return existsSync(candidate) ? candidate : null;
+}
+
+async function hasDesignSystemMarker(dir: string): Promise<boolean> {
+  for (const name of ['DESIGN.md', 'manifest.json']) {
+    try {
+      const info = await stat(path.join(dir, name));
+      if (info.isFile()) return true;
+    } catch {
+      // Check next marker file.
+    }
+  }
+  return false;
+}
+
+function shouldCopyDesignSystemEntry(src: string): boolean {
+  const base = path.basename(src);
+  if (base === '.git' || base === 'node_modules' || base.endsWith('.tmp')) return false;
+  return true;
+}
+
+/**
+ * Mirror a project's linked `user:<slug>` design system inside
+ * `<projectDir>/.open-design/design-system/<slug>/` so Git push/pull carries
+ * the full design system bundle alongside the project.
+ */
+export async function syncProjectEmbeddedDesignSystem(
+  projectDir: string,
+  designSystemId: string | null | undefined,
+  userDesignSystemsDir: string,
+): Promise<void> {
+  const embeddedRoot = embeddedDesignSystemsRoot(projectDir);
+  if (!designSystemId || !designSystemId.startsWith('user:')) {
+    await rm(embeddedRoot, { recursive: true, force: true });
+    return;
+  }
+  const slug = designSystemId.slice('user:'.length);
+  if (!isSafeId(slug)) return;
+  const sourceDir = path.join(userDesignSystemsDir, slug);
+  if (!(await hasDesignSystemMarker(sourceDir))) {
+    // Source isn't present in the local user store (e.g., not hydrated yet):
+    // preserve any embedded copy already in the project folder.
+    return;
+  }
+  await mkdir(embeddedRoot, { recursive: true });
+  const targetDir = path.join(embeddedRoot, slug);
+  const tmpDir = path.join(embeddedRoot, `.${slug}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`);
+  try {
+    await cp(sourceDir, tmpDir, { recursive: true, filter: shouldCopyDesignSystemEntry });
+    await rm(targetDir, { recursive: true, force: true });
+    await rename(tmpDir, targetDir);
+  } catch (err) {
+    await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    throw err;
+  }
+  // Remove any previously embedded design system folders for other slugs.
+  const entries = await readdir(embeddedRoot, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (entry.name === slug || entry.name.startsWith('.')) continue;
+    await rm(path.join(embeddedRoot, entry.name), { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/**
+ * Restore an embedded design system from `<projectDir>/.open-design/design-system/<slug>/`
+ * into the daemon's `userDesignSystemsDir/<slug>/` when missing locally (e.g.
+ * after cloning or pulling a shared Git project repo on another machine).
+ */
+export async function hydrateProjectEmbeddedDesignSystem(
+  projectDir: string,
+  userDesignSystemsDir: string,
+): Promise<string | null> {
+  const embeddedRoot = embeddedDesignSystemsRoot(projectDir);
+  let entries;
+  try {
+    entries = await readdir(embeddedRoot, { withFileTypes: true });
+  } catch (err: unknown) {
+    if ((err as { code?: string })?.code === 'ENOENT') return null;
+    throw err;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name.startsWith('.') || !isSafeId(entry.name)) continue;
+    const slug = entry.name;
+    const embeddedDir = path.join(embeddedRoot, slug);
+    if (!(await hasDesignSystemMarker(embeddedDir))) continue;
+    const destDir = path.join(userDesignSystemsDir, slug);
+    if (!(await hasDesignSystemMarker(destDir))) {
+      await mkdir(userDesignSystemsDir, { recursive: true });
+      const tmpDir = path.join(userDesignSystemsDir, `.${slug}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`);
+      try {
+        await cp(embeddedDir, tmpDir, { recursive: true, filter: shouldCopyDesignSystemEntry });
+        await rm(destDir, { recursive: true, force: true });
+        await rename(tmpDir, destDir);
+      } catch (err) {
+        await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+        throw err;
+      }
+    }
+    return `user:${slug}`;
+  }
+  return null;
 }
 
 export async function ensureProjectLocation(locationPath: string): Promise<string> {

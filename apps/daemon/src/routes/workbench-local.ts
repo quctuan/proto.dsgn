@@ -120,6 +120,7 @@ interface DetectAgentsEntry {
 
 export interface WorkbenchLocalRouteOptions {
   detectAgents?: () => Promise<DetectAgentsEntry[]>;
+  skillRoots?: readonly string[];
   pageProjects?: {
     authorize: AuthorizeProjectRequest;
     legacySource: (projectId: string) => LocalWorkbenchLegacySource | null;
@@ -1272,7 +1273,11 @@ export function registerWorkbenchLocalRoutes(
       const workspaceHint = stagedPaths.length > 0
         ? `Workspace files already staged in current directory (${stagedPaths.length}): ${stagedPaths.join(', ')}. Read only the files you need and apply changes directly without running redundant directory scans or shell checks.${localDirHint}${dsDirHint}`
         : `Current workspace directory is empty. Create the requested files directly without running redundant shell scans.${localDirHint}${dsDirHint}`;
-      const userSkills = await listSkills([path.join(dataDir, 'skills')]).catch(() => []);
+      const userSkills = await listSkills(
+        options?.skillRoots && options.skillRoots.length > 0
+          ? options.skillRoots
+          : [path.join(dataDir, 'skills')],
+      ).catch(() => []);
       const skillsCatalogHint = userSkills.length > 0
         ? [
             'Available skills (auto-discover — read a skill’s SKILL.md ONLY when the user’s request clearly matches it; skip unrelated skills):',
