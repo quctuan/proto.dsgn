@@ -189,10 +189,9 @@
   opacity: 1;
   pointer-events: auto;
 }
-@media (hover: none) {
-  /* Touch devices have no hover: keep the affordance visible but muted. */
-  .deleteButton { opacity: 0.55; pointer-events: auto; }
-}
+/* No `hover: none` fallback: some desktop webviews report hover:none
+   (touch emulation), which previously forced every delete icon visible.
+   Row hover/focus-within above is the single reveal mechanism. */
 .confirmDialog {
   composes: theme dialog from './proto-ui.module.css';
   box-sizing: border-box;
