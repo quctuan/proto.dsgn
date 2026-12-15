@@ -83,6 +83,7 @@ import { loadWorkbenchBoard, ScreensBoard } from './screens-board';
 import { defaultWorkbenchAgent, defaultWorkbenchModel, workbenchAgents, workbenchAgentStatus, type WorkbenchAgentId, type WorkbenchModelChoice } from './agent-options';
 import { loadWorkbenchAnnotations } from './workbench-annotations';
 import { PreviewRouteMenu } from './preview-route-menu';
+import { PreviewDeviceStage } from './device-mockup-frame';
 import { ViewportPicker, viewportPreset, type ViewportId } from './viewport-picker';
 import { cloudPreviewDocument } from '../../src/runtime/cloud-preview';
 import { SharePreview } from './share-preview';
@@ -231,7 +232,7 @@ export function Workbench({
   const draftDialogId = useId();
   const [collapsed, setCollapsed] = useState(false);
   const [screenChoice, setScreenChoice] = useState<{ scopeKey: string; screen: Screen }>();
-  const [device, setDevice] = useState<ViewportId>('responsive');
+  const [device, setDevice] = useState<ViewportId>('desktop');
   const [frameEpoch, setFrameEpoch] = useState(0);
   const [codeSelection, setCodeSelection] = useState<{ scopeKey: string; file: FileName }>();
   const [codeDrafts, setCodeDrafts] = useState<Partial<Record<FileName, string>>>({});
@@ -417,7 +418,6 @@ export function Workbench({
   const renderBoardFrame = useCallback((key: Screen) => isReactScreenFile(fileForScreen(key))
     ? undefined : renderPageKey(key, true), [fileForScreen, renderPageKey]);
   const nextDevice = viewportPreset(device);
-  const fixedViewport = device !== 'responsive';
   const previewPick = useRef(pickAt);
   previewPick.current = pickAt;
   const repaintMentions = useRef(paintMentions);
@@ -2145,7 +2145,7 @@ export function Workbench({
             activeFile={tab === 'Code' ? codeFile : currentFile}
             files={files}
             previewHtml={doc}
-            viewportSize={device === 'responsive' ? { w: 1280, h: 860 } : { w: nextDevice.w, h: nextDevice.h }}
+            viewportSize={{ w: nextDevice.w, h: nextDevice.h }}
             getActivePreviewIframe={getActivePreviewIframe}
             onNotice={setNotice}
           />}
@@ -2395,8 +2395,9 @@ export function Workbench({
               )
             )}
             {tabHasContent && tab === 'Preview' && <div className={styles.previewShell}>
-              <div className={styles.previewArea} data-fixed={fixedViewport || undefined} tabIndex={fixedViewport ? 0 : undefined} role={fixedViewport ? 'region' : undefined} aria-label={fixedViewport ? 'Preview viewport' : undefined}>
-              <div className={styles.previewFrame} style={fixedViewport ? { width: nextDevice.w, height: nextDevice.h } : undefined}>
+              <PreviewDeviceStage preset={nextDevice} frameClassName={styles.previewFrame}>
+                {(previewScale) => (
+                  <>
                 {isReactScreen ? (
                   <ReactTailwindPreviewFrame
                     key={`${scopeKey}-${screen}-${frameEpoch}`}
@@ -2414,6 +2415,7 @@ export function Workbench({
                     hoverOid={reactHoverOid}
                     altPressed={reactAltPressed}
                     isolated={Boolean(cloud)}
+                    zoom={previewScale}
                     editEnabled={!collapsed && (panel === 'Visual Edit' || pickingForChat)}
                     title={`Preview · ${nameForScreen(screen)}`}
                     onSelectOid={oid => {
@@ -2444,8 +2446,8 @@ export function Workbench({
                       const d = frame?.contentDocument;
                       if (!frame || !d) return;
                       const rect = frame.getBoundingClientRect();
-                      const x = event.clientX - rect.left;
-                      const y = event.clientY - rect.top;
+                      const x = (event.clientX - rect.left) / previewScale;
+                      const y = (event.clientY - rect.top) / previewScale;
                       const el = d.elementFromPoint(x, y);
                       const valid = el && el !== d.body && d.body.contains(el) ? el : null;
                       highlightWorkbenchTarget(frame, valid, 'hover');
@@ -2474,8 +2476,8 @@ export function Workbench({
                       pickAt(
                         frame,
                         screen,
-                        event.clientX - rect.left,
-                        event.clientY - rect.top,
+                        (event.clientX - rect.left) / previewScale,
+                        (event.clientY - rect.top) / previewScale,
                         event.shiftKey,
                         { deep: event.metaKey || event.ctrlKey, detail: event.detail },
                       );
@@ -2509,8 +2511,8 @@ export function Workbench({
                     const frame = getActivePreviewIframe();
                     if (!frame) return;
                     const rect = frame.getBoundingClientRect();
-                    const x = event.detail ? event.clientX - rect.left : rect.width / 2;
-                    const y = event.detail ? event.clientY - rect.top : rect.height / 2;
+                    const x = event.detail ? (event.clientX - rect.left) / previewScale : (rect.width / previewScale) / 2;
+                    const y = event.detail ? (event.clientY - rect.top) / previewScale : (rect.height / previewScale) / 2;
                     pickAt(frame, screen, x, y, event.shiftKey);
                   }}
                   onPointerMove={event => {
@@ -2518,7 +2520,7 @@ export function Workbench({
                     const doc = frame?.contentDocument;
                     if (!frame || !doc) return;
                     const rect = frame.getBoundingClientRect();
-                    const target = doc.elementFromPoint(event.clientX - rect.left, event.clientY - rect.top);
+                    const target = doc.elementFromPoint((event.clientX - rect.left) / previewScale, (event.clientY - rect.top) / previewScale);
                     highlightWorkbenchTarget(frame, target && target !== doc.body && doc.body.contains(target) ? target : null, 'hover');
                   }}
                   onPointerLeave={() => {
@@ -2570,8 +2572,9 @@ export function Workbench({
                     stage={agentActivity || 'Generating UI & prototype…'}
                   />
                 )}
-              </div>
-              </div>
+                  </>
+                )}
+              </PreviewDeviceStage>
             </div>}
 
             {tabHasContent && flowOpened && <UserFlowWorkspace active={tab === 'User Flow'} projectId={projectKey} files={[]}

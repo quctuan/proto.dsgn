@@ -1,0 +1,532 @@
+.stageArea {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px;
+  overflow: auto;
+  background: var(--canvas);
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-stroke) transparent;
+}
+
+.stageArea[data-edge-flush] {
+  padding: 0;
+}
+
+.stageArea[data-dragging='true'] {
+  user-select: none;
+}
+
+/* --- Responsive Resizable Viewport --- */
+
+.responsiveShell {
+  position: relative;
+  flex: none;
+  max-width: 100%;
+  min-height: 200px;
+  margin-inline: auto;
+}
+
+.responsiveFrame {
+  width: 100%;
+  height: 100%;
+}
+
+.stageArea[data-edge-flush] .responsiveFrame {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.dragShield {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  cursor: grabbing;
+}
+
+.resizeHandle {
+  position: absolute;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  outline: none;
+}
+
+.resizeLeft,
+.resizeRight {
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  cursor: ew-resize;
+}
+
+.resizeLeft {
+  left: -14px;
+}
+
+.resizeRight {
+  right: -14px;
+}
+
+.stageArea[data-edge-flush] .resizeLeft {
+  left: 0;
+}
+
+.stageArea[data-edge-flush] .resizeRight {
+  right: 0;
+}
+
+.resizeBottom {
+  left: 0;
+  right: 0;
+  bottom: -14px;
+  height: 14px;
+  cursor: ns-resize;
+}
+
+.stageArea[data-edge-flush] .resizeBottom {
+  bottom: 0;
+}
+
+.resizeCorner {
+  position: absolute;
+  right: -12px;
+  bottom: -12px;
+  width: 16px;
+  height: 16px;
+  z-index: 8;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.handlePill {
+  width: 4px;
+  height: 44px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  opacity: 0.45;
+  transition: opacity 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.handlePillHorizontal {
+  width: 44px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  opacity: 0.45;
+  transition: opacity 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (hover: hover) {
+  .resizeHandle:hover .handlePill,
+  .resizeHandle:hover .handlePillHorizontal {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.58);
+  }
+}
+
+.resizeHandle:focus-visible .handlePill,
+.resizeHandle:focus-visible .handlePillHorizontal,
+.stageArea[data-dragging='true'] .handlePill,
+.stageArea[data-dragging='true'] .handlePillHorizontal {
+  opacity: 1;
+  background: var(--ui-foreground, #f5f5f5);
+}
+
+.sizeReadout {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  z-index: 9;
+  transform: translateX(-50%);
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(18, 18, 20, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f4f4f5;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* --- Realistic Hardware Device Mockups (Preview tab only) --- */
+
+.deviceViewportSlot {
+  position: relative;
+  flex: none;
+  margin: auto;
+}
+
+.deviceScaledCanvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+}
+
+.deviceScreen {
+  position: relative;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+/* Handheld & Tablet Chassis (iPhone, Android, iPad) */
+
+.handheldChassis {
+  position: relative;
+  box-sizing: border-box;
+  background:
+    linear-gradient(155deg, #27272b 0%, #0d0d0f 18%, #09090b 82%, #232327 100%);
+  box-shadow:
+    inset 0 0 0 2.5px #38383d,
+    inset 0 0 0 4.5px #121214,
+    0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 32px 72px rgba(0, 0, 0, 0.62),
+    0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.handheldChassis[data-device='ipad'] {
+  background:
+    linear-gradient(150deg, #2b2b30 0%, #111113 14%, #0c0c0e 86%, #26262a 100%);
+  box-shadow:
+    inset 0 0 0 2.5px #44444a,
+    inset 0 0 0 5px #141417,
+    0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 36px 80px rgba(0, 0, 0, 0.6),
+    0 12px 28px rgba(0, 0, 0, 0.42);
+}
+
+.handheldChassis[data-device='android-phone'],
+.handheldChassis[data-device='android-medium'] {
+  background:
+    linear-gradient(155deg, #2c2d31 0%, #111215 16%, #0b0c0e 84%, #25262a 100%);
+  box-shadow:
+    inset 0 0 0 2.5px #3f4046,
+    inset 0 0 0 4.5px #141518,
+    0 0 0 1px rgba(255, 255, 255, 0.12),
+    0 30px 68px rgba(0, 0, 0, 0.58),
+    0 10px 24px rgba(0, 0, 0, 0.42);
+}
+
+/* Physical Side Hardware Buttons */
+
+.hwButton {
+  position: absolute;
+  display: block;
+  background: linear-gradient(180deg, #4b4b52 0%, #27272c 45%, #3d3d43 100%);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.iphoneActionBtn {
+  left: -3.5px;
+  top: 158px;
+  width: 3.5px;
+  height: 36px;
+  border-radius: 2px 0 0 2px;
+}
+
+.iphoneVolUp {
+  left: -3.5px;
+  top: 222px;
+  width: 3.5px;
+  height: 66px;
+  border-radius: 2px 0 0 2px;
+}
+
+.iphoneVolDown {
+  left: -3.5px;
+  top: 304px;
+  width: 3.5px;
+  height: 66px;
+  border-radius: 2px 0 0 2px;
+}
+
+.iphonePowerBtn {
+  right: -3.5px;
+  top: 248px;
+  width: 3.5px;
+  height: 98px;
+  border-radius: 0 2px 2px 0;
+}
+
+.androidVolRocker {
+  right: -3.5px;
+  top: 196px;
+  width: 3.5px;
+  height: 96px;
+  border-radius: 0 2px 2px 0;
+}
+
+.androidPowerBtn {
+  right: -3.5px;
+  top: 320px;
+  width: 3.5px;
+  height: 54px;
+  border-radius: 0 2px 2px 0;
+}
+
+.ipadTopPower {
+  top: -3.5px;
+  right: 76px;
+  width: 58px;
+  height: 3.5px;
+  border-radius: 2px 2px 0 0;
+}
+
+.ipadVolUp {
+  right: -3.5px;
+  top: 96px;
+  width: 3.5px;
+  height: 46px;
+  border-radius: 0 2px 2px 0;
+}
+
+.ipadVolDown {
+  right: -3.5px;
+  top: 152px;
+  width: 3.5px;
+  height: 46px;
+  border-radius: 0 2px 2px 0;
+}
+
+/* iPhone Dynamic Island */
+
+.dynamicIsland {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 5;
+  transform: translateX(-50%);
+  width: 122px;
+  height: 35px;
+  border-radius: 999px;
+  background: #050507;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 1px 4px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.islandCamera {
+  position: absolute;
+  right: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 38% 35%, #3b4b8a 0%, #151b38 42%, #07080d 72%, #18181f 100%);
+  box-shadow: inset 0 0 0 1.5px #1a1b22;
+}
+
+/* Android Punch-Hole Camera */
+
+.punchHoleCamera {
+  position: absolute;
+  top: 13px;
+  left: 50%;
+  z-index: 5;
+  transform: translateX(-50%);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 38% 35%, #35477e 0%, #11162c 45%, #050507 78%);
+  box-shadow:
+    0 0 0 2px #09090b,
+    0 1px 3px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+.androidMediumCamera {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  z-index: 5;
+  transform: translateX(-50%);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 38% 35%, #35477e 0%, #11162c 45%, #050507 78%);
+  box-shadow: 0 0 0 1.5px #09090b;
+  pointer-events: none;
+}
+
+/* iPad Top Bezel TrueDepth Camera Array */
+
+.ipadCameraArray {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  pointer-events: none;
+}
+
+.ipadSensorDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #060608;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+.ipadSensorWide {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #050507;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+.ipadCameraLens {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 38% 35%, #4663b8 0%, #17244d 45%, #07090f 75%);
+  box-shadow: 0 0 0 2px #050507;
+}
+
+.ipadSensorSmall {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #141418;
+}
+
+/* MacBook Pro 14" Assembly */
+
+.macbookAssembly {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.macbookLid {
+  position: relative;
+  box-sizing: border-box;
+  background:
+    linear-gradient(160deg, #1b1c20 0%, #090a0c 25%, #070709 100%);
+  box-shadow:
+    inset 0 0 0 2.5px #575960,
+    inset 0 0 0 5px #111215,
+    0 0 0 1px rgba(255, 255, 255, 0.16),
+    0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+.macbookNotch {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 5;
+  transform: translateX(-50%);
+  width: 184px;
+  height: 30px;
+  border-radius: 0 0 12px 12px;
+  background: #070709;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.macbookCameraLens {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 38% 35%, #3c5499 0%, #141d3c 48%, #07080d 80%);
+  box-shadow: 0 0 0 1.5px #16171d;
+}
+
+.macbookDeck {
+  position: relative;
+  height: 50px;
+  margin-top: -2px;
+  border-radius: 4px 4px 26px 26px;
+  background:
+    linear-gradient(
+      90deg,
+      #8b8e94 0%,
+      #d4d7dc 4%,
+      #eaecf0 12%,
+      #d7dade 24%,
+      #dfe2e6 50%,
+      #d7dade 76%,
+      #eaecf0 88%,
+      #d4d7dc 96%,
+      #8b8e94 100%
+    );
+  box-shadow:
+    inset 0 2px 1px rgba(255, 255, 255, 0.72),
+    inset 0 -10px 14px rgba(40, 42, 48, 0.36),
+    0 24px 52px rgba(0, 0, 0, 0.56);
+}
+
+.macbookNotchScoop {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 236px;
+  height: 16px;
+  border-radius: 0 0 14px 14px;
+  background:
+    linear-gradient(90deg, #8e9198 0%, #c8cbd1 18%, #dcdfe4 50%, #c8cbd1 82%, #8e9198 100%);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.28),
+    0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.macbookDeckLip {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 0;
+  height: 12px;
+  border-radius: 0 0 20px 20px;
+  background: linear-gradient(180deg, rgba(64, 67, 74, 0) 0%, rgba(44, 46, 52, 0.42) 100%);
+}
+
+.macbookFoot {
+  position: absolute;
+  bottom: -6px;
+  width: 118px;
+  height: 7px;
+  border-radius: 0 0 8px 8px;
+  background: linear-gradient(180deg, #32343a 0%, #16171a 100%);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
+}
+
+.macbookFootLeft {
+  left: 72px;
+}
+
+.macbookFootRight {
+  right: 72px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .handlePill,
+  .handlePillHorizontal {
+    transition: none;
+  }
+}
