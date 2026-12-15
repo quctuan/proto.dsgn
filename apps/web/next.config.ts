@@ -241,6 +241,12 @@ const nextConfig: NextConfig = {
       }
       : !isProd
       ? {
+        experimental: {
+          // Long-running local agent runs and large DS imports stream over
+          // /api/* rewrites; Next.js's 30s default proxy timeout cuts them off
+          // mid-turn and aborts the daemon run.
+          proxyTimeout: 600_000,
+        },
         async rewrites() {
           // In dev we run the daemon on a sibling port; proxy the app API
           // proxy so the SPA can hit /api, /artifacts, and /frames without

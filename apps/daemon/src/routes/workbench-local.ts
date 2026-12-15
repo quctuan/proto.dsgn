@@ -1595,10 +1595,18 @@ export function registerWorkbenchLocalRoutes(
       return res.status(400).json({ ok: false, error: 'Invalid prompt request.' });
     }
     const runState: BridgeRunState = { canceled: false };
-    const abort = () => { if (!res.writableEnded) cancelCloudPrompt(runState); };
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+    const abort = () => {
+      if (!res.writableEnded) {
+        console.warn(`[workbench-run] client closed connection early agent=${agentId} runId=${runId}`);
+        cancelCloudPrompt(runState);
+      }
+    };
     const writeLine = (frame: Record<string, unknown>) => {
       if (!res.destroyed && !res.writableEnded) res.write(`${JSON.stringify(frame)}\n`);
     };
+    req.setTimeout?.(0);
+    res.setTimeout?.(0);
     res.on('close', abort);
     let lock: string | undefined;
     try {
@@ -1642,6 +1650,12 @@ export function registerWorkbenchLocalRoutes(
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
       res.flushHeaders?.();
+      // Keep the NDJSON stream alive through dev/reverse proxies (e.g. Next.js
+      // rewrite proxy's idle timeout) while the agent thinks or edits files.
+      heartbeat = setInterval(() => {
+        writeLine({ type: 'ping' });
+      }, 10_000);
+      heartbeat.unref?.();
       const result = await runCloudPrompt({
         runId: target?.turnId ?? runId,
         agentId, mode, prompt, ...(page ? { page } : {}),
@@ -1667,6 +1681,7 @@ export function registerWorkbenchLocalRoutes(
         res.status(500).json({ error: 'Could not prepare the local agent run.' });
       }
     } finally {
+      if (heartbeat) clearInterval(heartbeat);
       if (lock !== undefined) activePageRuns.delete(lock);
       res.off('close', abort);
     }
