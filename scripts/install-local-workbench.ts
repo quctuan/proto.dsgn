@@ -89,7 +89,6 @@ function createMacFolder() {
   };
   createOnce(() => symlinkSync(application, path.join(folder, 'Proto Local Agent.app')));
   createOnce(() => symlinkSync(projectFolder, path.join(folder, 'Project')));
-  createOnce(() => symlinkSync(projectFolder, path.join(root, 'Project', 'Local')));
   createOnce(() => writeFileSync(path.join(folder, 'Install or Update Proto.command'),
     '#!/bin/bash\nexport PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"\n' + WORKBENCH_MACOS_INSTALL_SCRIPT + '\n',
     { mode: 0o700, flag: 'wx' }));
