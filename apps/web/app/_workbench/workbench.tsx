@@ -204,8 +204,13 @@ export function Workbench({
   const projectRenameSaving = useRef(false);
   useEffect(() => {
     setProjectTitle(source?.title ?? 'Atlas Field Guide');
+    // Keep the linked design system in sync with the resolved source: the
+    // initial useState only sees whatever was passed at mount, so a source
+    // that resolves (or changes project) afterwards would leave agent runs
+    // with no DS context at all.
+    setDesignSystemId(source?.designSystemId ?? null);
     setRenamingProject(false);
-  }, [source?.id, source?.title]);
+  }, [source?.id, source?.title, source?.designSystemId]);
   const legacyInputs = useMemo<WorkbenchPageLegacyInputs>(() => ({
     ...(source ? { legacyProjectId: source.id, entryFile: source.entry || undefined }
       : atlasLegacyInputs(projectTitle)),

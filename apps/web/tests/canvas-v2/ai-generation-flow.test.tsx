@@ -84,12 +84,16 @@ describe('AgentChainOfThought & AgentCheckpoint', () => {
       </>,
     );
 
-    const thoughtBtn = screen.getByRole('button', { name: 'Thought' });
-    expect(thoughtBtn).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(thoughtBtn);
-    expect(thoughtBtn).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText(/Planning cart → shipping/)).toBeInTheDocument();
+    // Collapsed by default: only the live activity summary is visible.
+    expect(screen.getByText('Making changes')).toBeVisible();
+    expect(screen.queryByText('Writing src/App.tsx')).toBeNull();
+    const summaryBtn = screen.getByRole('button', { name: /Making changes/ });
+    expect(summaryBtn).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(summaryBtn);
+    expect(summaryBtn).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('Writing src/App.tsx')).toBeInTheDocument();
+    // Raw reasoning detail is never rendered inline, even when expanded.
+    expect(screen.queryByText(/Planning cart → shipping/)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /Checkpoint v3/i }));
     expect(onOpen).toHaveBeenCalledTimes(1);

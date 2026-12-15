@@ -51,11 +51,20 @@ function StepIcon({ step }: { step: AgentTraceStep }) {
   }
 }
 
+function stepDisplayLabel(step: AgentTraceStep): string {
+  return step.status === 'running' && step.kind === 'thought' && /^thinking[.…]*$/i.test(step.label)
+    ? 'Reasoning…'
+    : step.label;
+}
+
 function TraceRow({ step }: { step: AgentTraceStep }) {
   const [expanded, setExpanded] = useState(false);
-  const hasDetail = Boolean(step.detail && step.detail.trim());
+  // Raw reasoning text is never expanded inline: thought rows stay a plain
+  // label even inside the expanded timeline, so chain-of-thought dumps
+  // cannot flood the chat. Detail remains available for tool/file steps.
+  const hasDetail = Boolean(step.detail && step.detail.trim()) && step.kind !== 'thought';
   const isRunning = step.status === 'running';
-  const label = isRunning && step.kind === 'thought' && /^thinking[.…]*$/i.test(step.label) ? 'Reasoning…' : step.label;
+  const label = stepDisplayLabel(step);
 
   return (
     <li className={styles.stepItem} data-kind={step.kind} data-status={step.status}>
@@ -112,18 +121,51 @@ export function AgentChainOfThought({
   steps: readonly AgentTraceStep[];
   running?: boolean;
 }) {
+  const [expanded, setExpanded] = useState(false);
   if (!steps.length) return null;
   const displaySteps = running
     ? steps
     : steps.map((step) => (step.status === 'running' ? { ...step, status: 'done' as const } : step));
 
+  // Collapsed by default: a long turn used to render every thought, explore,
+  // and write step as its own row, flooding the chat with intermediate
+  // reasoning. Now the timeline is one summary line (current activity while
+  // running) and the full step list is one toggle away.
+  const activeStep = [...displaySteps].reverse().find((step) => step.status === 'running')
+    ?? displaySteps[displaySteps.length - 1];
+  const summaryLabel = running
+    ? (activeStep ? stepDisplayLabel(activeStep) : 'Working…')
+    : `Agent · ${displaySteps.length} ${displaySteps.length === 1 ? 'step' : 'steps'}`;
+
   return (
     <div className={styles.chain} aria-label="Agent progress">
-      <ul className={styles.stepList}>
-        {displaySteps.map((step) => (
-          <TraceRow key={step.id} step={step} />
-        ))}
-      </ul>
+      <button
+        type="button"
+        className={styles.summaryToggle}
+        aria-expanded={expanded}
+        onClick={() => setExpanded((open) => !open)}
+      >
+        <span className={styles.stepIcon}>
+          {running ? <ThinkingLoader /> : <CheckCircleIcon size={13} weight="fill" aria-hidden="true" />}
+        </span>
+        <span className={styles.summaryLabel}>{summaryLabel}</span>
+        {running && (
+          <span className={styles.summaryMeta}>{displaySteps.length} {displaySteps.length === 1 ? 'step' : 'steps'}</span>
+        )}
+        <CaretRightIcon
+          size={11}
+          className={styles.caret}
+          data-open={expanded || undefined}
+          aria-hidden="true"
+        />
+      </button>
+      {expanded && (
+        <ul className={styles.stepList}>
+          {displaySteps.map((step) => (
+            <TraceRow key={step.id} step={step} />
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

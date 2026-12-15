@@ -357,9 +357,20 @@ function summarizeAssetManifest(content: string | undefined): string | null {
  * DESIGN.md specification, design tokens (tailwind-v4.css / tokens.css / design-tokens.json),
  * USAGE.md, components.html, and extracted component source snippets.
  */
+const designSystemContextCache = new Map<string, { updatedAt: string; context: string }>();
+
 export async function loadDesignSystemAgentContext(designSystemId: string): Promise<string | null> {
   const design = await fetchDesignSystem(designSystemId);
   if (!design?.body) return null;
+  // The assembled context is identical for every turn of a project until the
+  // design system changes; refetching ~8 files per turn added latency with
+  // no benefit. Cache by the DS's own updatedAt stamp.
+  const updatedAt = (design as { updatedAt?: unknown }).updatedAt;
+  const cacheStamp = typeof updatedAt === 'string' && updatedAt ? updatedAt : null;
+  if (cacheStamp) {
+    const cached = designSystemContextCache.get(designSystemId);
+    if (cached?.updatedAt === cacheStamp) return cached.context;
+  }
 
   const sections: string[] = [
     `Active Design System: ${design.title || designSystemId}\n`
@@ -422,7 +433,9 @@ export async function loadDesignSystemAgentContext(designSystemId: string): Prom
     }
   }
 
-  return sections.join('\n\n');
+  const context = sections.join('\n\n');
+  if (cacheStamp) designSystemContextCache.set(designSystemId, { updatedAt: cacheStamp, context });
+  return context;
 }
 
 /**
@@ -497,7 +510,22 @@ export async function runWorkbenchPageAgent({ target: rawTarget, runtime, turn, 
 
     let candidate: unknown;
     if (options.agentId === 'api') {
-      const prompt = createPrompt(await encodeFilesForCloudPrompt(options.files));
+      // Cloud runs previously skipped skill/design-system context entirely,
+      // so a linked DS had no effect on this path. Include both, trimmed to
+      // fit the Cloud prompt limit below.
+      const [apiSkillContext, apiDesignContext] = await Promise.all([
+        options.skill ? loadSkillAgentContext(options.skill.id) : null,
+        designSystemId ? loadDesignSystemAgentContext(designSystemId) : null,
+      ]);
+      signal.throwIfAborted();
+      const apiContexts = [
+        apiSkillContext?.slice(0, 8_000),
+        apiDesignContext?.slice(0, 16_000),
+      ].filter(Boolean).join('\n\n');
+      const prompt = createPrompt([
+        apiContexts,
+        await encodeFilesForCloudPrompt(options.files),
+      ].filter(Boolean).join('\n\n'));
       signal.throwIfAborted();
       if (prompt.length > 40_000) {
         throw new Error('This message and its files exceed the Cloud API limit. Shorten the input or choose a local agent.');

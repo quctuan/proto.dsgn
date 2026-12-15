@@ -97,6 +97,61 @@ function runWatchdogTimeouts(): { inactivityMs: number; maxMs: number } {
   };
 }
 
+/**
+ * Design-system seeding for staged Build runs. Prompt-only instructions
+ * ("mirror these tokens") lose against the starter template's own theme:
+ * the agent edits around the existing shadcn variables and the brand never
+ * lands. Seeding is deterministic instead — the linked DS tokens are
+ * physically appended to the staged stylesheet (so they win the cascade),
+ * common template variable names are aliased onto DS schema variables,
+ * and the starter's hard-coded `--font-sans` is pointed at the DS font.
+ * The seeded file flows back through the normal changed-files commit, so
+ * the project permanently carries the DS theme.
+ */
+export const DS_SEED_MARKER = '/* proto:design-system-seed */';
+
+/** Template (shadcn-style) variable → DS schema variable. */
+export const DS_TEMPLATE_ALIASES: Readonly<Record<string, string>> = {
+  '--primary': '--accent',
+  '--primary-foreground': '--accent-on',
+  '--background': '--bg',
+  '--foreground': '--fg',
+  '--card': '--surface',
+  '--card-foreground': '--fg',
+  '--popover': '--surface',
+  '--popover-foreground': '--fg',
+  '--secondary': '--surface-warm',
+  '--secondary-foreground': '--fg',
+  '--muted-foreground': '--muted',
+  '--accent-foreground': '--accent-on',
+  '--input': '--border',
+  '--ring': '--accent',
+  '--destructive': '--danger',
+  '--destructive-foreground': '--accent-on',
+};
+
+export function buildDesignSystemSeedBlock(schemaCss: string, sourceCss: string): string {
+  const combined = [schemaCss, sourceCss].map((css) => css.trim()).filter(Boolean).join('\n\n');
+  if (!combined) return '';
+  const declared = new Set(
+    [...combined.matchAll(/(--[a-z0-9-]+)\s*:/gi)].flatMap((m) => (m[1] ? [m[1].toLowerCase()] : [])),
+  );
+  const aliases = Object.entries(DS_TEMPLATE_ALIASES)
+    .filter(([alias, target]) => declared.has(target) && !declared.has(alias))
+    .map(([alias, target]) => `  ${alias}: var(${target});`);
+  const aliasBlock = aliases.length > 0 ? `\n:root {\n${aliases.join('\n')}\n}` : '';
+  return `${DS_SEED_MARKER}\n${combined}${aliasBlock}\n`;
+}
+
+export function injectDesignSystemSeed(existingCss: string, seedBlock: string): string {
+  if (!seedBlock.trim() || existingCss.includes(DS_SEED_MARKER)) return existingCss;
+  const hasFontBody = /--font-body\s*:/i.test(seedBlock);
+  const fontFixed = hasFontBody
+    ? existingCss.replace(/--font-sans:\s*[^;]+;/i, '--font-sans: var(--font-body);')
+    : existingCss;
+  return `${fontFixed.replace(/\s*$/, '')}\n\n${seedBlock}`;
+}
+
 type BridgeRunState = { child?: ChildProcess; canceled: boolean };
 type PageBridgeRunRequest = BridgeRunRequest & { page?: { target: WorkbenchPageRunTarget; base: WorkbenchPageSnapshot | null } };
 type PageBridgeRunResult = BridgeRunResult & { pageResult?: WorkbenchPageRunResult };
@@ -1223,12 +1278,53 @@ export function registerWorkbenchLocalRoutes(
     const tmpDir = await mkdtemp(path.join(runsRoot, 'run-'));
 
     try {
+      const runStartedAt = Date.now();
+      let firstDeltaLogged = false;
+      const timedDelta: typeof onDelta = (patch) => {
+        if (!firstDeltaLogged) {
+          firstDeltaLogged = true;
+          console.log(`[workbench-run] first-agent-event after ${Date.now() - runStartedAt}ms agent=${req.agentId} page=${Boolean(req.page)}`);
+        }
+        onDelta(patch);
+      };
       onDelta({ stage: 'Preparing local workspace…' });
       for (const [filePath, content] of entries) {
         const dest = path.join(tmpDir, filePath);
         await mkdir(path.dirname(dest), { recursive: true });
         await writeFile(dest, content, 'utf8');
       }
+      // Seed the linked design system's tokens into the staged stylesheet
+      // before the agent starts, so its theme wins over the starter
+      // template's defaults regardless of prompt compliance.
+      if (req.page && req.mode === 'Build') {
+        const linkedDs = options?.pageProjects?.designSystemDir?.(req.page.target.projectId) ?? null;
+        if (linkedDs) {
+          try {
+            const [schemaCss, sourceCss] = await Promise.all([
+              readFile(path.join(linkedDs.dir, 'tokens.css'), 'utf8').catch(() => ''),
+              readFile(path.join(linkedDs.dir, 'tokens.source.css'), 'utf8').catch(() => ''),
+            ]);
+            const seedBlock = buildDesignSystemSeedBlock(schemaCss, sourceCss);
+            if (seedBlock) {
+              const globalsEntry = entries.find(([filePath]) => /(^|\/)globals\.css$/i.test(filePath));
+              const fallbackCssEntry = entries.find(([filePath]) => /\.css$/i.test(filePath));
+              const targetEntry = globalsEntry ?? fallbackCssEntry;
+              if (targetEntry) {
+                const dest = path.join(tmpDir, targetEntry[0]);
+                const seeded = injectDesignSystemSeed(targetEntry[1], seedBlock);
+                if (seeded !== targetEntry[1]) await writeFile(dest, seeded, 'utf8');
+              } else if (entries.some(([filePath]) => /\.[jt]sx$/i.test(filePath))) {
+                const dest = path.join(tmpDir, 'src', 'globals.css');
+                await mkdir(path.dirname(dest), { recursive: true });
+                await writeFile(dest, `@import "tailwindcss";\n\n${seedBlock}`, 'utf8');
+              }
+            }
+          } catch {
+            // Seeding is best-effort; prompt context still applies.
+          }
+        }
+      }
+      console.log(`[workbench-run] staged ${entries.length} files in ${Date.now() - runStartedAt}ms agent=${req.agentId}`);
 
       const imagePaths: string[] = [];
       const attachmentRefs: string[] = [];
@@ -1268,7 +1364,7 @@ export function registerWorkbenchLocalRoutes(
         : '';
       const linkedDs = req.page ? options?.pageProjects?.designSystemDir?.(req.page.target.projectId) : null;
       const dsDirHint = linkedDs
-        ? ` Linked Design System "${linkedDs.id}" files on disk: ${linkedDs.dir} (contains DESIGN.md, tokens.css, tailwind-v4.css, design-tokens.json, USAGE.md, components.html, source-evidence/). You MUST map colors, typography, spacing, radii, shadows, and UI components accurately from this Design System rather than inventing generic defaults.`
+        ? ` Linked Design System "${linkedDs.id}" files on disk: ${linkedDs.dir} (read DS-CONTEXT.md first, then tokens.source.css for the full verbatim token set, tokens.css for schema tokens, tailwind-v4.css, design-tokens.json, DESIGN.md, USAGE.md, components.html, assets.manifest.json for the asset inventory, and source-evidence/). Its tokens are already seeded into the staged stylesheet — build on those variables instead of inventing generic defaults or new hard-coded values.`
         : '';
       const workspaceHint = stagedPaths.length > 0
         ? `Workspace files already staged in current directory (${stagedPaths.length}): ${stagedPaths.join(', ')}. Read only the files you need and apply changes directly without running redundant directory scans or shell checks.${localDirHint}${dsDirHint}`
@@ -1323,10 +1419,10 @@ export function registerWorkbenchLocalRoutes(
       let outcome: { ok: boolean; text: string; error?: string; modelNotFound?: boolean };
       if (req.agentId === 'codex') {
         const codexMcpArgs = buildCodexMcpConfigArgs(connectedMcpServers, oauthTokens);
-        outcome = await runCodexExec(tmpDir, effectiveReq, imagePaths, req.model ?? null, runState, onDelta, codexMcpArgs);
+        outcome = await runCodexExec(tmpDir, effectiveReq, imagePaths, req.model ?? null, runState, timedDelta, codexMcpArgs);
         if (!req.page && !outcome.ok && outcome.modelNotFound && req.model && !runState.canceled) {
           onDelta({ stage: 'Retrying with default ChatGPT Codex model…' });
-          outcome = await runCodexExec(tmpDir, effectiveReq, imagePaths, null, runState, onDelta, codexMcpArgs);
+          outcome = await runCodexExec(tmpDir, effectiveReq, imagePaths, null, runState, timedDelta, codexMcpArgs);
         }
       } else if (req.agentId === 'claude') {
         let claudeMcpPath: string | null = null;
@@ -1336,12 +1432,12 @@ export function registerWorkbenchLocalRoutes(
             claudeMcpPath = path.join(tmpdir(), `proto-mcp-${randomUUID()}.json`);
             await writeFile(claudeMcpPath, JSON.stringify(claudeMcpJson, null, 2), 'utf8');
           }
-          outcome = await runClaudeExec(tmpDir, effectiveReq, runState, onDelta, claudeMcpPath);
+          outcome = await runClaudeExec(tmpDir, effectiveReq, runState, timedDelta, claudeMcpPath);
         } finally {
           if (claudeMcpPath) await rm(claudeMcpPath, { force: true }).catch(() => {});
         }
       } else {
-        outcome = await runAntigravityExec(tmpDir, effectiveReq, runState, onDelta);
+        outcome = await runAntigravityExec(tmpDir, effectiveReq, runState, timedDelta);
       }
 
       if (runState.canceled) {
@@ -1351,9 +1447,11 @@ export function registerWorkbenchLocalRoutes(
         if (outcome.error && (isAntigravityAuthFailureText(outcome.error) || /not logged in|unauthorized|signed out|authentication required/i.test(outcome.error))) {
           subscriptions.invalidate?.(req.agentId);
         }
+        console.log(`[workbench-run] agent finished in ${Date.now() - runStartedAt}ms agent=${req.agentId} ok=false`);
         return { ok: false, status: 'failed', text: outcome.text, files: {}, error: outcome.error };
       }
 
+      console.log(`[workbench-run] agent finished in ${Date.now() - runStartedAt}ms agent=${req.agentId} ok=true`);
       const changedFiles: Record<string, string> = Object.create(null) as Record<string, string>;
       let pageResult: WorkbenchPageRunResult | undefined;
       if (req.mode === 'Build') {

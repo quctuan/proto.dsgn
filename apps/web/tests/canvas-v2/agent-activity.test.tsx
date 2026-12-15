@@ -11,13 +11,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('only animates the live thought and keeps the completed label', () => {
+it('summarizes the timeline by default and reveals steps only on expand', () => {
   const steps = [{ id: '1', kind: 'thought', label: 'Thinking', status: 'running' }] as const;
   const view = render(<AgentChainOfThought steps={steps} running />);
+  // Collapsed summary shows the live activity label, not every step row.
   expect(screen.getByText('Reasoning…')).toBeVisible();
-  expect(view.container.querySelectorAll('svg')).toHaveLength(1);
   expect(view.container.querySelectorAll('svg rect')).toHaveLength(8);
+  expect(screen.queryByText('Thinking')).toBeNull();
+
   view.rerender(<AgentChainOfThought steps={steps} />);
+  expect(screen.getByText('Agent · 1 step')).toBeVisible();
+  expect(screen.queryByText('Thinking')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: /Agent · 1 step/ }));
   expect(screen.getByText('Thinking')).toBeVisible();
 });
 

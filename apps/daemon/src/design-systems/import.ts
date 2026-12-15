@@ -679,7 +679,18 @@ function renderSourceTokensCss(tokens: readonly CssVariable[]): string {
     '/* All tokens extracted from the source design system, verbatim names and values. */',
     ':root {',
   ];
-  for (const token of tokens) {
+  // Semantic tokens first: consumers slice this file into a bounded agent
+  // prompt budget, so brand/content/border/font/radius/spacing tokens must
+  // land before raw palette ramps (global color scales) consume the slice.
+  const semanticRank = (name: string): number =>
+    /(?:^|--)(?:content|bg|background|border|text|fg|surface|brand|accent|primary|font|radius|spacing|space|shadow|elevation)(?:-|$)/.test(name)
+      ? 0
+      : 1;
+  const ordered = tokens
+    .map((token, index) => ({ token, index, rank: semanticRank(token.name.trim().toLowerCase()) }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map(({ token }) => token);
+  for (const token of ordered) {
     const name = token.name.trim().toLowerCase();
     if (!/^--[a-z0-9][a-z0-9-]*$/.test(name) || seen.has(name)) continue;
     const value = token.value.trim();
