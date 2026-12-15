@@ -30,7 +30,6 @@ import { SharePreview } from './share-preview';
 import { DashboardEmptyState } from './dashboard-empty-state';
 import { recordProjectVisit } from './project-recents';
 import { ContextContent, ContextMenu, DropdownContent, DropdownMenu } from './proto-menu';
-import { ProtoUpdateButton } from './proto-update-button';
 import { StarfieldButton } from './starfield-button';
 import styles from './cloud-entry.module.css';
 
@@ -506,6 +505,7 @@ export function LocalDashboard({
             activeAgentId={activeAgentId}
             activeAgentReady={localAgentReady}
             onOpenAiAccounts={onOpenAiAccounts}
+            showProtoUpdate
           />
         </div>
       </aside>
@@ -526,7 +526,6 @@ export function LocalDashboard({
             <span>Local workspace</span>
           </span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ProtoUpdateButton />
             <StarfieldButton
               ref={newProjectButton}
               disabled={busy}

@@ -5,8 +5,9 @@ import { DownloadSimpleIcon } from '@phosphor-icons/react/dist/ssr/DownloadSimpl
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { showSystemToast } from './system-toast';
 import styles from './proto-update-button.module.css';
+import { DropdownMenu, menuStyles } from './proto-menu';
 
-interface LocalUpdateStatus {
+export interface LocalUpdateStatus {
   supported: boolean;
   state: 'idle' | 'updating' | 'done' | 'error';
   currentCommit: string | null;
@@ -15,7 +16,14 @@ interface LocalUpdateStatus {
   message?: string;
 }
 
-export function ProtoUpdateButton() {
+export interface ProtoUpdateState {
+  status: LocalUpdateStatus | null;
+  checking: boolean;
+  updating: boolean;
+  checkOrUpdate: () => Promise<void>;
+}
+
+export function useProtoUpdate(enabled = true): ProtoUpdateState {
   const [status, setStatus] = useState<LocalUpdateStatus | null>(null);
   const [checking, setChecking] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -68,6 +76,7 @@ export function ProtoUpdateButton() {
   }, [fetchStatus, stopPolling]);
 
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
     void fetchStatus(false).then((initial) => {
       if (cancelled || !initial) return;
@@ -82,12 +91,10 @@ export function ProtoUpdateButton() {
       cancelled = true;
       stopPolling();
     };
-  }, [fetchStatus, beginPolling, stopPolling]);
+  }, [enabled, fetchStatus, beginPolling, stopPolling]);
 
-  if (!status?.supported) return null;
-
-  const handleClick = async () => {
-    if (updating || checking) return;
+  const checkOrUpdate = useCallback(async () => {
+    if (updating || checking || !status?.supported) return;
     if (!status.updateAvailable) {
       setChecking(true);
       const next = await fetchStatus(true);
@@ -122,7 +129,69 @@ export function ProtoUpdateButton() {
       setUpdating(false);
       showSystemToast('Could not reach local daemon to start update.', { tone: 'error' });
     }
-  };
+  }, [beginPolling, checking, fetchStatus, status, updating]);
+
+  return { status, checking, updating, checkOrUpdate };
+}
+
+function shortCommit(commit: string | null): string | null {
+  return commit ? commit.slice(0, 7) : null;
+}
+
+/** Menu item rendered inside the Local account dropdown. Returns null when updates are unsupported. */
+export function ProtoUpdateMenuItem({ update }: { update: ProtoUpdateState }) {
+  const { status, checking, updating, checkOrUpdate } = update;
+  if (!status?.supported) return null;
+
+  const remote = shortCommit(status.remoteCommit);
+  const current = shortCommit(status.currentCommit);
+
+  if (updating) {
+    return (
+      <DropdownMenu.Item className={menuStyles.menuItem} disabled
+        aria-label="Updating Proto" title={status.message || 'Updating Proto…'}>
+        <ArrowsClockwiseIcon size={16} aria-hidden="true" className={styles.spinning} />
+        <span className={styles.menuLabel}>Updating Proto…</span>
+      </DropdownMenu.Item>
+    );
+  }
+
+  if (status.updateAvailable) {
+    return (
+      <DropdownMenu.Item className={menuStyles.menuItem}
+        aria-label={`Update Proto${remote ? ` to ${remote}` : ''}`}
+        title={`Update Proto (${current ?? 'local'} → ${remote ?? 'latest'})`}
+        onSelect={event => {
+          event.preventDefault();
+          void checkOrUpdate();
+        }}>
+        <DownloadSimpleIcon size={16} aria-hidden="true" />
+        <span className={styles.menuLabel}>Update Proto</span>
+        <span className={styles.dot} aria-hidden="true" />
+        {remote && <span className={styles.menuHint}>{remote}</span>}
+      </DropdownMenu.Item>
+    );
+  }
+
+  return (
+    <DropdownMenu.Item className={menuStyles.menuItem} disabled={checking}
+      aria-label="Check for Proto updates"
+      title={`Proto is up to date (${current ?? 'latest'}). Click to check for updates.`}
+      onSelect={event => {
+        event.preventDefault();
+        void checkOrUpdate();
+      }}>
+      <ArrowsClockwiseIcon size={16} aria-hidden="true" className={checking ? styles.spinning : undefined} />
+      <span className={styles.menuLabel}>{checking ? 'Checking…' : 'Check for updates'}</span>
+      {current && <span className={styles.menuHint}>{current}</span>}
+    </DropdownMenu.Item>
+  );
+}
+
+export function ProtoUpdateButton() {
+  const { status, checking, updating, checkOrUpdate } = useProtoUpdate(true);
+
+  if (!status?.supported) return null;
 
   if (updating) {
     return (
@@ -144,7 +213,7 @@ export function ProtoUpdateButton() {
       <button
         type="button"
         className={`${styles.button} ${styles.available}`}
-        onClick={() => void handleClick()}
+        onClick={() => void checkOrUpdate()}
         title={`Update Proto (${status.currentCommit ?? 'local'} → ${status.remoteCommit ?? 'latest'})`}
       >
         <span className={styles.dot} aria-hidden="true" />
@@ -159,7 +228,7 @@ export function ProtoUpdateButton() {
       type="button"
       className={`${styles.button} ${styles.iconOnly}`}
       disabled={checking}
-      onClick={() => void handleClick()}
+      onClick={() => void checkOrUpdate()}
       aria-label="Check for Proto updates"
       title={`Proto is up to date (${status.currentCommit ?? 'local'}). Click to check for updates.`}
     >

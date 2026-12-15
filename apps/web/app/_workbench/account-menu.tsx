@@ -10,6 +10,7 @@ import { MemberAvatar } from './member-avatar';
 import { workbenchAgents, type WorkbenchAgentId } from './agent-options';
 import styles from './account-menu.module.css';
 import { DropdownContent, DropdownMenu, menuStyles } from './proto-menu';
+import { ProtoUpdateMenuItem, useProtoUpdate } from './proto-update-button';
 
 export interface AccountMenuProps {
   userId?: string;
@@ -19,6 +20,8 @@ export interface AccountMenuProps {
   activeAgentId?: WorkbenchAgentId;
   activeAgentReady?: boolean;
   onOpenAiAccounts?: () => void;
+  /** Local web only: show the Update Proto item inside this dropdown (and a dot on the trigger when a new version is available). */
+  showProtoUpdate?: boolean;
   homeHref?: string;
   onHomeClick?: ((event: React.MouseEvent<HTMLAnchorElement>) => void) | undefined;
   onSignOut?: () => void | Promise<void>;
@@ -45,6 +48,7 @@ export function AccountMenu({
   activeAgentId = 'codex',
   activeAgentReady = false,
   onOpenAiAccounts,
+  showProtoUpdate = false,
   homeHref,
   onHomeClick,
   onSignOut,
@@ -53,6 +57,8 @@ export function AccountMenu({
   const [signingOut, setSigningOut] = useState(false);
   const displayName = deriveDisplayName(userName, userEmail);
   const activeAgentLabel = workbenchAgents[activeAgentId] ?? 'Local AI';
+  const protoUpdate = useProtoUpdate(showProtoUpdate);
+  const updateAvailable = Boolean(showProtoUpdate && protoUpdate.status?.supported && protoUpdate.status.updateAvailable);
 
   async function handleSignOut() {
     if (!onSignOut || signingOut) return;
@@ -71,7 +77,10 @@ export function AccountMenu({
         <DropdownMenu.Trigger asChild>
           <button type="button" className={styles.trigger}
             aria-label={`Account menu (${userEmail ?? displayName})`} title={userEmail ?? displayName}>
-            <MemberAvatar className={styles.triggerAvatar} userId={userId} label={displayName} decorative />
+            <span className={styles.triggerAvatarWrap}>
+              <MemberAvatar className={styles.triggerAvatar} userId={userId} label={displayName} decorative />
+              {updateAvailable && <span className={styles.updateDot} role="img" aria-label="Proto update available" />}
+            </span>
             {placement === 'sidebar' && <span className={styles.triggerName}>{displayName}</span>}
             <CaretDownIcon className={styles.chevron} aria-hidden="true" />
           </button>
@@ -101,6 +110,13 @@ export function AccountMenu({
                   <CaretRightIcon size={13} aria-hidden="true" />
                 </span>
               </DropdownMenu.Item>
+            </>
+          )}
+
+          {showProtoUpdate && protoUpdate.status?.supported && (
+            <>
+              <DropdownMenu.Separator className={menuStyles.menuSeparator} />
+              <ProtoUpdateMenuItem update={protoUpdate} />
             </>
           )}
 

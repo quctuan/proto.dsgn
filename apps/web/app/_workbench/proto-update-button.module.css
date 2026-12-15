@@ -47,6 +47,16 @@
   background: #22c55e;
   flex: none;
 }
+.menuLabel {
+  flex: 1;
+  min-width: 0;
+}
+.menuHint {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted, var(--ui-muted-foreground));
+  font-variant-numeric: tabular-nums;
+}
 .spinning {
   animation: proto-update-spin 900ms linear infinite;
 }

@@ -51,6 +51,31 @@ describe('AccountMenu', () => {
     expect(onSignOut).toHaveBeenCalledTimes(1);
   });
 
+  it('shows Update Proto inside the dropdown when showProtoUpdate is set and an update is available', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        supported: true,
+        state: 'idle',
+        currentCommit: 'aaaaaaa1111',
+        remoteCommit: 'bbbbbbb2222',
+        updateAvailable: true,
+      }),
+    })));
+    try {
+      render(<AccountMenu userName="Local" onOpenAiAccounts={vi.fn()} showProtoUpdate />);
+      // Trigger carries the update dot before the menu is even opened.
+      expect(await screen.findByLabelText('Proto update available')).toBeInTheDocument();
+
+      const trigger = screen.getByRole('button', { name: /Account menu/i });
+      fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
+      expect(screen.getByRole('menuitem', { name: /Update Proto/i })).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: /Codex/i })).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('omits Home when homeHref is not provided, supports arrow navigation and returns focus on Escape', async () => {
     render(<AccountMenu userEmail="quoc.tuan@gmail.com" onOpenAiAccounts={vi.fn()} onSignOut={vi.fn()} />);
 

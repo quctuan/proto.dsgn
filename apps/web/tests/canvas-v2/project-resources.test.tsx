@@ -117,6 +117,12 @@ describe('ProjectResources (Design Systems & Skills management)', () => {
   });
 
   it('lists skills, allows selecting a skill for the agent, and deletes only custom skills on hover', async () => {
+    // A shipped system skill seeded into the user-skills root reports
+    // source "user" but must still never offer delete.
+    registryApi.fetchSkills.mockResolvedValue([
+      ...SKILLS,
+      { id: 'baseline-ui', name: 'baseline-ui', description: 'Seeded system skill', source: 'user' },
+    ]);
     const onSelectSkill = vi.fn();
     render(<ProjectResources projectId="proj-1" activeSkillId="custom-vnpt" onSelectSkill={onSelectSkill} />);
 
@@ -130,6 +136,11 @@ describe('ProjectResources (Design Systems & Skills management)', () => {
     const builtInBtn = screen.getByRole('button', { name: 'motion-design' });
     fireEvent.mouseEnter(builtInBtn.closest('li')!);
     expect(screen.queryByRole('button', { name: 'Delete motion-design' })).not.toBeInTheDocument();
+
+    // Hovering a system skill seeded as source "user" also never deletes.
+    const seededBtn = screen.getByRole('button', { name: 'baseline-ui' });
+    fireEvent.mouseEnter(seededBtn.closest('li')!);
+    expect(screen.queryByRole('button', { name: 'Delete baseline-ui' })).not.toBeInTheDocument();
 
     // Hovering custom skill reveals only its delete button.
     fireEvent.mouseEnter(customSkillBtn.closest('li')!);

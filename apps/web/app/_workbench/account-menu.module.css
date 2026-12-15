@@ -39,6 +39,23 @@
   flex: none;
 }
 
+.triggerAvatarWrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.updateDot {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #22c55e;
+  box-shadow: 0 0 0 2px var(--ui-popover, #1c1c1e);
+}
+
 .chevron {
   width: 12px !important;
   height: 12px !important;

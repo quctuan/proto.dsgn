@@ -61,6 +61,38 @@ interface SkillFrontmatter extends JsonRecord {
 // only `user` skills can be deleted via /api/skills/:id.
 export type SkillSource = "user" | "built-in";
 
+// Shipped system skills (the folders under `skills/default-ui/` in the repo).
+// Some installs seed copies of these into the user-skills root, so they are
+// listed with `source: "user"` even though they are system skills. They must
+// never be deletable — neither from the UI nor via DELETE /api/skills/:id.
+// Keep in sync with SYSTEM_SKILL_IDS in the web's project-resources panel.
+export const SYSTEM_SKILL_IDS: ReadonlySet<string> = new Set([
+  "baseline-ui",
+  "better-accessibility",
+  "better-colors",
+  "better-interface",
+  "better-layout",
+  "better-motion",
+  "better-typography",
+  "better-ui",
+  "better-writing",
+  "create-design-md",
+  "design-critique",
+  "explain-interface",
+  "figma-design-system-ui",
+  "figma-mcp-api",
+  "find-break-ui",
+  "fixing-accessibility",
+  "interface-review",
+  "state-machine",
+  "stageshow",
+  "variant",
+]);
+
+export function isSystemSkillId(id: string): boolean {
+  return SYSTEM_SKILL_IDS.has(id) || SYSTEM_SKILL_IDS.has(id.split(":")[0] ?? id);
+}
+
 export interface SkillInfo {
   id: string;
   name: string;

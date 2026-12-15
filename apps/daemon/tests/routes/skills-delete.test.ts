@@ -122,6 +122,19 @@ describe('DELETE /api/skills/:id', () => {
     expect(resp.status).not.toBe(200);
   });
 
+  it('refuses to delete a shipped system skill even when seeded as a user skill', async () => {
+    // Some installs seed `skills/default-ui/` copies into the user-skills
+    // root, so the listing reports them with source "user". They are still
+    // system skills: DELETE must 403 and leave the folder in place.
+    const dir = seedSkill('baseline-ui', 'baseline-ui');
+    expect(existsSync(dir)).toBe(true);
+
+    const resp = await fetch(`${baseUrl}/api/skills/baseline-ui`, { method: 'DELETE' });
+    expect(resp.status).toBe(403);
+    expect(existsSync(dir)).toBe(true);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   it('returns 404 for an unknown id', async () => {
     const resp = await fetch(`${baseUrl}/api/skills/does-not-exist-${Date.now()}`, {
       method: 'DELETE',

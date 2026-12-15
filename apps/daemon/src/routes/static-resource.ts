@@ -19,6 +19,7 @@ import {
   deleteUserSkill,
   findSkillById,
   importUserSkill,
+  isSystemSkillId,
   listSkills,
   listSkillFiles,
   splitDerivedSkillId,
@@ -1216,6 +1217,13 @@ export function registerStaticResourceRoutes(app: Express, ctx: RegisterStaticRe
         return sendApiError(res, 404, 'NOT_FOUND', 'skill not found');
       }
       if (denyTeamSkillMutation(res, authority, skill.id, skill.teamSynced === true)) return;
+      // Shipped system skills (skills/default-ui) are never deletable, even
+      // when an install seeded a copy into the user-skills root so it lists
+      // as source "user". The web panel hides the delete control for the
+      // same ids; this is the authoritative guard behind it.
+      if (isSystemSkillId(skill.id)) {
+        return sendApiError(res, 403, 'FORBIDDEN', `"${skill.id}" is a built-in skill and cannot be deleted.`);
+      }
       if (!await enforceSkillWorkspaceMutation(req, res, req.params.id, 'delete')) return;
       const result = await uninstallById(req.params.id, USER_SKILLS_DIR, SKILLS_DIR, 'skill');
       if (!result.ok) return res.status(result.status || 400).json({ error: result.error });
