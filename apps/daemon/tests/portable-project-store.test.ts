@@ -343,6 +343,8 @@ describe('portable self-contained project folder (unit & reconciliation)', () =>
       projectsDir,
       locations: [builtInProjectLocation(projectsDir), extLocation],
     });
+    expect(getProject(db, 'proj-renamed')!.name).toBe('Marketing Final 2026');
+    expect((await readProjectManifest(movedDir))?.name).toBe('Marketing Final 2026');
     expect(scanReloc.relocated).toEqual(['proj-renamed']);
     expect(getProject(db, 'proj-renamed')!.metadata?.baseDir).toBe(await realpath(movedDir));
   });

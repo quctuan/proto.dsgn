@@ -1134,3 +1134,21 @@ export interface DeployPreflightResponse {
   totalBytes: number;
   warnings: DeployPreflightWarning[];
 }
+
+export interface ProjectGitChatRequest { prompt: string }
+export interface ProjectGitChatResponse { text: string; reload?: boolean }
+
+// Match only an entire, explicit user command. Never inspect history or generated text.
+export function parseProjectGitCommand(input: string) {
+  const line = input.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd')
+    .toLowerCase().trim().replace(/\s+/g, ' ').replace(/[.!]+$/, '').replace(/ (di|nhe|nha)$/, '');
+  if (/^(git status|kiem tra git status|co gi thay doi chua push\??|trang thai git)$/.test(line)) return { action: 'status' } as const;
+  if (/^(git pull|pull( du lieu)?( moi nhat)?|pull tu git)$/.test(line)) return { action: 'pull' } as const;
+  if (/^(khoi phuc phien ban hom qua|git history|lich su git)$/.test(line))
+    return { action: 'history', yesterday: line.endsWith('hom qua') } as const;
+  const restore = /^xac nhan khoi phuc ([a-f0-9]{7,40})$/.exec(line);
+  if (restore) return { action: 'restore', revision: restore[1]! } as const;
+  const push = /^(?:git |commit (?:va |& )?)?push(?: (tat ca|toan bo|het|all))?(?: (?:cac )?(?:project|du an|projects)(?: nay)?)?(?: len| to)?(?: git| github)?(?: (?:nhanh )?main)?$/.exec(line);
+  if (push) return { action: 'push', all: Boolean(push[1]), main: line.endsWith(' main') } as const;
+  return null;
+}

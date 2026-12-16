@@ -606,7 +606,12 @@ export async function scanLocationsIntoDb(
             && (existingProject.metadata?.importedFrom === 'project-location'
               || typeof existingProject.metadata?.projectLocationId === 'string')
           ) {
+            if (found.filter(item => item.manifest.id === manifest.id).length !== 1) {
+              skipped.push({ path: entry.dir, reason: 'ambiguous project id' });
+              continue;
+            }
             updateProject(db, manifest.id, {
+              name: path.basename(entry.dir).normalize('NFC'),
               metadata: {
                 ...(existingProject.metadata ?? {}),
                 baseDir: entry.dir,
@@ -615,6 +620,7 @@ export async function scanLocationsIntoDb(
               },
               updatedAt: existingProject.updatedAt,
             });
+            await syncProjectManifestToDisk(db, opts.projectsDir, manifest.id);
             relocated.push(manifest.id);
             existing.push(manifest.id);
           } else {

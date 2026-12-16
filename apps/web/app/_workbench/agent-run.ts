@@ -6,6 +6,9 @@ import {
 } from '../../src/runtime/local-ai-bridge';
 import {
   OD_DONE_TAG_RE,
+  parseProjectGitCommand,
+  type ProjectGitChatRequest,
+  type ProjectGitChatResponse,
   isWorkbenchPageId,
   matchesWorkbenchPageRunTarget,
   parseWorkbenchPageRunBase,
@@ -542,7 +545,7 @@ export async function runWorkbenchPageAgent({ target: rawTarget, runtime, turn, 
   onDelta: (text: string) => void;
   onStage?: (stage: string) => void;
   onTrace?: (trace: BridgeTraceEvent) => void;
-}): Promise<{ status: ChatRunStatus; text: string; error?: Error; pageResult?: WorkbenchPageRunResult }> {
+}): Promise<{ status: ChatRunStatus; text: string; error?: Error; gitCommand?: boolean; pageResult?: WorkbenchPageRunResult }> {
   const { options } = turn;
   let text = '';
   const stopped = () => ({ status: 'canceled' as const, text: text || 'Stopped.' });
@@ -550,6 +553,20 @@ export async function runWorkbenchPageAgent({ target: rawTarget, runtime, turn, 
     signal.throwIfAborted();
     const target = parseWorkbenchPageRunTarget(rawTarget);
     if (turn.id !== target.turnId) throw new Error('This turn does not match its Page target.');
+    const command = runtime.kind === 'local' && !turn.newProject && parseProjectGitCommand(turn.message);
+    if (command) {
+      if (options.mode !== 'Build' && command.action !== 'status' && command.action !== 'history')
+        throw new Error('Chuyển sang Build để thực hiện thay đổi Git.');
+      onStage('Git…');
+      const response = await fetch('/api/projects/' + encodeURIComponent(target.projectId) + '/git', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+        body: JSON.stringify({ prompt: turn.message } satisfies ProjectGitChatRequest),
+      });
+      const data = await response.json() as ProjectGitChatResponse & { error?: string | { message?: string } };
+      if (!response.ok) throw new Error((typeof data.error === 'string' ? data.error : data.error?.message) || 'Git failed.');
+      onDelta(data.text);
+      return { status: 'succeeded', text: data.text, gitCommand: true };
+    }
     if ((runtime.kind === 'cloud') !== (options.agentId === 'api')) throw new Error('This Agent is unavailable in the selected runtime.');
     const params = { project: target.projectId };
     const prior = history.slice(-6).map(message => ({ role: message.role, content: message.content.slice(0, 1200) }));
@@ -659,6 +676,7 @@ export async function runWorkbenchPageAgent({ target: rawTarget, runtime, turn, 
     return { status: 'succeeded', text, ...(pageResult ? { pageResult } : {}) };
   } catch (error) {
     if (signal.aborted) return stopped();
-    return { status: 'failed', text, error: error instanceof Error ? error : new Error('Could not run the Agent on this Page.') };
+    return { status: 'failed', text, ...(runtime.kind === 'local' && !turn.newProject && parseProjectGitCommand(turn.message) ? { gitCommand: true } : {}),
+      error: error instanceof Error ? error : new Error('Could not run the Agent on this Page.') };
   }
 }

@@ -1,4 +1,5 @@
-import { supportsPrototypeCreation } from '@open-design/contracts';
+import { projectLocationFor, reconcileMissingFolders, renamePortableFolder, verifyProjectFolder } from '../../project-folder-sync.js';
+import { parseProjectGitCommand, supportsPrototypeCreation } from '@open-design/contracts';
 import { withCommentFileDeletion, type CommentFileDeletion } from '../../collab/comment-file-deletion.js';
 import { injectMotionSourcePlayer, isMotionVideoComposition, markMotionHostedPreview, MOTION_PREVIEW_OUTPUT_HEADER } from '@open-design/contracts/runtime/motion-source-player';
 import { createHash, randomUUID } from 'node:crypto';
@@ -141,6 +142,7 @@ import {
   getProjectLocationGitStatus,
   pullProjectLocationGit,
   pushProjectLocationGit,
+  runProjectGitCommand,
 } from '../../project-git.js';
 import { auditDesignSystemPackage } from '../../tools-connectors-cli.js';
 import { parseOrchestratorWorkspace } from '../../workspace-contract.js';
@@ -3421,9 +3423,49 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
     }
   });
 
+  async function refreshFolderNames(rows: any[], locations: Awaited<ReturnType<typeof configuredProjectLocations>>) {
+    await reconcileMissingFolders(rows, locations, (id, oldDir, dir) => {
+      const latest = getProject(db, id);
+      if (latest?.metadata?.baseDir !== oldDir) return;
+      updateProject(db, id, { name: path.basename(dir).normalize('NFC'), metadata: { ...latest.metadata, baseDir: dir } });
+      scheduleProjectManifestSync(db, PROJECTS_DIR, id);
+    });
+  }
+
+  app.post('/api/projects/:id/git', async (req, res) => {
+    try {
+      const command = typeof req.body?.prompt === 'string' && parseProjectGitCommand(req.body.prompt);
+      if (!command) return sendApiError(res, 400, 'BAD_REQUEST', 'Unknown Git command.');
+      const id = req.params.id;
+      const project = getProject(db, id);
+      if (!project || getWorkspaceProjectByProjectId(db, id))
+        return sendApiError(res, 404, 'PROJECT_NOT_FOUND', 'Local project required.');
+      const locations = await configuredProjectLocations();
+      const location = projectLocationFor(project, locations);
+      if (!location) return sendApiError(res, 400, 'BAD_REQUEST', 'Select a project in a configured Git location.');
+      await refreshFolderNames([project], locations);
+      await drainPortableProjectSync();
+      const latest = getProject(db, id);
+      if (!latest || projectLocationFor(latest, locations) !== location) throw new Error('Project location changed.');
+      const dir = latest.metadata.baseDir;
+      verifyProjectFolder(dir, id);
+      const createHome = command.action === 'pull' ? await resolveCreatedProjectHome(req) : null;
+      const result = await runProjectGitCommand(command, location.path, dir, id);
+      if (result.reload) {
+        const scan = await scanLocationsIntoDb({ db, projectsDir: PROJECTS_DIR, locations: [location],
+          refreshExisting: true, createHome, randomId });
+        if (scan.skipped.length) result.text += ' Bỏ qua ' + scan.skipped.length + ' thư mục khi đồng bộ.';
+      }
+      res.json(result);
+    } catch (error) {
+      sendApiError(res, 400, 'BAD_REQUEST', error instanceof Error ? error.message : 'Git failed.');
+    }
+  });
+
   app.get('/api/projects', async (req, res) => {
     try {
       const locations = await configuredProjectLocations();
+      await refreshFolderNames(listUnboundProjects(db, { trash: false }), locations);
       const latestRunStatuses = listLatestProjectRunStatuses(db);
       const awaitingInputProjects = listProjectsAwaitingInput(db);
       const activeRunStatuses = new Map();
@@ -5195,11 +5237,13 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
   });
 
   app.get('/api/projects/:id', async (req, res) => {
-    const project = getProject(db, req.params.id);
+    let project = getProject(db, req.params.id);
     const locations = await configuredProjectLocations();
     if (!project || !projectVisibleForLocations(project, locations))
       return sendApiError(res, 404, 'PROJECT_NOT_FOUND', 'not found');
     if (!await authorizeProjectRequest(req, res, project.id, { mode: 'read' })) return;
+    await refreshFolderNames([project], locations);
+    project = getProject(db, req.params.id) ?? project;
     // When a caller is about to *reference* this project (add it as read-only
     // context for another run), materialize its managed folder first so the
     // reference resolves to a real directory. See ensureReferencedProjectDir.
@@ -5711,7 +5755,18 @@ export function registerProjectRoutes(app: Express, ctx: RegisterProjectRoutesDe
         delete patch.uiQualityPresetEnabled;
         delete patch.mewDesignEnabled;
       }
-      const project = updateProject(db, req.params.id, patch);
+      let project;
+      if (typeof patch.name === 'string' && patch.name.trim() && patchProject.metadata?.projectLocationId
+        && projectLocationFor(patchProject, await configuredProjectLocations())) {
+        await drainPortableProjectSync();
+        const latest = getProject(db, req.params.id);
+        if (latest?.metadata?.baseDir !== patchProject.metadata.baseDir)
+          return sendApiError(res, 409, 'CONFLICT', 'Project location changed. Reload and retry.');
+        project = renamePortableFolder(latest.metadata.baseDir, latest.id, patch.name, baseDir =>
+          updateProject(db, latest.id, { ...patch, metadata: { ...(patch.metadata ?? latest.metadata), baseDir } }));
+      } else {
+        project = updateProject(db, req.params.id, patch);
+      }
       if (!project)
         return sendApiError(res, 404, 'PROJECT_NOT_FOUND', 'not found');
       scheduleProjectManifestSync(db, PROJECTS_DIR, req.params.id);

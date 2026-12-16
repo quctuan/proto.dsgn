@@ -143,6 +143,7 @@ type Panel = 'Agent' | 'Visual Edit' | 'Annotations';
 type Turn = Omit<WorkbenchTurnRequest, 'options'> & {
   options: Omit<ComposerOptions, 'agentId' | 'files'> & { agentId?: WorkbenchAgentId; files: { name: string }[] };
   response: string;
+  transientGit?: boolean;
   steps?: AgentTraceStep[];
   filesChanged?: number;
   revision?: number;
@@ -595,9 +596,13 @@ export function Workbench({
     }
   }, [isReactScreen, shouldFreezePreview, doc, frameEpoch]);
 
+  const lastSavedPreferences = useRef(revisionPreferences);
   useEffect(() => {
     if (!localLoaded || !pageShell.canManage || runState !== 'idle' || (!turns.length && !Object.keys(revisionPreferences).length)) return;
-    void saveLocalState('agent', { project: projectRef.current, history: chatHistory.current, turns, revisionPreferences }, source?.id).then(
+    // A Git result must not dirty the tree just pushed or overwrite a pulled chat.
+    if (turns.at(-1)?.transientGit && lastSavedPreferences.current === revisionPreferences) return;
+    lastSavedPreferences.current = revisionPreferences;
+    void saveLocalState('agent', { project: projectRef.current, history: chatHistory.current, turns: turns.filter(turn => !turn.transientGit), revisionPreferences }, source?.id).then(
       () => reportStorageError('Agent'),
       error => reportStorageError('Agent', error),
     );
@@ -1486,6 +1491,10 @@ export function Workbench({
           onTrace: pushTrace,
         });
         const reply = result.error?.message || result.text || (result.status === 'canceled' ? 'Stopped.' : 'No response received.');
+        if (result.gitCommand) {
+          updateTurn({ response: reply, failed: result.status !== 'succeeded', transientGit: true, respondedAt: Date.now() });
+          return;
+        }
         if (result.status !== 'succeeded') {
           updateTurn({ response: reply, failed: true, respondedAt: Date.now() });
           return;

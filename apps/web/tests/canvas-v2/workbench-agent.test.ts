@@ -170,6 +170,16 @@ describe('Workbench Page transport', () => {
     ));
   }
 
+  it('runs explicit local Git commands without generating a Page or writing from Plan mode', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ text: 'Synced' }));
+    const opts = { runtime: { kind: 'local' } as const, target, history: [], signal: new AbortController().signal, onDelta: vi.fn() };
+    const request = { ...turn, message: 'Push tất cả project lên main' };
+    expect(await runWorkbenchPageAgent({ ...opts, turn: request })).toEqual({ status: 'succeeded', text: 'Synced', gitCommand: true });
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe('/api/projects/' + target.projectId + '/git');
+    expect((await runWorkbenchPageAgent({ ...opts, turn: { ...request, options: { ...turn.options, mode: 'Plan' } } })).status).toBe('failed');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   it('posts the captured target to the local Page store and discards a candidate after cancel', async () => {
     const fetchSpy = local({ type: 'done', ok: true, status: 'succeeded', text: 'Updated', target, pageResult });
     const controller = new AbortController();

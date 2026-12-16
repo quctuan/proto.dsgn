@@ -1,6 +1,6 @@
 import type http from 'node:http';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -360,8 +360,13 @@ describe('portable self-contained project folder (HTTP routes)', () => {
     });
     expect(patchResp.status).toBe(200);
     await drainPortableProjectSync(projectId);
-    const manifest = await readProjectManifest(targetDir);
-    expect(manifest?.name).toBe('Moved And Renamed');
+    const newDir = path.join(locDir, 'Moved And Renamed');
+    expect(existsSync(targetDir)).toBe(false);
+    expect((await readProjectManifest(newDir))?.name).toBe('Moved And Renamed');
+    expect(await readFile(path.join(newDir, 'index.html'), 'utf8')).toBe('<h1>moved</h1>');
+    await rename(newDir, path.join(locDir, 'Finder'));
+    const detail = await fetch(`${baseUrl}/api/projects/${projectId}`);
+    expect(await detail.json()).toMatchObject({ project: { id: projectId, name: 'Finder' } });
 
     await fetch(`${baseUrl}/api/project-locations`, {
       method: 'PUT',

@@ -8002,6 +8002,8 @@ async function runProject(args) {
   od project import <baseDir> [--name "<title>"]
   od project import-folder <path> [--name "<title>"] [--skill <id>]
                     [--design-system <id>] [--json]
+  od project git <id> --prompt "git status" | --prompt-file <path|-> [--json]
+  od project rename <id> --name "<title>" [--json]
   od project list                         List projects.
   od project cloud --help                 Manage Cloud Workbench projects.
   od project info <id>                    Print one project.
@@ -8073,6 +8075,21 @@ Common options:
   const explicitWorkspaceHeaders = workspaceHeadersFromExplicitFlags(flags);
   const workspaceHeaders = explicitWorkspaceHeaders ?? {};
   switch (sub) {
+    case 'rename':
+    case 'git': {
+      const id = positionalArgs(rest, PROJECT_RESOURCE_STRING_FLAGS)[0];
+      const git = sub === 'git';
+      const value = git ? await readPromptFromFlags(flags) : flags.name;
+      if (!id || !value?.trim()) throw new Error('Project id and command or name required.');
+      const resp = await fetch(base + '/api/projects/' + encodeURIComponent(id) + (git ? '/git' : ''), {
+        method: git ? 'POST' : 'PATCH', headers: { ...workspaceHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify(git ? { prompt: value } : { name: value }),
+      });
+      if (!resp.ok) return structuredHttpFailure(resp);
+      const data = await resp.json();
+      console.log(flags.json ? JSON.stringify(data) : git ? data.text : data.project.name);
+      return;
+    }
     case 'list': {
       // After 0.18.0's workspace isolation, GET /api/projects is the NO-SCOPE
       // catalog: it only returns projects that were never adopted into a
