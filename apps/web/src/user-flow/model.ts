@@ -1,6 +1,7 @@
+import { arrange } from './journey';
 export const USER_FLOW_FILE = 'user-flow.json';
 
-export interface FlowScreen { id: string; label: string; width: number; height: number }
+export interface FlowScreen { id: string; label: string; width: number; height: number; file?: string; route?: string }
 export interface FlowStep {
   id: string;
   label: string;
@@ -17,6 +18,7 @@ export interface FlowBranch {
   target: string;
   label: string;
   manual?: boolean;
+  inferred?: boolean;
   labelEdited?: boolean;
 }
 export interface UserFlow {
@@ -39,7 +41,9 @@ export function screenLabel(path: string) {
 }
 
 function matchScreens(hint: string, screens: FlowScreen[]) {
-  const exactPath = screens.filter(screen => screen.id.toLowerCase() === hint.toLowerCase());
+  const exactId = screens.find(screen => screen.id === hint);
+  if (exactId) return [exactId.id];
+  const exactPath = screens.filter(screen => screen.id.toLowerCase() === hint.toLowerCase() || screen.file === hint || screen.route === hint);
   if (exactPath.length) return exactPath.map(screen => screen.id);
   if (hint.includes('/') || /\.html?$/i.test(hint)) return [];
   const name = normalize(screenLabel(hint));
@@ -100,7 +104,7 @@ export function proposeFlow(spec: string, screens: FlowScreen[], previous: UserF
   for (const { from, to, label } of links) {
     const source = findOrDefine(from)?.id;
     const target = findOrDefine(to)?.id;
-    if (!source || !target) continue;
+    if (!source || !target) throw new Error('Missing destination or source for action: ' + label);
     const pair = `${source}:${target}`;
     const ordinal = pairs.get(pair) ?? 0;
     pairs.set(pair, ordinal + 1);
@@ -115,35 +119,14 @@ export function proposeFlow(spec: string, screens: FlowScreen[], previous: UserF
     generated.push({ id: `${source}:${id}:0`, source, target: id, label: 'Continue' });
   });
 
-  const incoming = new Set(generated.filter(edge => edge.source !== edge.target).map(edge => edge.target));
-  const depths = new Map<string, number>();
-  const exits = new Map<string, string[]>();
-  for (const edge of generated) exits.set(edge.source, [...(exits.get(edge.source) ?? []), edge.target]);
-  const queue: { id: string; depth: number }[] = ids.filter(id => !incoming.has(id)).map(id => ({ id, depth: 0 }));
-  for (const id of ids) {
-    if (!queue.length) queue.push({ id, depth: 0 });
-    while (queue.length) {
-      const { id: next, depth } = queue.shift()!;
-      if (depths.has(next)) continue;
-      depths.set(next, depth);
-      for (const target of exits.get(next) ?? []) queue.push({ id: target, depth: depth + 1 });
-    }
-  }
-
-  const rows = new Map<number, number>();
   const previousSteps = new Map(previous.steps.map(step => [step.id, step]));
-  const occupied = new Set(previous.steps.filter(step => definitions.has(step.id)).map(step => `${step.position.x},${step.position.y}`));
   const steps = ids.map(id => {
     const definition = definitions.get(id)!;
     const before = previousSteps.get(id);
     const kind = definition.business ? 'business' : 'screen';
     const hint = definition.hint ?? definition.label;
     const candidates = kind === 'screen' ? matchScreens(hint, screens) : [];
-    const depth = depths.get(id) ?? 0;
-    let row = rows.get(depth) ?? 0;
-    while (occupied.has(`${depth * 338},${row * 226}`)) row += 1;
-    const position = before?.position ?? { x: depth * 338, y: row * 226 };
-    if (!before) rows.set(depth, row + 1);
+    const position = before?.position ?? { x: 0, y: 0 };
     return {
       id, label: before?.manual?.label ? before.label : definition.label, hint, kind, candidates, position,
       screenId: before?.manual?.screen && kind === 'screen' ? before.screenId : candidates.length === 1 ? candidates[0]! : null,
@@ -156,7 +139,8 @@ export function proposeFlow(spec: string, screens: FlowScreen[], previous: UserF
     return original?.labelEdited ? { ...edge, label: original.label, labelEdited: true } : edge;
   });
   branches.push(...previous.branches.filter(edge => edge.manual && definitions.has(edge.source) && definitions.has(edge.target)));
-  return { ...previous, spec, steps, branches };
+  if (branches.length > 240) throw new Error('A flow can have up to 240 connections.');
+  return arrange({ ...previous, removedBranches: [...previous.removedBranches], spec, steps, branches }, steps.filter(step => previousSteps.has(step.id)));
 }
 
 export function flowChanges(before: UserFlow, after: UserFlow) {

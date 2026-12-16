@@ -1,3 +1,5 @@
+import { arrange, journey, route, stateOf } from '../../src/user-flow/journey';
+import { reviewSources } from '../../src/user-flow/source-review';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { flowChanges, proposeFlow, readUserFlow, screenLabel } from '../../src/user-flow/model';
@@ -55,5 +57,49 @@ describe('User Flow generation', () => {
     expect(flow.branches).toHaveLength(2);
     expect(flow.steps[2]?.screenId).toBe('checkout.html');
     expect(() => readUserFlow(JSON.stringify({ ...flow, branches: [{ id: 'broken', source: 'cart', target: 'missing', label: 'Next' }] }))).toThrow('Invalid flow file');
+  });
+});
+
+
+describe('Journey review', () => {
+  it('keeps checkout horizontal and hides only paths owned by the folded connection', () => {
+    const flow = proposeFlow(spec, screens);
+    const branch = flow.branches.find(e => e.target === 'failed')!;
+    const graph = journey(flow, new Set([branch.id]));
+    expect([...graph.visible]).toEqual(['cart', 'delivery', 'checkout', 'confirmed', 'reserve', 'status']);
+    expect(flow.steps.filter(s => s.position.y > 0).map(s => s.id)).toEqual(['failed', 'support']);
+    expect(arrange(flow)).toEqual(flow);
+    expect(arrange(flow, proposeFlow('1. Old screen', []).steps)).toEqual(flow);
+  });
+  it('keeps shared destinations visible and terminates on cycles', () => {
+    const flow = proposeFlow('A -> Error : Fail\nA -> B : OK\nB -> C\nError -> C\nC -> A', []);
+    const graph = journey(flow, new Set(['a:error:0']));
+    expect([...graph.visible]).toEqual(['a', 'b', 'c']);
+    expect(graph.primary.has('a:b:0')).toBe(true);
+    expect(stateOf('Thanh toán thất bại')).toBe('Error');
+    expect(stateOf('Thử lại')).toBe('Retry');
+    expect(stateOf('Đang tải')).toBe('Loading');
+  });
+  it('routes around intermediate nodes and separates duplicate connections', () => {
+    const boxes = [{ x: 460, y: 0, width: 244, height: 250 }];
+    expect(route(244, 125, 920, 125, boxes, 0).y).toBeGreaterThan(260);
+    expect(route(244, 125, 460, 125, [], 0).y).not.toBe(route(244, 125, 460, 125, [], 1).y);
+  });
+  it('recognizes literal React navigation, flags unresolved actions and ignores removed links', () => {
+    const base = proposeFlow('## Checkout', screens);
+    const files = { 'checkout.html': '<button onClick={() => navigate("delivery.html")}>Change address</button><a href="unknown.html">Help</a>' };
+    const result = reviewSources(base, screens, files);
+    expect(result.flow.branches[0]?.label).toBe('Change address');
+    expect(result.notes).toEqual(['Checkout · Help → unknown.html']);
+    expect(reviewSources({ ...base, removedBranches: [result.flow.branches[0]!.id] }, screens, files).flow.branches).toHaveLength(0);
+  });
+  it('proposes literal links without running markup or inventing dynamic targets', () => {
+    const base = proposeFlow('## Checkout', screens);
+    const result = reviewSources(base, screens, {
+      'checkout.html': '<a href="./payment-failed.html">Declined</a><button>Pay</button><script>document.write(\'<a href="delivery.html">Fake</a>\')</script>',
+    });
+    expect(result.flow.branches).toMatchObject([{ label: 'Declined', inferred: true }]);
+    expect(result.notes).toEqual(['Checkout · Pay → Destination unverified']);
+    expect(base.steps).toHaveLength(1);
   });
 });

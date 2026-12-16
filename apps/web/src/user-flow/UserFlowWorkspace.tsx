@@ -1,7 +1,13 @@
+import { FlowOverview } from './FlowOverview';
+import { arrange, journey, route, stateOf } from './journey';
+import { reviewSources } from './source-review';
+import { CheckCircleIcon } from '@phosphor-icons/react/dist/ssr/CheckCircle';
+import { WarningCircleIcon } from '@phosphor-icons/react/dist/ssr/WarningCircle';
+import { ArrowClockwiseIcon } from '@phosphor-icons/react/dist/ssr/ArrowClockwise';
 import { useEffect, useMemo, useRef, useState, createContext, useContext } from 'react';
 import {
   Background, Handle, MarkerType, Position, ReactFlow,
-  type Connection, type Edge, type EdgeProps, type Node, type NodeChange, type NodeProps, type NodePositionChange, type ReactFlowInstance,
+  type Connection, type EdgeProps, type Node, type NodeChange, type NodeProps, type NodePositionChange, type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { ArrowUpRightIcon as ArrowUpRight } from '@phosphor-icons/react/dist/ssr/ArrowUpRight';
@@ -37,6 +43,7 @@ interface Props {
 export interface UserFlowPageAdapter extends WorkbenchPageDocumentBinding {
   sourceFiles: Readonly<Record<string, string>>;
   openAgent?: () => void;
+  analyze?: (spec: string) => void;
 }
 
 function readPageFlow(projectId: string, raw: string, screens: FlowScreen[]): UserFlow {
@@ -61,7 +68,7 @@ function readPageFlow(projectId: string, raw: string, screens: FlowScreen[]): Us
   return readUserFlow(raw);
 }
 
-type StepNode = Node<{ step: FlowStep }, 'step'>;
+type StepNode = Node<{ step: FlowStep; options: FlowBranch[]; decision: boolean; folded: Set<string>; toggle: (id: string) => void }, 'step'>;
 const thumbnailWidth = 218;
 const thumbnailHeight = 128;
 const ScreenContext = createContext<{
@@ -76,7 +83,7 @@ function resolveStepScreen(step: FlowStep, screens: readonly FlowScreen[]): Flow
     ?? (step.kind === 'screen' ? screens.find(item => item.id === step.id) : undefined);
 }
 
-function ScreenThumbnail({ screen }: { screen: FlowScreen }) {
+function ScreenThumbnail({ screen, large = false }: { screen: FlowScreen; large?: boolean }) {
   const { openScreen, renderThumbnail, renderAsyncThumbnail } = useContext(ScreenContext)!;
   const syncHtml = useMemo(() => renderThumbnail(screen), [renderThumbnail, screen]);
   const [asyncHtml, setAsyncHtml] = useState<string | null>(null);
@@ -94,8 +101,16 @@ function ScreenThumbnail({ screen }: { screen: FlowScreen }) {
   }, [syncHtml, renderAsyncThumbnail, screen]);
   const html = syncHtml || asyncHtml;
   const isScripted = !syncHtml && Boolean(asyncHtml);
-  const scale = Math.min(thumbnailWidth / screen.width, thumbnailHeight / screen.height);
-  return <div className={styles.thumbnail}>
+  const [size, setSize] = useState({ width: thumbnailWidth, height: thumbnailHeight });
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!large || !frame.current) return;
+    const observer = new ResizeObserver(([entry]) => { if (entry) setSize(entry.contentRect); });
+    observer.observe(frame.current);
+    return () => observer.disconnect();
+  }, [large]);
+  const scale = Math.min(size.width / screen.width, size.height / screen.height);
+  return <div ref={frame} className={styles.thumbnail}>
     {html ? <iframe
       title={`${screen.label} thumbnail`} srcDoc={html} sandbox={isScripted ? 'allow-scripts' : ''} referrerPolicy="no-referrer" tabIndex={-1} aria-hidden="true"
       style={{ width: screen.width, height: screen.height, transform: `scale(${scale})` }}
@@ -107,7 +122,7 @@ function ScreenThumbnail({ screen }: { screen: FlowScreen }) {
   </div>;
 }
 
-function StepCard({ data: { step }, selected }: NodeProps<StepNode>) {
+function StepCard({ data: { step, options, decision, folded, toggle }, selected }: NodeProps<StepNode>) {
   const { screens } = useContext(ScreenContext)!;
   const screen = resolveStepScreen(step, screens);
   const subtitle = step.kind === 'business'
@@ -117,20 +132,23 @@ function StepCard({ data: { step }, selected }: NodeProps<StepNode>) {
       : step.candidates.length > 1
         ? 'Select matching screen'
         : 'Unlinked screen';
+  const state = stateOf(step.label) || (decision ? 'Decision' : '');
+  const StateIcon = state === 'Error' ? WarningCircleIcon : state === 'Success' ? CheckCircleIcon
+    : state === 'Retry' ? ArrowClockwiseIcon : decision || step.kind === 'business' ? GitBranch : Layers;
   const footerStatus = step.kind === 'business'
     ? 'Status: Logic branch'
     : screen
       ? `Status: Ready · ${screen.width}×${screen.height}`
       : 'Status: Needs design';
   return (
-    <article className={styles.step} data-selected={selected} data-kind={step.kind}>
+    <article className={styles.step} data-selected={selected} data-kind={step.kind} data-state={state}>
       <Handle type="target" position={Position.Left} />
       <header className={`${styles.stepHeader} flow-step-drag`}>
         <div className={styles.stepTitleRow}>
-          {step.kind === 'business' ? <GitBranch size={14} aria-hidden="true" /> : <Layers size={14} aria-hidden="true" />}
+          <StateIcon size={15} aria-hidden="true" />
           <strong>{step.label}</strong>
         </div>
-        <small data-status={!screen && step.kind === 'screen' ? 'missing' : undefined}>{subtitle}</small>
+        <small data-status={!screen && step.kind === 'screen' ? 'missing' : undefined}>{state && state + ' · '}{subtitle}</small>
       </header>
       <div className={styles.stepContent}>
         {screen ? (
@@ -142,7 +160,11 @@ function StepCard({ data: { step }, selected }: NodeProps<StepNode>) {
         )}
       </div>
       <footer className={styles.stepFooter}>
-        <span>{footerStatus}</span>
+        <span>{options.length ? null : footerStatus}</span>
+        {options.map(edge => <button type="button" className="nodrag nopan" key={edge.id}
+          aria-expanded={!folded.has(edge.id)} title={edge.label} onClick={event => { event.stopPropagation(); toggle(edge.id); }}>
+          {folded.has(edge.id) ? <Plus size={12} /> : <Minus size={12} />}<span>{edge.label || 'Branch'}</span>
+        </button>)}
       </footer>
       <Handle type="source" position={Position.Right} />
     </article>
@@ -150,7 +172,7 @@ function StepCard({ data: { step }, selected }: NodeProps<StepNode>) {
 }
 
 function FlowCanvasEdge({
-  id,
+  id, data, markerEnd,
   sourceX,
   sourceY,
   targetX,
@@ -158,34 +180,16 @@ function FlowCanvasEdge({
   label,
   selected,
 }: EdgeProps) {
-  const labelText = typeof label === 'string' ? label.trim() : '';
-  const isReturn = sourceX > targetX - 16;
-  const secondary = isReturn || /error|fail|cancel|back|reject|decline|retry|no\b/i.test(labelText);
-
-  let edgePath: string;
-  let labelX: number;
-  let labelY: number;
-
-  if (isReturn) {
-    const dropY = Math.max(sourceY, targetY) + 155;
-    const outX = sourceX + 36;
-    const inX = targetX - 36;
-    edgePath = `M ${sourceX} ${sourceY} C ${outX} ${sourceY}, ${outX} ${dropY}, ${sourceX - 24} ${dropY} L ${targetX + 24} ${dropY} C ${inX} ${dropY}, ${inX} ${targetY}, ${targetX} ${targetY}`;
-    labelX = (sourceX + targetX) / 2;
-    labelY = dropY;
-  } else {
-    const span = Math.max(24, targetX - sourceX);
-    const dx = Math.min(84, Math.max(28, span * 0.45));
-    edgePath = `M ${sourceX} ${sourceY} C ${sourceX + dx} ${sourceY}, ${targetX - dx} ${targetY}, ${targetX} ${targetY}`;
-    labelX = (sourceX + targetX) / 2;
-    labelY = (sourceY + targetY) / 2 - (span < 110 ? 16 : 0);
-  }
-
+  const labelText = typeof label === 'string' && label.trim() ? label.trim() : 'Continue';
+  const { boxes, lane, secondary, state, inferred } = data as {
+    boxes: import('./journey').Box[]; lane: number; secondary: boolean; state: string; inferred: boolean;
+  };
+  const { path: edgePath, x: labelX, y: labelY } = route(sourceX, sourceY, targetX, targetY, boxes, lane);
   const displayLabel = labelText.length > 22 ? `${labelText.slice(0, 21)}…` : labelText;
   const pillWidth = Math.min(156, Math.max(46, displayLabel.length * 6.4 + 18));
 
   return (
-    <g className={styles.canvasEdge} data-selected={selected || undefined} data-secondary={secondary || undefined}>
+    <g data-state={state} className={styles.canvasEdge} data-selected={selected || undefined} data-secondary={secondary || undefined}>
       <path
         id={id}
         d={edgePath}
@@ -195,7 +199,7 @@ function FlowCanvasEdge({
       <path
         d={edgePath}
         fill="none"
-        className={styles.edgePath}
+        markerEnd={markerEnd} className={styles.edgePath}
         strokeDasharray={secondary ? '5 5' : undefined}
       />
       {!secondary && (
@@ -205,6 +209,8 @@ function FlowCanvasEdge({
       )}
       {displayLabel && (
         <g transform={`translate(${labelX}, ${labelY})`}>
+          <title>{labelText}</title>
+          {inferred && <text y={-17} textAnchor="middle" className={styles.edgeLabelText}>Needs review</text>}
           <rect
             x={-pillWidth / 2}
             y={-11}
@@ -261,6 +267,12 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
   const [specFile, setSpecFile] = useState('');
   const [loadingSpec, setLoadingSpec] = useState(false);
   const [specError, setSpecError] = useState('');
+  const [folded, setFolded] = useState(new Set<string>());
+  const [inspect, setInspect] = useState<FlowScreen>();
+  const [scan, setScan] = useState(false);
+  const [notes, setNotes] = useState<string[]>([]);
+  const preview = useRef<HTMLDialogElement>(null);
+  const [excluded, setExcluded] = useState(new Set<string>());
   const [proposal, setProposal] = useState<UserFlow>();
   const [nextTarget, setNextTarget] = useState('');
   const [nextLabel, setNextLabel] = useState('');
@@ -283,7 +295,9 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
   const context = useMemo(() => ({ screens, openScreen, renderThumbnail, renderAsyncThumbnail }), [screens, openScreen, renderThumbnail, renderAsyncThumbnail]);
   const selectedStep = selection?.type === 'step' ? flow.steps.find(step => step.id === selection.id) : undefined;
   const selectedBranch = selection?.type === 'branch' ? flow.branches.find(branch => branch.id === selection.id) : undefined;
-  const changes = useMemo(() => proposal ? flowChanges(flow, proposal) : [], [flow, proposal]);
+  const changes = useMemo(() => proposal ? flowChanges(flow, {
+    ...proposal, branches: proposal.branches.filter(edge => !excluded.has(edge.id)),
+  }) : [], [flow, proposal, excluded]);
 
   useEffect(() => {
     if (pageAdapter || !active || ready) return;
@@ -317,6 +331,7 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
   }
 
   function hydratePageFlow(raw: string | undefined) {
+    setFolded(new Set());
     baseline.current = raw;
     viewportControlUsed.current = false;
     setNotice('');
@@ -456,17 +471,25 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
   useWorkbenchPageDraft(pageAdapter, { dirty, saving, save, discard });
 
   function apply(next: UserFlow) {
+    setFolded(new Set());
     edit(previous => ({ ...next, viewport: previous.viewport }));
+    requestAnimationFrame(() => void flowInstance.current?.fitView({ padding: .2, maxZoom: 1 }));
     setSelection(undefined);
     setProposal(undefined);
   }
 
   function generate() {
     try {
-      const next = proposeFlow(spec, screens, flow);
+      const base = spec.trim() ? proposeFlow(spec, screens, flow) : flow;
+      const review = scan && pageAdapter ? reviewSources(base, screens, pageAdapter.sourceFiles) : { flow: base, notes: [] };
+      const next = review.flow;
+      if (!next.steps.length) throw new Error('No linked screens found. Add a spec or use Agent for dynamic navigation.');
+      setNotes([...review.notes, ...next.steps.filter(step => step.kind === 'screen' && !resolveStepScreen(step, screens))
+        .map(step => step.label + (step.candidates.length > 1 ? ' · Choose a matching screen' : ' · Missing screen'))]);
       setSpecError('');
       specDialog.current?.close();
-      if (flow.steps.length) {
+      if (flow.steps.length || scan || next.steps.some(step => step.kind === 'screen' && !resolveStepScreen(step, screens))) {
+        setExcluded(new Set());
         setProposal(next);
         reviewDialog.current?.showModal();
       } else {
@@ -526,15 +549,45 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
     setSelection({ type: 'step', id });
   }
 
-  const nodes = useMemo<StepNode[]>(() => effectiveFlow.steps.map(step => ({
-    id: step.id, type: 'step', data: { step }, position: step.position, dragHandle: '.flow-step-drag',
-    selected: effectiveSelectedStep?.id === step.id, ariaLabel: step.label, measured: measurements[step.id],
-  })), [effectiveFlow.steps, effectiveSelectedStep?.id, measurements]);
-  const edges = useMemo<Edge[]>(() => effectiveFlow.branches.map(branch => ({
-    ...branch, type: 'canvas', selected: effectiveSelectedBranch?.id === branch.id,
-    interactionWidth: 22, markerEnd: { type: MarkerType.ArrowClosed, color: "var(--flow-edge)" },
-    ariaLabel: branch.label,
-  })), [effectiveFlow.branches, effectiveSelectedBranch?.id]);
+  const graph = useMemo(() => journey(effectiveFlow, folded), [effectiveFlow, folded]);
+  const nodes = useMemo<StepNode[]>(() => effectiveFlow.steps.filter(step => graph.visible.has(step.id)).map(step => {
+    const exits = graph.exits.get(step.id) ?? [];
+    return {
+      id: step.id, type: 'step', data: { step, folded, decision: exits.length > 1,
+        options: exits.length > 1 ? exits.filter(edge => !graph.primary.has(edge.id)) : [], toggle(id) {
+          setSelection(undefined);
+          setFolded(prior => {
+            const next = new Set(prior);
+            if (next.has(id)) next.delete(id); else next.add(id);
+            return next;
+          });
+        } }, position: step.position, dragHandle: '.flow-step-drag',
+      selected: effectiveSelectedStep?.id === step.id, ariaLabel: step.label, measured: measurements[step.id],
+    };
+  }), [effectiveFlow.steps, graph, folded, effectiveSelectedStep?.id, measurements]);
+  const boxes = useMemo(() => nodes.map(n => ({ ...n.position, width: n.measured?.width ?? 244, height: n.measured?.height ?? 250 })), [nodes]);
+  const edges = useMemo(() => {
+    const positions = new Map(nodes.map((n, i) => [n.id, boxes[i]!]));
+    const lanes = new Map<string, number>();
+    return graph.branches.map(branch => {
+      const a = positions.get(branch.source)!, b = positions.get(branch.target)!;
+      const key = a.x >= b.x ? 'return:' + (a.y + b.y) : [a.x, b.x, a.y + b.y].join(':');
+      const lane = lanes.get(key) ?? 0;
+      lanes.set(key, lane + 1);
+      const path = route(a.x + a.width, a.y + a.height / 2, b.x, b.y + b.height / 2, boxes, lane).path;
+      const state = stateOf(branch.label) || stateOf(nodes.find(node => node.id === branch.target)?.data.step.label ?? '');
+      return { ...branch, type: 'canvas', selected: effectiveSelectedBranch?.id === branch.id,
+        data: { boxes, lane, path, secondary: !graph.primary.has(branch.id), state, inferred: branch.inferred },
+        interactionWidth: 22, markerEnd: { type: MarkerType.ArrowClosed, color: "var(--flow-edge)" },
+        ariaLabel: branch.label };
+    });
+  }, [graph, boxes, nodes, effectiveSelectedBranch?.id]);
+  function enlarge(step: FlowStep) {
+    const screen = resolveStepScreen(step, screens);
+    if (!screen) return;
+    setInspect(screen);
+    preview.current?.showModal();
+  }
   function validConnection(connection: Pick<Connection, 'source' | 'target'>) {
     return connection.source !== connection.target && !effectiveFlow.branches.some(edge => edge.source === connection.source && edge.target === connection.target);
   }
@@ -542,6 +595,9 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
     <header className={styles.toolbar}>
       <div className={styles.identity}><GitBranch size={19} aria-hidden="true" /><div><h2>User Flow</h2>{nodes.length > 0 && <span>{nodes.length} steps · {edges.length} connections</span>}</div></div>
       <div className={styles.toolbarActions}>
+        {!readOnly && nodes.length > 1 && <button type="button" disabled={saving || unreadableFlow} onClick={() => {
+          apply(arrange(effectiveFlow));
+        }}>Auto layout</button>}
         {dirty && <span className={styles.unsaved}>Unsaved changes</span>}
         {pageAdapter && error && dirty && <button type="button" disabled={saving} onClick={discard}>Discard changes</button>}
         {!readOnly && <button ref={buttonRef} type="button" disabled={!ready || saving || unreadableFlow} onClick={() => {
@@ -572,6 +628,7 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
               setZoomLevel(instance.getViewport().zoom);
             }}
             onMove={(_, viewport) => setZoomLevel(viewport.zoom)}
+            onNodeDoubleClick={(_, node) => enlarge(node.data.step)}
             onNodesChange={moveNodes}
             onEdgesChange={changes => {
               for (const change of changes) {
@@ -594,6 +651,7 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
             defaultViewport={flow.viewport} fitView={!flow.viewport} fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
             minZoom={0.1} maxZoom={2} multiSelectionKeyCode={null} onlyRenderVisibleElements
           >
+            <FlowOverview boxes={boxes} paths={edges.map(edge => edge.data.path)} />
             <Background gap={22} size={1.3} color="var(--flow-grid)" />
           </ReactFlow>
           <div className={styles.zoom} role="group" aria-label="Zoom controls">
@@ -671,6 +729,7 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
       {!readOnly && (effectiveSelectedStep || effectiveSelectedBranch) && <aside className={styles.inspector} aria-label="Flow properties">
         <div className={styles.inspectorTitle}><h3>{effectiveSelectedStep ? 'Step' : 'Connection'}</h3><button type="button" onClick={() => setSelection(undefined)}>Close</button></div>
         {effectiveSelectedStep && <div className={styles.fields}>
+          {resolveStepScreen(effectiveSelectedStep, screens) && <button type="button" onClick={() => enlarge(effectiveSelectedStep)}>Enlarge screen</button>}
           <label>Step label<input key={effectiveSelectedStep.id} defaultValue={effectiveSelectedStep.label} maxLength={120} onBlur={event => {
             const label = event.currentTarget.value.trim() || effectiveSelectedStep.label;
             event.currentTarget.value = label;
@@ -694,6 +753,10 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
           </form>
         </div>}
         {effectiveSelectedBranch && <div className={styles.fields}>
+          {effectiveSelectedBranch.inferred && <button type="button" onClick={() => edit(previous => ({
+            ...previous, branches: previous.branches.map(edge => edge.id === effectiveSelectedBranch.id
+              ? { ...edge, inferred: false, manual: true } : edge),
+          }))}>Confirm suggested connection</button>}
           <p>{effectiveFlow.steps.find(step => step.id === effectiveSelectedBranch.source)?.label} → {effectiveFlow.steps.find(step => step.id === effectiveSelectedBranch.target)?.label}</p>
           <label>Connection label<input key={effectiveSelectedBranch.id} defaultValue={effectiveSelectedBranch.label} maxLength={120} onBlur={event => {
             const label = event.currentTarget.value.trim() || effectiveSelectedBranch.label;
@@ -704,6 +767,10 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
         </div>}
       </aside>}
     </div>
+    <dialog ref={preview} className={styles.dialog + ' ' + styles.large} aria-label="Screen preview" onClose={() => setInspect(undefined)}>
+      <div className={styles.inspectorTitle}><h3>{inspect?.label}</h3><button type="button" onClick={() => preview.current?.close()}>Close</button></div>
+      {inspect && <ScreenContext.Provider value={context}><ScreenThumbnail screen={inspect} large /></ScreenContext.Provider>}
+    </dialog>
     <dialog ref={specDialog} className={styles.dialog} aria-labelledby="user-flow-spec-title" onClose={() => {
       specRequest.current++;
       setLoadingSpec(false);
@@ -715,16 +782,38 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
           .filter(name => /\.(?:md|txt)$/i.test(name)).map(name => <option key={name}>{name}</option>)}</select></label>
         <label>Spec<textarea autoFocus disabled={loadingSpec} value={spec} onChange={event => setSpec(event.target.value)} rows={10} maxLength={30000} placeholder={'## Checkout\nCheckout -> Order confirmed : Payment accepted\nCheckout -> Payment failed : Card declined'} aria-describedby="user-flow-spec-help" /></label>
         <p id="user-flow-spec-help">Use headings or a numbered list for steps. Write branches as <code>Step → Next step : Condition</code>. Use <code>Screen: path.html</code> for a specific state or <code>Type: business</code> for a step without UI.</p>
+        {pageAdapter && <label className={styles.check}><input type="checkbox" checked={scan} onChange={event => setScan(event.target.checked)} />Check prototype links and missing destinations</label>}
+        {pageAdapter?.analyze && <button type="button" disabled={loadingSpec || dirty} onClick={() => {
+          specDialog.current?.close();
+          pageAdapter.analyze?.(spec);
+        }}>Analyze with Agent</button>}
         {specError && <p role="alert" className={styles.danger}>{specError}</p>}
-        <div className={styles.dialogActions}><button type="button" onClick={() => specDialog.current?.close()}>Cancel</button><button className={styles.primary} disabled={loadingSpec || !spec.trim()} type="submit">{loadingSpec ? 'Loading spec…' : 'Generate'}</button></div>
+        <div className={styles.dialogActions}><button type="button" onClick={() => specDialog.current?.close()}>Cancel</button><button className={styles.primary} disabled={loadingSpec || (!scan && !spec.trim())} type="submit">{loadingSpec ? 'Loading spec…' : 'Generate'}</button></div>
       </form>
     </dialog>
     <dialog ref={reviewDialog} className={styles.dialog} aria-labelledby="user-flow-review-title" onClose={() => { setProposal(undefined); buttonRef.current?.focus(); }}>
       <div className={styles.fields}>
         <h3 id="user-flow-review-title">Review flow changes</h3>
+        {notes.length > 0 && <details open><summary>Needs review ({notes.length})</summary><ul className={styles.changes}>{notes.map((note, i) => <li key={i}>{note}</li>)}</ul></details>}
+        {proposal?.branches.some(edge => edge.inferred) && <fieldset className={styles.suggestions}><legend>Suggested connections</legend>
+          {proposal.branches.filter(edge => edge.inferred).map(edge => <label key={edge.id} className={styles.check}>
+            <input type="checkbox" checked={!excluded.has(edge.id)} onChange={event => {
+              const checked = event.target.checked;
+              setExcluded(previous => {
+                const next = new Set(previous);
+                if (checked) next.delete(edge.id); else next.add(edge.id);
+                return next;
+              });
+            }} />{proposal.steps.find(step => step.id === edge.source)?.label} → {proposal.steps.find(step => step.id === edge.target)?.label} · {edge.label}
+          </label>)}
+        </fieldset>}
         {changes.length ? <ul className={styles.changes}>{changes.map((change, index) => <li key={index}>{change}</li>)}</ul> : <p>No steps or connections changed. Apply to keep the updated spec.</p>}
         <div className={styles.dialogActions}><button type="button" onClick={() => reviewDialog.current?.close()}>Cancel</button><button type="button" className={styles.primary} onClick={() => {
-          if (proposal) apply(proposal);
+          if (proposal) {
+            const accepted = { ...proposal, branches: proposal.branches.filter(edge => !excluded.has(edge.id)).map(edge =>
+              edge.inferred ? { id: edge.id, source: edge.source, target: edge.target, label: edge.label, manual: true } : edge) };
+            apply(arrange(accepted, flow.steps));
+          }
           reviewDialog.current?.close();
         }}>Apply changes</button></div>
       </div>

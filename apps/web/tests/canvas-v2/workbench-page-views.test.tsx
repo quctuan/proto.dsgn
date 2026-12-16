@@ -9,6 +9,9 @@ import type { WorkbenchPageDraft } from '../../app/_workbench/workbench-pages-cl
 import { UserFlowWorkspace, type UserFlowPageAdapter } from '../../src/user-flow/UserFlowWorkspace';
 
 vi.mock('@xyflow/react', () => ({
+  useViewport: () => ({ x: 0, y: 0, zoom: 1 }),
+  useReactFlow: () => ({ setCenter: vi.fn() }),
+  useStore: () => 800,
   Background: () => null,
   Controls: () => null,
   Handle: () => null,

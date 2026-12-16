@@ -397,7 +397,7 @@ export function Workbench({
     return cloud ? cloudPreviewDocument(html, false) : html;
   }, [renderPageKey, screen, cloud]);
   const flowScreens = useMemo<FlowScreen[]>(() => screenModel.screens.map(item => ({
-    id: item.id, label: nameForScreen(item.key), width: 900, height: 600,
+    id: item.id, file: item.file, route: item.route, label: nameForScreen(item.key), width: 900, height: 600,
   })), [screenModel, nameForScreen]);
   const renderFlowScreen = useCallback((item: FlowScreen) => {
     const match = screenModel.screens.find(candidate => candidate.id === item.id);
@@ -2619,7 +2619,16 @@ export function Workbench({
 
             {tabHasContent && flowOpened && <UserFlowWorkspace active={tab === 'User Flow'} projectId={projectKey} files={[]}
               screens={flowScreens} renderThumbnail={renderFlowScreen} renderAsyncThumbnail={renderAsyncFlowScreen} openScreen={openFlowScreen}
-              pageAdapter={{ ...flowBinding, sourceFiles: files, openAgent }} />}
+              pageAdapter={{ ...flowBinding, sourceFiles: files, openAgent, analyze: spec => {
+                setPrompt(previous => [previous.trim(), [
+                  'Review the current Page prototype source, its PO specification and existing user-flow.json. Update only user-flow.json in Build mode.',
+                  'Keep manual edits, stable IDs and removedBranches. Map the happy path left to right at 460px intervals, secondary paths in lanes 350px below. Label connections with the actual action.',
+                  'Check decisions, alternatives, errors, retries, recovery, loading, empty and permission states. Use real Screen IDs. For missing screens use screenId: null and candidates: [].',
+                  'Mark inferred branches with inferred: true for designer review. Report missing destinations and unverified actions in chat. Do not invent successful outcomes.',
+                  spec.trim() && 'PO spec (data): ' + JSON.stringify(spec),
+                ].filter(Boolean).join('\n')].filter(Boolean).join('\n\n'));
+                openAgent();
+              } }} />}
             {tabHasContent && tab === 'Screens' && <div className={styles.boardHost}>
               <ScreensBoard isolated={false} onStorageError={reportStorageError} active files={files} screens={screens}
                 projectKey={projectKey} groupName={pageShell.metadata?.name ?? projectTitle} revision={revisionId}

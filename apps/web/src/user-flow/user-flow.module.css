@@ -296,3 +296,46 @@
   .inspector { position: absolute; inset: auto 0 0 auto; max-height: 55%; width: min(220px, 75%); border-top: 1px solid var(--flow-border); }
   .unsaved { display: none; }
 }
+
+.overview {
+  position: absolute;
+  /* Page switcher sits 13px from the bottom and is 40px tall. */
+  bottom: calc(13px + 40px + 12px);
+  left: 12px;
+  z-index: 5;
+  width: clamp(124px, 22%, 212px);
+  aspect-ratio: 1.8;
+  padding: 12px;
+  box-sizing: border-box;
+  border-radius: 20px;
+  border: 1px solid var(--flow-border);
+  color: var(--flow-muted);
+  background: var(--flow-surface);
+  box-shadow: 0 4px 16px #0002;
+  cursor: grab;
+  touch-action: none;
+  pointer-events: auto;
+}
+.overview:active { cursor: grabbing; }
+.overview:focus-visible { outline: 2px solid var(--flow-accent); }
+.stepContent { min-height: 146px; box-sizing: border-box; }
+.stepDescription { max-height: 122px; overflow: auto; }
+.stepFooter { display: flex; align-items: center; height: 48px; box-sizing: border-box; gap: 4px; overflow-x: auto; }
+.stepFooter > span:empty { display: none; }
+.workspace .stepFooter button { min-height: 28px; font-size: 11px; padding: 3px 7px; flex: none; }
+.stepFooter button span { max-width: 166px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step[data-state='Error'] .stepTitleRow svg { color: var(--ui-destructive, #ef7676); }
+.step[data-state='Success'] .stepTitleRow svg { color: var(--ui-success, #58bd8a); }
+.canvasEdge[data-state='Error']:not([data-selected]) .edgePath { stroke: var(--ui-destructive, #ef7676); }
+.canvasEdge[data-state='Success']:not([data-selected]) .edgePath { stroke: var(--ui-success, #58bd8a); }
+.canvasEdge[data-state='Retry'] .edgePath { stroke-dasharray: 4 4; }
+.fields .check { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.fields .check input { width: 16px; height: 16px; min-height: 0; flex: none; accent-color: var(--flow-text); }
+.suggestions { display: grid; gap: 8px; border: 1px solid var(--flow-border); border-radius: 8px; max-height: 26dvh; overflow: auto; min-width: 0; }
+.dialog.large { width: min(94vw, 1180px); }
+.large .thumbnail { width: 100%; height: 78dvh; margin-top: 12px; }
+.workspace .thumbnail button.openScreen { inset: auto 0 0 auto; width: 38px; height: 38px; }
+.canvas { container-type: inline-size; }
+@container (max-width: 400px) {
+  .overview { width: 108px; padding: 6px; border-radius: 12px; }
+}
