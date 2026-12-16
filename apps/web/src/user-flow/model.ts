@@ -1,7 +1,7 @@
 import { arrange } from './journey';
 export const USER_FLOW_FILE = 'user-flow.json';
 
-export interface FlowScreen { id: string; label: string; width: number; height: number; file?: string; route?: string }
+export interface FlowScreen { id: string; label: string; width: number; height: number; file?: string; route?: string; scripted?: boolean }
 export interface FlowStep {
   id: string;
   label: string;
@@ -140,7 +140,7 @@ export function proposeFlow(spec: string, screens: FlowScreen[], previous: UserF
   });
   branches.push(...previous.branches.filter(edge => edge.manual && definitions.has(edge.source) && definitions.has(edge.target)));
   if (branches.length > 240) throw new Error('A flow can have up to 240 connections.');
-  return arrange({ ...previous, removedBranches: [...previous.removedBranches], spec, steps, branches }, steps.filter(step => previousSteps.has(step.id)));
+  return arrange({ ...previous, removedBranches: [...previous.removedBranches], spec, steps, branches }, steps.filter(step => previousSteps.has(step.id)), screens);
 }
 
 export function flowChanges(before: UserFlow, after: UserFlow) {

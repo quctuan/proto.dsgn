@@ -1,5 +1,5 @@
 import { FlowOverview } from './FlowOverview';
-import { arrange, journey, route, stateOf } from './journey';
+import { arrange, journey, route, stateOf, thumbnailScale } from './journey';
 import { reviewSources } from './source-review';
 import { CheckCircleIcon } from '@phosphor-icons/react/dist/ssr/CheckCircle';
 import { WarningCircleIcon } from '@phosphor-icons/react/dist/ssr/WarningCircle';
@@ -69,8 +69,7 @@ function readPageFlow(projectId: string, raw: string, screens: FlowScreen[]): Us
 }
 
 type StepNode = Node<{ step: FlowStep; options: FlowBranch[]; decision: boolean; folded: Set<string>; toggle: (id: string) => void }, 'step'>;
-const thumbnailWidth = 218;
-const thumbnailHeight = 128;
+
 const ScreenContext = createContext<{
   screens: FlowScreen[];
   openScreen: Props['openScreen'];
@@ -100,8 +99,9 @@ function ScreenThumbnail({ screen, large = false }: { screen: FlowScreen; large?
     return () => { active = false; };
   }, [syncHtml, renderAsyncThumbnail, screen]);
   const html = syncHtml || asyncHtml;
-  const isScripted = !syncHtml && Boolean(asyncHtml);
-  const [size, setSize] = useState({ width: thumbnailWidth, height: thumbnailHeight });
+  const isScripted = syncHtml ? screen.scripted : Boolean(asyncHtml);
+  const thumbScale = thumbnailScale(screen);
+  const [size, setSize] = useState({ width: 0, height: 0 });
   const frame = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!large || !frame.current) return;
@@ -109,8 +109,10 @@ function ScreenThumbnail({ screen, large = false }: { screen: FlowScreen; large?
     observer.observe(frame.current);
     return () => observer.disconnect();
   }, [large]);
-  const scale = Math.min(size.width / screen.width, size.height / screen.height);
-  return <div ref={frame} className={styles.thumbnail}>
+  const scale = large ? Math.min(size.width / screen.width, size.height / screen.height) : thumbScale;
+  return <div ref={frame} className={styles.thumbnail} style={large ? undefined : {
+    width: screen.width * scale, height: screen.height * scale, boxSizing: 'content-box',
+  }}>
     {html ? <iframe
       title={`${screen.label} thumbnail`} srcDoc={html} sandbox={isScripted ? 'allow-scripts' : ''} referrerPolicy="no-referrer" tabIndex={-1} aria-hidden="true"
       style={{ width: screen.width, height: screen.height, transform: `scale(${scale})` }}
@@ -257,7 +259,12 @@ export function UserFlowWorkspace(props: Props) {
 function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey, renderThumbnail, renderAsyncThumbnail, screens, workspaceContext, openScreen, pageAdapter }: Props) {
   const [flow, setFlow] = useState<UserFlow>(emptyFlow);
   const [ready, setReady] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const [cleanFlow, setCleanFlow] = useState(emptyFlow);
+  const dirty = useMemo(() => flow !== cleanFlow && JSON.stringify(flow) !== JSON.stringify(cleanFlow), [flow, cleanFlow]);
+  function loadClean(next: UserFlow) {
+    setCleanFlow(next);
+    setFlow(next);
+  }
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -290,7 +297,7 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
   const [canvasVersion, setCanvasVersion] = useState(0);
   const [zoomLevel, setZoomLevel] = useState(1);
   const flowInstance = useRef<ReactFlowInstance<StepNode> | null>(null);
-  const viewportControlUsed = useRef(false);
+  const view = useRef<UserFlow['viewport']>();
   const readOnly = pageAdapter !== undefined && (!pageAdapter.save || !pageAdapter.base);
   const context = useMemo(() => ({ screens, openScreen, renderThumbnail, renderAsyncThumbnail }), [screens, openScreen, renderThumbnail, renderAsyncThumbnail]);
   const selectedStep = selection?.type === 'step' ? flow.steps.find(step => step.id === selection.id) : undefined;
@@ -312,7 +319,7 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
         if (raw !== null) {
           const saved = readUserFlow(raw);
           baseline.current = raw;
-          setFlow(saved);
+          loadClean(saved);
         }
       } catch {
         setUnreadableFlow(true);
@@ -333,17 +340,17 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
   function hydratePageFlow(raw: string | undefined) {
     setFolded(new Set());
     baseline.current = raw;
-    viewportControlUsed.current = false;
+    view.current = undefined;
     setNotice('');
     setSelection(undefined);
     setMeasurements({});
     setCanvasVersion(value => value + 1);
     try {
-      setFlow(raw === undefined ? emptyFlow : readPageFlow(projectId, raw, screens));
+      loadClean(raw === undefined ? emptyFlow : readPageFlow(projectId, raw, screens));
       setUnreadableFlow(false);
       setError('');
     } catch {
-      setFlow(emptyFlow);
+      loadClean(emptyFlow);
       setUnreadableFlow(true);
       setError('Could not read the saved flow. Reload the Page to retry.');
     }
@@ -368,8 +375,11 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
   function edit(change: (previous: UserFlow) => UserFlow) {
     if (readOnly) return;
     editCount.current++;
-    setFlow(previous => change(previous.steps.length > 0 ? previous : effectiveFlow));
-    setDirty(true);
+    setFlow(previous => {
+      const base = previous.steps.length > 0 ? previous : effectiveFlow;
+      const next = change(base);
+      return JSON.stringify(next) === JSON.stringify(base) ? previous : next;
+    });
     setNotice('');
   }
 
@@ -447,7 +457,7 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
       }
       baseline.current = serialized;
       const saved = editCount.current === savedEditCount;
-      setDirty(!saved);
+      setCleanFlow(flow);
       setNotice(pageAdapter ? 'Flow saved to this Page.' : 'Flow saved to this project.');
       return saved;
     } catch (cause) {
@@ -463,7 +473,6 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
     if (!pageAdapter || writeInProgress.current) return false;
     pageBase.current = pageAdapter.base;
     lastPageWrite.current = undefined;
-    setDirty(false);
     hydratePageFlow(pageSource(pageAdapter));
     return true;
   }
@@ -596,7 +605,7 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
       <div className={styles.identity}><GitBranch size={19} aria-hidden="true" /><div><h2>User Flow</h2>{nodes.length > 0 && <span>{nodes.length} steps · {edges.length} connections</span>}</div></div>
       <div className={styles.toolbarActions}>
         {!readOnly && nodes.length > 1 && <button type="button" disabled={saving || unreadableFlow} onClick={() => {
-          apply(arrange(effectiveFlow));
+          apply(arrange(effectiveFlow, [], screens));
         }}>Auto layout</button>}
         {dirty && <span className={styles.unsaved}>Unsaved changes</span>}
         {pageAdapter && error && dirty && <button type="button" disabled={saving} onClick={discard}>Discard changes</button>}
@@ -640,15 +649,11 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
             onDelete={({ edges: removed }) => { const branch = effectiveFlow.branches.find(edge => edge.id === removed[0]?.id); if (branch) removeBranch(branch); }}
             onBeforeDelete={async ({ nodes: removed }) => !readOnly && removed.length === 0}
             nodesDraggable={!readOnly} nodesConnectable={!readOnly}
-            onMoveEnd={(event, viewport) => {
+            onMoveEnd={(_, viewport) => {
+              view.current = viewport;
               setZoomLevel(viewport.zoom);
-              const fromControl = viewportControlUsed.current;
-              viewportControlUsed.current = false;
-              if (pageAdapter && !event && !fromControl) return;
-              if (flow.viewport?.x === viewport.x && flow.viewport?.y === viewport.y && flow.viewport?.zoom === viewport.zoom) return;
-              edit(previous => ({ ...(previous.steps.length > 0 ? previous : effectiveFlow), viewport }));
             }}
-            defaultViewport={flow.viewport} fitView={!flow.viewport} fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
+            defaultViewport={view.current ?? flow.viewport} fitView={!view.current && !flow.viewport} fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
             minZoom={0.1} maxZoom={2} multiSelectionKeyCode={null} onlyRenderVisibleElements
           >
             <FlowOverview boxes={boxes} paths={edges.map(edge => edge.data.path)} />
@@ -662,7 +667,6 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
               title="Zoom out"
               disabled={zoomLevel <= 0.11}
               onClick={() => {
-                viewportControlUsed.current = true;
                 void flowInstance.current?.zoomOut();
               }}
             >
@@ -674,7 +678,6 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
                 <button
                   type="button"
                   onClick={event => {
-                    viewportControlUsed.current = true;
                     void flowInstance.current?.fitView({ padding: 0.2, maxZoom: 1 });
                     event.currentTarget.closest('details')?.removeAttribute('open');
                   }}
@@ -684,7 +687,6 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
                 <button
                   type="button"
                   onClick={event => {
-                    viewportControlUsed.current = true;
                     void flowInstance.current?.zoomTo(1);
                     event.currentTarget.closest('details')?.removeAttribute('open');
                   }}
@@ -700,7 +702,6 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
               title="Zoom in"
               disabled={zoomLevel >= 1.99}
               onClick={() => {
-                viewportControlUsed.current = true;
                 void flowInstance.current?.zoomIn();
               }}
             >
@@ -712,7 +713,6 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
               aria-label="Fit flow"
               title="Fit flow"
               onClick={() => {
-                viewportControlUsed.current = true;
                 void flowInstance.current?.fitView({ padding: 0.2, maxZoom: 1 });
               }}
             >
@@ -812,7 +812,7 @@ function UserFlowWorkspaceContent({ active, projectId, files, browserStorageKey,
           if (proposal) {
             const accepted = { ...proposal, branches: proposal.branches.filter(edge => !excluded.has(edge.id)).map(edge =>
               edge.inferred ? { id: edge.id, source: edge.source, target: edge.target, label: edge.label, manual: true } : edge) };
-            apply(arrange(accepted, flow.steps));
+            apply(arrange(accepted, flow.steps, screens));
           }
           reviewDialog.current?.close();
         }}>Apply changes</button></div>

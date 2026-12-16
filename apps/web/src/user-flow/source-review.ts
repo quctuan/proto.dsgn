@@ -53,5 +53,5 @@ export function reviewSources(base: UserFlow, screens: FlowScreen[], files: Read
     }
   }
   if (steps.length > 80 || branches.length > 240) throw new Error('Select a smaller flow (80 steps, 240 connections).');
-  return { flow: arrange({ ...base, steps, branches }, base.steps), notes: [...notes] };
+  return { flow: arrange({ ...base, steps, branches }, base.steps, screens), notes: [...notes] };
 }

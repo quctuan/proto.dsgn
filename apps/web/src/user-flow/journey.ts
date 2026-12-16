@@ -1,4 +1,4 @@
-import type { FlowBranch, FlowStep, UserFlow } from './model';
+import type { FlowBranch, FlowScreen, FlowStep, UserFlow } from './model';
 
 export function stateOf(text: string) {
   const value = text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('đ', 'd');
@@ -12,7 +12,7 @@ export function stateOf(text: string) {
   return '';
 }
 
-export function journey(flow: UserFlow, folded = new Set<string>()) {
+export function journey(flow: UserFlow, folded = new Set<string>(), rowHeight = 350) {
   const byId = new Map(flow.steps.map(step => [step.id, step]));
   const exits = new Map<string, FlowBranch[]>();
   const incoming = new Set<string>();
@@ -39,7 +39,7 @@ export function journey(flow: UserFlow, folded = new Set<string>()) {
       let { id, column } = pending.shift()!;
       if (placed.has(id)) continue;
       while (!placed.has(id)) {
-        placed.set(id, { x: column++ * 460, y: row * 350 });
+        placed.set(id, { x: column++ * 460, y: row * rowHeight });
         const options = exits.get(id) ?? [];
         const next = options.find(edge => !placed.has(edge.target));
         if (!next) break;
@@ -68,14 +68,22 @@ export function journey(flow: UserFlow, folded = new Set<string>()) {
   return { placed, primary, exits, visible, branches };
 }
 
-export function arrange(flow: UserFlow, keep: FlowStep[] = []): UserFlow {
-  const { placed } = journey(flow);
+export function thumbnailScale(screen: FlowScreen) {
+  return Math.min(216 / screen.width, 324 / screen.height);
+}
+
+export function arrange(flow: UserFlow, keep: FlowStep[] = [], screens: FlowScreen[] = []): UserFlow {
+  const linked = new Set(flow.steps.map(step => step.screenId));
+  // Reserve the card header, footer and connector gutter below the tallest thumbnail.
+  const rowHeight = screens.reduce((height, screen) => linked.has(screen.id)
+    ? Math.max(height, Math.ceil(screen.height * thumbnailScale(screen)) + 188) : height, 350);
+  const { placed } = journey(flow, new Set(), rowHeight);
   const fixed = new Map(keep.filter(step => placed.has(step.id)).map(step => [step.id, step.position]));
   const used = [...fixed.values()];
   const steps = flow.steps.map(step => {
     if (fixed.has(step.id)) return { ...step, position: fixed.get(step.id)! };
     const position = placed.get(step.id)!;
-    while (used.some(p => Math.abs(p.x - position.x) < 265 && Math.abs(p.y - position.y) < 270)) position.y += 350;
+    while (used.some(p => Math.abs(p.x - position.x) < 265 && Math.abs(p.y - position.y) < rowHeight - 80)) position.y += rowHeight;
     used.push(position);
     return { ...step, position };
   });
@@ -86,16 +94,19 @@ export type Box = { x: number; y: number; width: number; height: number };
 export function route(sx: number, sy: number, tx: number, ty: number, boxes: Box[], lane: number) {
   const left = Math.min(sx, tx), right = Math.max(sx, tx);
   const obstacles = boxes.filter(b => b.x < right + 30 && b.x + b.width > left - 30);
-  const blocked = (y: number) => obstacles.some(b => y >= b.y - 19 && y <= b.y + b.height + 19);
   if (tx > sx + 170 && Math.abs(sy - ty) < 16 && !lane && !obstacles.some(b => b.x > sx && b.x < tx && sy >= b.y && sy <= b.y + b.height)) {
     return { path: `M ${sx} ${sy} L ${tx} ${ty}`, x: (sx + tx) / 2, y: (sy + ty) / 2 };
   }
-  let y = Math.abs(sy - ty) < 16 ? sy + 162 : (sy + ty) / 2;
-  y += lane * 28;
-  // Jump over the whole occupied interval, including its label clearance.
-  for (let i = 0; i < obstacles.length && blocked(y); i++) {
-    y = Math.max(...obstacles.filter(b => y >= b.y - 19 && y <= b.y + b.height + 19).map(b => b.y + b.height + 20));
+  const sorted = obstacles.sort((a, b) => a.y - b.y);
+  function clearLane(start: number) {
+    let y = start;
+    for (const b of sorted) {
+      if (y >= b.y - 19 && y <= b.y + b.height + 19) y = b.y + b.height + 20;
+    }
+    return y;
   }
+  const first = clearLane(Math.abs(sy - ty) < 16 ? sy + 162 : (sy + ty) / 2);
+  const y = lane ? clearLane(first + lane * 28) : first;
   const out = sx + 22 + lane * 4, end = tx - 22 - lane * 4;
   return { path: `M ${sx} ${sy} H ${out} V ${y} H ${end} V ${ty} H ${tx}`, x: (sx + tx) / 2, y };
 }

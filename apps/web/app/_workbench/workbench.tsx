@@ -396,9 +396,16 @@ export function Workbench({
     const html = renderPageKey(screen);
     return cloud ? cloudPreviewDocument(html, false) : html;
   }, [renderPageKey, screen, cloud]);
-  const flowScreens = useMemo<FlowScreen[]>(() => screenModel.screens.map(item => ({
-    id: item.id, file: item.file, route: item.route, label: nameForScreen(item.key), width: 900, height: 600,
-  })), [screenModel, nameForScreen]);
+  const flowScreens = useMemo<FlowScreen[]>(() => {
+    const board = snapshot?.board;
+    const presets = isWorkbenchPageDocument(board) && isWorkbenchPageDocument(board.presets) ? board.presets : {};
+    return screenModel.screens.map(item => {
+      const value = presets[item.key] ?? presets[item.id] ?? presets[item.file];
+      const preset = viewportPreset(typeof value === 'number' || typeof value === 'string' ? value : undefined);
+      return { id: item.id, file: item.file, route: item.route, label: nameForScreen(item.key),
+        width: preset.w, height: preset.h, scripted: !cloud };
+    });
+  }, [screenModel, nameForScreen, snapshot?.board, cloud]);
   const renderFlowScreen = useCallback((item: FlowScreen) => {
     const match = screenModel.screens.find(candidate => candidate.id === item.id);
     if (!match || isReactScreenFile(match.file)) return '';

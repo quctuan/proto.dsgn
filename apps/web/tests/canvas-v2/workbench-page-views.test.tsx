@@ -185,6 +185,9 @@ describe('Page-bound User Flow', () => {
     };
     const view = render(<UserFlowWorkspace {...flowProps} pageAdapter={adapter} />);
     await screen.findByText('Initial flow');
+    fireEvent.click(screen.getByRole('button', { name: 'Move viewport' }));
+    expect(screen.getByRole('button', { name: 'Save flow' })).toBeDisabled();
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Auto-fit viewport' }));
     expect(observer.active()?.dirty).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Move node' }));
@@ -232,6 +235,8 @@ describe('Page-bound User Flow', () => {
     }} />);
     expect(await screen.findByText('Choose a trail')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Move viewport' }));
+    expect(screen.getByRole('button', { name: 'Save flow' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Move node' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save flow' }));
     await waitFor(() => expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       steps: expect.arrayContaining([expect.objectContaining({ id: 'guide', position: { x: 200, y: 75 } })]),

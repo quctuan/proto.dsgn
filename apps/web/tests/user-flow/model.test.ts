@@ -71,6 +71,11 @@ describe('Journey review', () => {
     expect(arrange(flow)).toEqual(flow);
     expect(arrange(flow, proposeFlow('1. Old screen', []).steps)).toEqual(flow);
   });
+  it('reserves room beneath portrait screens for the next branch', () => {
+    const mobile = screens.map(screen => ({ ...screen, width: 402, height: 874 }));
+    const flow = proposeFlow(spec, mobile);
+    expect(flow.steps.find(step => step.id === 'failed')?.position.y).toBeGreaterThan(500);
+  });
   it('keeps shared destinations visible and terminates on cycles', () => {
     const flow = proposeFlow('A -> Error : Fail\nA -> B : OK\nB -> C\nError -> C\nC -> A', []);
     const graph = journey(flow, new Set(['a:error:0']));
