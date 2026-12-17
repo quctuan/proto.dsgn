@@ -120,7 +120,7 @@ describe('ResourceDialog', () => {
         source: 'npm',
         name: 'Acme Tokens',
         packageSpec: '@acme/tokens@1.2.0',
-      }),
+      }, expect.objectContaining({ signal: expect.anything(), onProgress: expect.any(Function) })),
     );
     await waitFor(() => expect(onImported).toHaveBeenCalledWith({ id: 'ds-npm', title: 'NPM DS' }));
     expect(onClose).toHaveBeenCalled();

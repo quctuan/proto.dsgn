@@ -82,6 +82,8 @@ function namedArg(args: string, key: string): number | null {
 }
 
 function swiftColorArgsToHex(args: string): string | null {
+  const literal = /^\s*hex:\s*"#?([a-f\d]{6})(?:[a-f\d]{2})?"\s*$/i.exec(args);
+  if (literal) return '#' + literal[1]!.toUpperCase();
   const red = namedArg(args, 'red');
   const green = namedArg(args, 'green');
   const blue = namedArg(args, 'blue');

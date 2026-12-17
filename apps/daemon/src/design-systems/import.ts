@@ -1,3 +1,5 @@
+import { writeNativeSandbox } from './vnpt-sandbox.js';
+import { scanSwift } from './swift-import.js';
 import { copyFile, mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -62,6 +64,8 @@ export type DesignSystemProjectSource =
     };
 
 type ProjectScan = {
+  reactCatalog?: string;
+  swift: Awaited<ReturnType<typeof scanSwift>>;
   profile: ImportProfile;
   sourceRoot: string;
   packageName: string | undefined;
@@ -214,7 +218,12 @@ export async function importLocalDesignSystemProject(
   );
   files.push(...(await writePreviewFiles(outDir, displayName, scan, tokenContract.bindings)));
   files.push(...(await writeSourceEvidenceFiles(outDir, scan, tokenContractReport)));
-  files.push(...await writeRuntime(outDir, scan.files, scan.profile));
+  const runtime = await writeRuntime(outDir, scan.files, scan.profile, scan.swift);
+  files.push(...runtime.files);
+  if (runtime.catalog) scan.reactCatalog = runtime.catalog;
+  const nativeFiles = await writeNativeSandbox(outDir, scan.files, scan.swift,
+    options.source?.type === 'github' ? options.source.commit : undefined);
+  files.push(...nativeFiles);
   await writeFile(
     path.join(outDir, 'manifest.json'),
     `${JSON.stringify(
@@ -230,6 +239,12 @@ export async function importLocalDesignSystemProject(
       {
         title: displayName,
         category: 'Imported',
+        ...(nativeFiles.length || options.source?.type === 'github' ? {
+          provenance: {
+            ...(nativeFiles.length ? { localCodeFiles: ['Native/ProtoSandbox.xcodeproj/project.pbxproj'] } : {}),
+            ...(options.source?.type === 'github' ? { githubUrls: [options.source.url], sourceNotes: options.source.branch } : {}),
+          },
+        } : {}),
         status: 'published',
         createdAt: now,
         updatedAt: now,
@@ -248,15 +263,29 @@ export async function importLocalDesignSystemProject(
     renderDsContextMd(displayName, id, scan, tokenContract.bindings, copiedAssets, copiedFonts),
     'utf8',
   );
-  if (scan.componentSpecs.length > 0) {
+  const swiftRefs: string[] = [];
+  if (scan.swift.views.size) {
+    const viewFiles = new Set(scan.swift.views.values());
+    for (const file of scan.files.filter(file => viewFiles.has(file.relPath)).slice(0, 100)) {
+      const dest = 'source/components/' + swiftRefs.length + '-' + slugify(path.basename(file.relPath, '.swift')).slice(0, 120) + '.swift';
+      await copyFile(file.absPath, path.join(outDir, dest));
+      files.push(dest);
+      swiftRefs.push('- ' + file.relPath + ' → ' + dest);
+    }
+  }
+  if (scan.reactCatalog || scan.componentSpecs.length > 0 || swiftRefs.length) {
     await writeFile(
       path.join(outDir, 'COMPONENTS.md'),
-      renderComponentsCatalogMd(displayName, scan.componentSpecs),
+      [
+        scan.reactCatalog ?? (scan.componentSpecs.length ? renderComponentsCatalogMd(displayName, scan.componentSpecs) : ''),
+        scan.swift.context,
+        ...swiftRefs,
+      ].filter(Boolean).join('\n'),
       'utf8',
     );
     files.push('COMPONENTS.md');
   }
-  await writeFile(path.join(outDir, 'assets.manifest.json'), renderAssetsManifest(scan, now), 'utf8');
+  await writeFile(path.join(outDir, 'assets.manifest.json'), renderAssetsManifest(scan, now, copiedAssets), 'utf8');
   files.push(...copiedAssets);
   files.push(...copiedFonts);
   return { id, dir: outDir, files };
@@ -278,6 +307,7 @@ async function scanProject(sourceRoot: string, modeHints: Array<string | undefin
     readReadme(sourceRoot),
     walkProject(sourceRoot),
   ]);
+  const swift = await scanSwift(files);
   const styleFiles = files
     .filter((file) => STYLE_EXTENSIONS.has(path.extname(file.absPath).toLowerCase()))
     .slice(0, 120);
@@ -297,7 +327,7 @@ async function scanProject(sourceRoot: string, modeHints: Array<string | undefin
     /(?:^|\/)(?:docsite|docs-site|docs|storybook|website)\/(?:src|styles)\//i.test(source.replace(/\\/g, '/'));
   const cssVariables: CssVariable[] = [];
   const seenNames = new Set<string>();
-  for (const token of jsonExtraction.tokens) {
+  for (const token of [...swift.tokens, ...jsonExtraction.tokens]) {
     if (seenNames.has(token.name)) continue;
     seenNames.add(token.name);
     cssVariables.push(token);
@@ -314,6 +344,7 @@ async function scanProject(sourceRoot: string, modeHints: Array<string | undefin
   const componentExtraction = await extractComponentSpecsFromProject(files, components);
   return {
     sourceRoot,
+    swift,
     profile: await profileImport(files),
     packageName: packageJson.name,
     packageDescription: packageJson.description,
@@ -373,7 +404,7 @@ async function walkProject(sourceRoot: string): Promise<Array<{ absPath: string;
     ...STYLE_EXTENSIONS,
     ...COMPONENT_EXTENSIONS,
     ...FONT_EXTENSIONS,
-    '.ts', '.js', '.mjs', '.cjs', '.json', '.md', '.html', '.svg', '.zip',
+    '.swift', '.ts', '.js', '.mjs', '.cjs', '.json', '.md', '.html', '.svg', '.zip',
   ]);
   while (queue.length > 0 && out.length < 8000) {
     const current = queue.shift()!;
@@ -401,22 +432,22 @@ async function walkProject(sourceRoot: string): Promise<Array<{ absPath: string;
     for (const entry of entries) {
       if (entry.name.startsWith('.') && entry.name !== '.storybook') continue;
       const absPath = path.join(current, entry.name);
-      const relPath = path.relative(sourceRoot, absPath);
+      const relPath = normalizeRel(path.relative(sourceRoot, absPath));
       if (entry.isDirectory()) {
         if (!IGNORED_DIRS.has(entry.name)) queue.push(absPath);
         continue;
       }
       if (!entry.isFile()) continue;
       const ext = path.extname(entry.name).toLowerCase();
-      const isNamedAsset = ASSET_EXTENSIONS.has(ext)
-        && /(logo|icon|favicon|mark|brand|avatar)/i.test(entry.name);
+      const isNamedAsset = (ext === '.pdf' && /\.imageset$/i.test(current)) || ASSET_EXTENSIONS.has(ext)
+        && (/\.imageset$/i.test(current) || /(logo|icon|favicon|mark|brand|avatar)/i.test(entry.name));
       if (!relevantExt.has(ext) && !isNamedAsset) continue;
       try {
         const info = await stat(absPath);
         // Token-bearing JSON inventories and zipped collections are often
         // far larger than source files; admit them under their own caps
         // instead of dropping the design system's real tokens.
-        const maxSize = ext === '.zip' ? 32 * 1024 * 1024 : ext === '.json' ? 8 * 1024 * 1024 : 512 * 1024;
+        const maxSize = ext === '.zip' ? 32 * 1024 * 1024 : (ext === '.json' || ext === '.pdf') ? 8 * 1024 * 1024 : isNamedAsset ? 2 * 1024 * 1024 : 512 * 1024;
         if (info.size > maxSize) continue;
         out.push({ absPath, relPath, size: info.size });
       } catch {
@@ -478,7 +509,7 @@ async function scanAssetInventory(sourceRoot: string): Promise<AssetInventoryEnt
   return out;
 }
 
-function renderAssetsManifest(scan: ProjectScan, generatedAt: Date): string {
+function renderAssetsManifest(scan: ProjectScan, generatedAt: Date, copiedAssets: string[]): string {
   const byKind: Record<string, number> = {};
   let totalBytes = 0;
   for (const entry of scan.assetInventory) {
@@ -493,6 +524,7 @@ function renderAssetsManifest(scan: ProjectScan, generatedAt: Date): string {
     byKind,
     note: 'Metadata inventory of the source tree. Only files listed under assets/ and fonts/ in this package were copied into Proto; other paths exist only in the source repository.',
     assets: scan.assetInventory.slice(0, 2000),
+    copied: scan.assets.map((asset, i) => ({ source: asset.relPath, path: copiedAssets[i] })),
   }, null, 2)}\n`;
 }
 
@@ -531,6 +563,9 @@ async function findAssets(
   sourceRoot: string,
   files: Array<{ absPath: string; relPath: string; size: number }>,
 ): Promise<AssetCandidate[]> {
+  let budget = 32 * 1024 * 1024;
+  const catalog = files.filter(file => /\.xcassets\/.*\.imageset\/[^/]+\.(png|svg|jpe?g|webp)$/i.test(normalizeRel(file.relPath))
+    && file.size <= 2 * 1024 * 1024 && (budget -= file.size) >= 0).slice(0, 1200);
   return files
     .filter((file) => {
       const ext = path.extname(file.relPath).toLowerCase();
@@ -541,6 +576,7 @@ async function findAssets(
       return isAssetRoot && /(logo|icon|favicon|mark|brand|avatar)/i.test(path.basename(file.relPath));
     })
     .slice(0, 12)
+    .concat(catalog)
     .map((file) => ({
       absPath: file.absPath,
       relPath: normalizeRel(path.relative(sourceRoot, file.absPath)),
@@ -586,7 +622,10 @@ async function copyAssets(assets: AssetCandidate[], outDir: string): Promise<str
   await mkdir(assetsDir, { recursive: true });
   const copied: string[] = [];
   for (const asset of assets) {
-    const targetName = slugify(path.basename(asset.relPath, path.extname(asset.relPath))) + path.extname(asset.relPath).toLowerCase();
+    const ext = path.extname(asset.relPath);
+    const stem = slugify(path.basename(asset.relPath, ext)).slice(0, 180);
+    let targetName = stem + ext.toLowerCase();
+    for (let i = 2; copied.includes('assets/' + targetName); i++) targetName = stem + '-' + i + ext.toLowerCase();
     await copyFile(asset.absPath, path.join(assetsDir, targetName));
     copied.push(`assets/${targetName}`);
   }
@@ -801,12 +840,17 @@ function renderDsContextMd(
     '',
     '- Copy the `:root` variables from `tokens.css` and `tokens.source.css` into the page stylesheet, then reference them with `var(--…)` everywhere. Do not hard-code brand colors, spacing, radius, or font sizes outside `:root`.',
     '- Use only token names defined in `tokens.css` / `tokens.source.css`; when a schema token is marked fallback, prefer the closest source token instead.',
-    scan.componentSpecs.length > 0
+    scan.reactCatalog
+      ? '- Import the existing React components listed in COMPONENTS.md from the staged Page library. Use their actual props and tokens. Do not regenerate them from Swift.'
+      : scan.componentSpecs.length > 0
       ? '- MANDATORY: Read `COMPONENTS.md` and the matching `source/components/<slug>.tsx` spec files before writing ANY UI component. Replicate the exact component structure, variants, dimensions, spacing, border-radius, typography, and `var(--…)` tokens — NEVER invent generic UI or fall back to shadcn/Tailwind defaults.'
       : '- Build components from the documented component patterns below (see also `components.html`); do not substitute generic library styling.',
-    '- For brand imagery use only the copied assets listed under "Copied into this package". Paths in `assets.manifest.json` that are not copied exist only in the source repository — do not reference them as local files or invent URLs.',
+    '- For brand imagery use copied paths in assets.manifest.json (copied[].path) or under "Copied into this package". Paths in `assets.manifest.json` that are not copied exist only in the source repository — do not reference them as local files or invent URLs.',
     '- Font families named in tokens are only guaranteed to render if the font file is listed under "Copied fonts"; otherwise the stack falls back to the next family.',
     '',
+    ...(scan.swift.views.size && !scan.reactCatalog ? [
+      'Read COMPONENTS.md for original SwiftUI implementations. Use staged React exports first. Use only selected assets from assets.manifest.json copied[].path as data URLs in Page source. Keep interaction state local.',
+    ] : []),
     ...designEvidence(scan.profile),
     '## Schema tokens (resolved)',
     '',
@@ -832,7 +876,7 @@ function renderDsContextMd(
     '',
     `- Source inventory: ${scan.assetInventory.length} asset files (${Object.entries(inventoryByKind).map(([kind, count]) => `${count} ${kind}`).join(', ') || 'none'}); full list in \`assets.manifest.json\`.`,
     copiedAssets.length > 0
-      ? `- Copied into this package: ${copiedAssets.map((asset) => `\`${asset}\``).join(', ')}`
+      ? `- Copied into this package: ${copiedAssets.slice(0, 32).map((asset) => `\`${asset}\``).join(', ')}`
       : '- No brand assets were copied into this package.',
     ...(notableInventory.length > 0
       ? [`- Notable source assets (not copied unless listed above): ${notableInventory.map((entry) => `\`${entry.path}\` (${formatKb(entry.size)})`).join(', ')}`]

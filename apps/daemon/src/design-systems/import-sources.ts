@@ -6,7 +6,7 @@ import { list } from 'tar';
 import type { ImportDesignSystemSourcesRequest } from '@open-design/contracts';
 import { importLocalDesignSystemProject, LocalDesignSystemImportError } from './import.js';
 
-const sourceFile = /\.(css|scss|sass|less|tsx|jsx|vue|svelte|md|json)$/i;
+const sourceFile = /\.(css|scss|sass|less|tsx|jsx|vue|svelte|swift|md|json)$/i;
 const limit = 512 * 1024;
 function invalid(message: string): never {
   throw new LocalDesignSystemImportError('BAD_REQUEST', message);

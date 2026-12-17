@@ -240,3 +240,32 @@ describe('ProjectResources (Design Systems & Skills management)', () => {
     }
   });
 });
+
+it('syncs the GitHub branch into a new library and links only that version', async () => {
+  const url = 'https://github.com/example/mobile.git';
+  registryApi.fetchDesignSystemsResult.mockResolvedValueOnce({ ok: true, designSystems: [
+    { id: 'mobile', title: 'Mobile', source: 'user', category: 'Imported',
+      provenance: { githubUrls: [url], sourceNotes: 'stable' } },
+  ] });
+  registryApi.importGitHubDesignSystem.mockResolvedValueOnce({ designSystem: { id: 'mobile-v2', title: 'Mobile · v2' } });
+  render(<ProjectResources projectId="proj-1" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Sync Mobile from GitHub' }));
+  expect(screen.getByDisplayValue(url)).toHaveAttribute('readonly');
+  fireEvent.click(screen.getByRole('button', { name: 'Link new version' }));
+  await waitFor(() => expect(projectsApi.patchProject).toHaveBeenCalledWith('proj-1', { designSystemId: 'mobile-v2' }));
+  expect(registryApi.importGitHubDesignSystem).toHaveBeenCalledWith(
+    { githubUrl: url, name: 'Mobile · v2', branch: 'stable' }, expect.anything(),
+  );
+  expect(registryApi.deleteDesignSystemDraft).not.toHaveBeenCalled();
+});
+
+it('keeps linked SwiftUI libraries in the normal design system picker', async () => {
+  registryApi.fetchDesignSystemsResult.mockResolvedValueOnce({ok:true, designSystems:[
+    {id:'user:vnpt', title:'My VNPT', source:'user', category:'Imported',
+      provenance:{localCodeFiles:['Native/ProtoSandbox.xcodeproj/project.pbxproj']}},
+    ...SYSTEMS,
+  ]});
+  render(<ProjectResources projectId="proj-1" />);
+  expect(await screen.findByRole('button',{name:'My VNPT'})).toBeEnabled();
+  expect(screen.queryByRole('button',{name:/Xcode|sandbox/i})).not.toBeInTheDocument();
+});

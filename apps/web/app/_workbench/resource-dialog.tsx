@@ -29,19 +29,20 @@ function formatElapsed(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-export function ResourceDialog({ kind, onClose, onImported, onSkill, canLink }: {
+export function ResourceDialog({ kind, onClose, onImported, onSkill, canLink, sync }: {
   kind: Resource;
+  sync?: { title: string; url: string; branch?: string } | undefined;
   canLink: boolean;
   onClose: () => void;
-  onImported: (system: { id: string; title: string }) => Promise<void>;
+  onImported: (system: { id: string; title: string; url?: string; branch?: string }) => Promise<void>;
   onSkill: (name: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const title = useId();
   const [source, setSource] = useState<typeof sources[number][0]>('github');
-  const [name, setName] = useState('');
-  const [urls, setUrls] = useState({ npm: '', github: '' });
+  const [name, setName] = useState(sync ? sync.title.replace(/ · v(\d+)$/, '') + ' · v' + (Number(sync.title.match(/ · v(\d+)$/)?.[1] ?? 1) + 1) : '');
+  const [urls, setUrls] = useState({ npm: '', github: sync?.url ?? '' });
   const [files, setFiles] = useState<File[]>([]);
   const [text, setText] = useState('');
   const [fallback, setFallback] = useState('');
@@ -124,7 +125,7 @@ export function ResourceDialog({ kind, onClose, onImported, onSkill, canLink }: 
           },
         };
         const result = source === 'github'
-          ? await importGitHubDesignSystem({ githubUrl: urls.github.trim(), name: titleValue }, requestOptions)
+          ? await importGitHubDesignSystem({ githubUrl: urls.github.trim(), name: titleValue, ...(sync?.branch ? { branch: sync.branch } : {}) }, requestOptions)
           : await importLocalDesignSystem(
             source === 'npm'
               ? { source, name: titleValue, packageSpec: urls.npm.trim() }
@@ -139,7 +140,7 @@ export function ResourceDialog({ kind, onClose, onImported, onSkill, canLink }: 
           throw new Error(result.error.message);
         }
         setProgress({ phase: 'linking', message: canLink ? 'Linking design system to project…' : 'Finishing import…', percent: 98 });
-        await onImported(result.designSystem);
+        await onImported({ ...result.designSystem, ...(source === 'github' ? { url: urls.github.trim(), ...(sync?.branch ? { branch: sync.branch } : {}) } : {}) });
       }
       onClose();
     } catch (err) {
@@ -160,7 +161,7 @@ export function ResourceDialog({ kind, onClose, onImported, onSkill, canLink }: 
   return <dialog className={[ui.theme, ui.dialog, styles.dialog].join(' ')} ref={dialog}
     aria-labelledby={title} data-kind={kind} onCancel={event => { event.preventDefault(); cancelOrClose(); }}
     onKeyDown={event => event.stopPropagation()}>
-    <header><h2 id={title}>{skill ? 'New skill' : connector ? 'New connector' : 'Import a design system'}</h2>
+    <header><h2 id={title}>{skill ? 'New skill' : connector ? 'New connector' : sync ? 'Sync from GitHub' : 'Import a design system'}</h2>
       <button type="button" data-shape="square" className={[ui.button, ui.ghost, styles.close].join(' ')} aria-label="Close" onClick={cancelOrClose}><XIcon size={17} /></button>
     </header>
     {connector ? <McpConnectorsPanel onDirtyChange={setDirty} /> : <form onSubmit={event => { event.preventDefault(); if (!busy) void submit(); }}>
@@ -185,12 +186,12 @@ export function ResourceDialog({ kind, onClose, onImported, onSkill, canLink }: 
         </div> : <div className={styles.split}>
           <div className={styles.column}>
             <div className={styles.tabs} role="group" aria-label="Import source">
-              {sources.map(([id, label, Icon]) => <button type="button" key={id}
+              {sources.map(([id, label, Icon]) => <button type="button" key={id} disabled={!!sync && id !== 'github'}
                 className={ui.button + ' ' + ui.ghost} aria-pressed={source === id}
                 onClick={() => { setSource(id); setError(''); }}><Icon size={16} />{label}</button>)}
             </div>
             {source === 'upload' ? <label className={styles.file}><UploadSimpleIcon size={18} /> Choose files
-              <input type="file" multiple accept=".css,.scss,.sass,.less,.jsx,.tsx,.vue,.svelte,.md,.json" aria-label="Upload design files"
+              <input type="file" multiple accept=".swift,.css,.scss,.sass,.less,.jsx,.tsx,.vue,.svelte,.md,.json" aria-label="Upload design files"
                 onChange={event => {
                   const next = Array.from(event.target.files ?? []);
                   event.target.value = '';
@@ -199,8 +200,8 @@ export function ResourceDialog({ kind, onClose, onImported, onSkill, canLink }: 
                   }
                   setFiles(next); setError('');
                 }} />
-            </label> : <label>{source === 'github' ? 'Public GitHub repository' : 'Public npm package'}
-              <input type={source === 'github' ? 'url' : 'text'} className={ui.input} required value={urls[source]}
+            </label> : <label>{source === 'github' ? 'GitHub repository' : 'Public npm package'}
+              <input type={source === 'github' ? 'url' : 'text'} className={ui.input} required readOnly={!!sync} value={urls[source]}
                 placeholder={source === 'github' ? 'https://github.com/owner/repository' : '@scope/package@version'}
                 onChange={event => setUrls({ ...urls, [source]: event.target.value })} />
             </label>}
@@ -247,7 +248,7 @@ export function ResourceDialog({ kind, onClose, onImported, onSkill, canLink }: 
       <footer><button type="button" className={ui.button + ' ' + ui.ghost} onClick={cancelOrClose}>{busy ? 'Cancel import' : 'Cancel'}</button>
         <button type="submit" className={ui.button + ' ' + ui.primary}
           disabled={busy || (skill ? !text.trim() : !name.trim() || !summary.length)}>
-          {busy ? 'Importing…' : skill ? 'Add skill' : canLink ? 'Import and link' : 'Import'}
+          {busy ? 'Importing…' : skill ? 'Add skill' : sync ? 'Link new version' : canLink ? 'Import and link' : 'Import'}
         </button>
       </footer>
     </form>}

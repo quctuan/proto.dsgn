@@ -122,7 +122,7 @@ export async function importGitHubDesignSystemProject(
     if (err instanceof LocalDesignSystemImportError) throw err;
     throw new LocalDesignSystemImportError(
       'BAD_REQUEST',
-      `could not import public GitHub repository: ${formatGitError(err)}`,
+      `could not import GitHub repository (check local Git access for private repositories): ${formatGitError(err)}`,
     );
   }
 }
@@ -136,7 +136,7 @@ export function parseGitHubRepoUrl(input: string): ParsedGitHubRepoUrl {
   }
 
   if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== 'github.com') {
-    throw new LocalDesignSystemImportError('BAD_REQUEST', 'only public https://github.com repositories are supported');
+    throw new LocalDesignSystemImportError('BAD_REQUEST', 'only https://github.com repositories are supported');
   }
 
   const parts = url.pathname.split('/').filter(Boolean);

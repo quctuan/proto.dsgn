@@ -1,8 +1,11 @@
+import { supportsVnpt, webStarter } from './vnpt-sandbox.js';
+import { swiftRuntime } from './swift-runtime.js';
+import type { scanSwift } from './swift-import.js';
 import { parse } from '@babel/parser';
 import type { Node } from '@babel/types';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { open, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { isWorkbenchPageRunFile } from '@open-design/contracts';
 import type { ImportProfile } from './import-profile.js';
@@ -20,6 +23,7 @@ export type RuntimeModuleRecord = {
 };
 
 export type ReactRuntimeManifest = {
+  libraryIndex?: string;
   version: 1;
   entry?: string;
   modules: Record<string, RuntimeModuleRecord>;
@@ -295,6 +299,22 @@ export async function collectRuntime(
 
   const runtime: ReactRuntimeManifest = { version: 1, modules, components: [] };
 
+  const reachable = new Set<string>();
+  // Resolve the package barrel through the same dependency and safety checks as
+  // every other module. Never seed a library consumer from the example app.
+  const vnptRoot = packageRoots.get('myvnpt-design-system-react');
+  const index = vnptRoot === undefined ? undefined : path.posix.join(vnptRoot, 'src/index.ts');
+  if (index && await loadModule(index) && acceptCompleteGraph(index)) {
+    runtime.libraryIndex = index;
+    for (const file of Object.keys(modules)) {
+      if (!reachable.has(file)) delete modules[file];
+      else if (modules[file]!.exports.some(name => /^SUI[A-Z]/.test(name))) runtime.components.push(file);
+    }
+    if (runtime.components.length) return runtime;
+    delete runtime.libraryIndex;
+    reachable.clear();
+  }
+
   for (const entryFile of profile.entries) {
     if (
       (await loadModule(entryFile)) &&
@@ -320,7 +340,6 @@ export async function collectRuntime(
   }
 
   // Ensure cyclic references never publish a partially resolved subgraph.
-  const reachable = new Set<string>();
   function acceptCompleteGraph(rootFile: string): boolean {
     const stack = [rootFile];
     const visited = new Set<string>();
@@ -352,11 +371,36 @@ export async function writeRuntime(
   outDir: string,
   files: SourceFileEntry[],
   profile: ImportProfile,
-): Promise<string[]> {
-  const runtime = await collectRuntime(files, profile);
-  if (!runtime) return [];
+  swift?: Awaited<ReturnType<typeof scanSwift>>,
+): Promise<{ files: string[]; catalog?: string }> {
+  const react = await collectRuntime(files, profile);
+  const runtime = react ?? (swift && swiftRuntime(swift));
+  if (!runtime) return { files: [] };
+  const extras: string[] = [];
+  if (!react && swift && supportsVnpt(swift) && runtime.modules['swift-ui.tsx']) {
+    const web = path.join(outDir, 'Web');
+    await mkdir(web, {recursive:true});
+    const outputs = {
+      'App.tsx': webStarter.replace('@/components/ui/proto-source/swift-ui','./swift-ui'),
+      'swift-ui.tsx': runtime.modules['swift-ui.tsx'].source,
+      'main.tsx': "import React from 'react';\nimport { createRoot } from 'react-dom/client';\nimport App from './App';\ncreateRoot(document.getElementById('root')!).render(<App />);",
+      'index.html': '<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My VNPT</title><body><div id="root"></div><script type="module" src="./main.tsx"></script></body></html>',
+      'package.json': JSON.stringify({private:true,scripts:{dev:'vite',build:'vite build --base=./'},dependencies:{react:'18.3.1','react-dom':'18.3.1'},devDependencies:{vite:'^7.0.0'}},null,2),
+    };
+    for (const [name,contents] of Object.entries(outputs)) {
+      await writeFile(path.join(web,name),contents);
+      extras.push('Web/'+name);
+    }
+  }
   await writeFile(path.join(outDir, RUNTIME_MANIFEST_PATH), JSON.stringify(runtime), 'utf8');
-  return [RUNTIME_MANIFEST_PATH];
+  const filesWritten = [RUNTIME_MANIFEST_PATH, ...extras];
+  if (!runtime.libraryIndex) return { files: filesWritten };
+  const catalog = [
+    '# My VNPT React', '',
+    'Import the staged React modules directly. The paths below are relative to the versioned Page library. Read the matching TypeScript props before use. Swift files are references only.',
+    ...runtime.components.map(file => '- ' + file + ' — ' + runtime.modules[file]!.exports.join(', ')),
+  ].join('\n');
+  return { files: filesWritten, catalog };
 }
 
 export async function stageRuntime(
@@ -376,6 +420,13 @@ export async function stageRuntime(
       return undefined;
     }
 
+    // Older imports bundled an example payment screen. A library must never
+    // choose a screen for the user, including on the first Build of a Page.
+    const swiftLibrary = runtime.components.includes('swift-ui.tsx') && runtime.modules['swift-ui.tsx']?.exports.includes('swiftTokens');
+    if (swiftLibrary && runtime.entry === 'Payment.tsx') {
+      delete runtime.modules['Payment.tsx'];
+      delete runtime.entry;
+    }
     const identity = createHash('sha256').update(JSON.stringify(runtime)).digest('hex').slice(0, 12);
     const base = `${PROTO_SOURCE_PREFIX}${identity}/`;
     const additions: Record<string, string> = {};
@@ -400,6 +451,14 @@ export async function stageRuntime(
     const hint = [
       'Use the real React modules already staged in the Page. Import them directly using @/ for src/. Prefer these over reproducing the same components from specs. Keep src/App.tsx as the default screen and preserve existing edits. Do not execute repository scripts or install packages.',
       entry ? `Original application entry: ${entry}. Preserve its providers and layout when adapting the app.` : '',
+      ...(runtime.libraryIndex && runtime.modules[runtime.libraryIndex] ? [
+        'My VNPT React is linked. Use the individual imports listed below to keep the Page small, or import named exports from @/' + base.slice(4) + runtime.libraryIndex.replace(/\.ts$/, '') + '. Use these components instead of recreating them from Swift or installing another package.',
+        'Read the staged props. SUIButton uses title and onClick, SUIStatusChip uses title and style, SUILineProgress takes progress from 0 to 1.',
+      ] : []),
+      ...(swiftLibrary ? [
+        'Build the requested screen from the linked SwiftUI library. Import the staged exports below directly. Read their prop types before composing them. Use COMPONENTS.md and the matching Swift file only for missing web components. Use swiftTokens for styling and local state for interactions.',
+        'For mobile plans use SUILineProgress (progress 0–1, label) for quota, SUIStatusChip or SUIStatusDot for plan state, SUITag for offers, SUIButton for actions and SUIBottomSheetList for choices only when exported below.',
+      ] : []),
       ...componentLines,
     ]
       .filter(Boolean)

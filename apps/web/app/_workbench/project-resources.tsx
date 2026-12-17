@@ -1,5 +1,6 @@
 'use client';
 
+import { ArrowsClockwiseIcon } from '@phosphor-icons/react/dist/ssr/ArrowsClockwise';
 import { BookOpenIcon } from '@phosphor-icons/react/dist/ssr/BookOpen';
 import { CaretDownIcon } from '@phosphor-icons/react/dist/ssr/CaretDown';
 import { CheckIcon } from '@phosphor-icons/react/dist/ssr/Check';
@@ -29,6 +30,8 @@ interface CatalogDesignSystem {
   id: string;
   title: string;
   source?: string;
+  url?: string | undefined;
+  branch?: string | undefined;
 }
 
 type DeleteTarget =
@@ -52,6 +55,8 @@ export function ProjectResources({
   const [skills, setSkills] = useState<ComposerSkill[] | null>(null);
   const [linked, setLinked] = useState<LinkedDesignSystem | null>(null);
   const [dialog, setDialog] = useState<Resource | null>(null);
+  const [sync, setSync] = useState<{ title: string; url: string; branch?: string }>();
+  const syncTrigger = useRef<HTMLButtonElement | null>(null);
   const [pendingDelete, setPendingDelete] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [expanded, setExpanded] = useState(true);
@@ -81,7 +86,11 @@ export function ProjectResources({
     ]).then(([result, project, skillList]) => {
       if (cancelled) return;
       const nextSystems = result.ok
-        ? result.designSystems.map(({ id, title, source }) => ({ id, title, source }))
+        ? result.designSystems.map(({ id, title, source, category, provenance }) => ({
+          id, title, source,
+          url: category === 'Imported' ? provenance?.githubUrls?.[0] : undefined,
+          branch: provenance?.sourceNotes,
+        }))
         : [];
       setSystems(nextSystems);
       setSkills(skillList);
@@ -203,8 +212,8 @@ export function ProjectResources({
           />
         </button>
       </div>
-      {dialog && <ResourceDialog kind={dialog} canLink
-        onClose={() => { setDialog(null); trigger.current?.focus(); }}
+      {dialog && <ResourceDialog kind={dialog} canLink sync={sync}
+        onClose={() => { setDialog(null); setSync(undefined); (syncTrigger.current ?? trigger.current)?.focus(); syncTrigger.current = null; }}
         onSkill={async name => {
           const nextList = await loadSkillsList();
           setSkills(nextList);
@@ -325,6 +334,18 @@ export function ProjectResources({
                           ? <CheckIcon size={13} aria-hidden="true" className={styles.dsCheck} />
                           : null}
                     </button>
+                    {system.url && !readOnly && (
+                      <button type="button" className={styles.syncButton}
+                        aria-label={`Sync ${system.title} from GitHub`} title="Sync from GitHub"
+                        disabled={savingId !== null || deleting}
+                        onClick={event => {
+                          syncTrigger.current = event.currentTarget;
+                          setSync({ title: system.title, url: system.url!, ...(system.branch ? { branch: system.branch } : {}) });
+                          setDialog('design');
+                        }}>
+                        <ArrowsClockwiseIcon size={13} aria-hidden="true" />
+                      </button>
+                    )}
                     {showDelete && (
                       <button
                         type="button"

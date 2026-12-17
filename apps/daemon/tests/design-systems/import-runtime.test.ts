@@ -161,3 +161,24 @@ describe('native-preview', () => {
     expect(await trustedApp(outputDir)).toBeUndefined();
   });
 });
+
+it('uses the My VNPT React barrel and its dependencies without seeding a demo or Swift fallback', async () => {
+  const { outputDir } = await createImportedProject({
+    'React/package.json': '{"name":"myvnpt-design-system-react"}',
+    'React/src/index.ts': "export * from './SUIButton'; export * from './SUIRows';",
+    'React/src/SUIButton.tsx': "import { blue } from './tokens'; export function SUIButton(){return <button style={{color:blue}}/>}",
+    'React/src/tokens.ts': "export const blue = '#3079FF';",
+    'React/src/SUIRows.tsx': 'export function SUIStatusChip(){return <span/>}',
+    'React/examples/App.tsx': 'export default function App(){return <div/>}',
+    'React/src/Private.tsx': 'export function Private(){return null}',
+    'Components/SUIButton.swift': 'import SwiftUI\nstruct SUIButton: View {}',
+  });
+  const staged = (await stageRuntime(outputDir, {}))!;
+  expect(seedApplication(staged)).toEqual({});
+  expect(staged.hint).toContain('React/src/index');
+  expect(staged.hint).toContain('SUIStatusChip');
+  expect(Object.keys(staged.additions)).toHaveLength(4);
+  const files = { ...staged.additions, 'src/App.tsx': "import { SUIButton } from '@/" + staged.base.slice(4) + "React/src/SUIButton'; export default SUIButton" };
+  pruneRuntime(files, staged.additions);
+  expect(Object.keys(files).sort()).toEqual(['src/App.tsx', staged.base+'React/src/SUIButton.tsx', staged.base+'React/src/tokens.ts']);
+});

@@ -27,7 +27,7 @@ import {
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, cpSync, existsSync, mkdirSync } from 'node:fs';
-import { mkdir, mkdtemp, open, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, mkdtemp, open, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -1341,11 +1341,22 @@ export function registerWorkbenchLocalRoutes(
             // directories are ignored by SAFE_PROJECT_FILE_RE on commit.
             const stagedDsDir = path.join(tmpDir, '.design-system');
             await mkdir(stagedDsDir, { recursive: true });
-            for (const fileName of ['DS-CONTEXT.md', 'COMPONENTS.md', 'tokens.css', 'tokens.source.css', 'DESIGN.md']) {
+            for (const fileName of ['DS-CONTEXT.md', 'COMPONENTS.md', 'assets.manifest.json', 'tokens.css', 'tokens.source.css', 'DESIGN.md']) {
               const srcFile = path.join(linkedDs.dir, fileName);
               if (existsSync(srcFile)) {
                 cpSync(srcFile, path.join(stagedDsDir, fileName));
               }
+            }
+            const assetDir = path.join(linkedDs.dir, 'assets');
+            if (existsSync(assetDir)) {
+              await cp(assetDir, path.join(stagedDsDir, 'assets'), {
+                recursive: true,
+                filter: async (source) => {
+                  const info = await lstat(source);
+                  return source === assetDir ? info.isDirectory()
+                    : info.isFile() && info.size <= 2 * 1024 * 1024 && /\.(png|jpe?g|webp|svg|ico)$/i.test(source);
+                },
+              });
             }
             const srcComponentsDir = path.join(linkedDs.dir, 'source', 'components');
             if (existsSync(srcComponentsDir)) {

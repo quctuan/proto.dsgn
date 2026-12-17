@@ -157,6 +157,7 @@
   flex: 1;
   min-width: 0;
 }
+.syncButton,
 .deleteButton {
   flex: none;
   display: grid;
@@ -174,6 +175,8 @@
   background: var(--ui-destructive-accent, #472626);
   color: var(--ui-destructive-foreground, #fca5a5);
 }
+.syncButton:hover:not(:disabled) { background: var(--ui-accent); color: inherit; }
+.syncButton:focus-visible,
 .deleteButton:focus-visible {
   outline: 2px solid var(--ui-ring);
   outline-offset: 2px;
