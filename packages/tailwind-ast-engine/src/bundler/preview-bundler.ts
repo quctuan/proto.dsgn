@@ -1,3 +1,4 @@
+import { parseTsx, traverseAst } from '../parse';
 import { instrumentTsxForPreview } from '../instrument';
 import type { PreviewBundleOptions, PreviewBundleResult, VirtualFileMap } from '../types';
 import { SHADCN_UI_THEME_CSS, SHADCN_UI_VIRTUAL_FILES } from './shadcn-ui-kit';
@@ -102,6 +103,63 @@ function getLoaderForPath(filePath: string): 'tsx' | 'ts' | 'jsx' | 'js' {
   if (filePath.endsWith('.ts')) return 'ts';
   if (filePath.endsWith('.jsx')) return 'jsx';
   return 'js';
+}
+
+// A Page may save just App.tsx, without a main.tsx bootstrap. Executing an
+// exported component module alone loads its CSS but leaves #root empty.
+function previewEntry(entry: string, files: Map<string, string>): string {
+  if (!/\.[jt]sx?$/.test(entry)) return entry;
+  const source = files.get(entry)!;
+  if (!/\bexport\b/.test(source)) return entry;
+
+  let hasDefault = false;
+  let hasApp = false;
+  let selfMounting = false;
+  const mountNames = new Set(['createRoot', 'hydrateRoot']);
+  try {
+    const ast = parseTsx(source);
+    for (const node of ast.program.body) {
+      if (node.type === 'ImportDeclaration' && /^react-dom(?:\/client)?$/.test(node.source.value)) {
+        for (const spec of node.specifiers) {
+          if (spec.type === 'ImportSpecifier' && spec.imported.type === 'Identifier'
+            && ['createRoot', 'hydrateRoot', 'render', 'hydrate'].includes(spec.imported.name)) {
+            mountNames.add(spec.local.name);
+          }
+        }
+      }
+      if (node.type === 'ExportDefaultDeclaration') hasDefault = true;
+      if (node.type !== 'ExportNamedDeclaration' || node.exportKind === 'type') continue;
+      const decl = node.declaration;
+      if ((decl?.type === 'FunctionDeclaration' || decl?.type === 'ClassDeclaration') && decl.id?.name === 'App') hasApp = true;
+      if (decl?.type === 'VariableDeclaration' && decl.declarations.some(d => d.id.type === 'Identifier' && d.id.name === 'App')) hasApp = true;
+      for (const spec of node.specifiers) {
+        if (spec.type !== 'ExportSpecifier' || spec.exportKind === 'type' || spec.exported.type !== 'Identifier') continue;
+        if (spec.exported.name === 'default') hasDefault = true;
+        if (spec.exported.name === 'App') hasApp = true;
+      }
+    }
+    if (!hasDefault && !hasApp) return entry;
+    traverseAst(ast, {
+      CallExpression({ node }) {
+        const fn = node.callee;
+        if (fn.type === 'Identifier' && mountNames.has(fn.name)) selfMounting = true;
+        if (fn.type === 'MemberExpression' && fn.property.type === 'Identifier'
+          && (mountNames.has(fn.property.name) || (['render', 'hydrate'].includes(fn.property.name) && node.arguments.length >= 2))) selfMounting = true;
+      },
+    });
+  } catch {
+    // Leave syntax diagnostics to the normal esbuild path.
+    return entry;
+  }
+  if (selfMounting) return entry;
+  let wrapper = '__proto_preview_root__.tsx';
+  while (files.has(wrapper)) wrapper = '_' + wrapper;
+  files.set(wrapper, [
+    "import { createRoot } from 'react-dom/client';",
+    `import ${hasDefault ? 'Screen' : '{ App as Screen }'} from ${JSON.stringify('./' + entry)};`,
+    "createRoot(document.getElementById('root')!).render(<Screen />);",
+  ].join('\n'));
+  return wrapper;
 }
 
 /**
@@ -219,7 +277,7 @@ export async function bundlePreviewProject(
 
   try {
     const result = await esbuildApi.build({
-      entryPoints: [normalizedEntry],
+      entryPoints: [previewEntry(normalizedEntry, virtualFiles)],
       bundle: true,
       write: false,
       format: 'esm',
