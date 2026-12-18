@@ -318,7 +318,7 @@ export function VisualEditPanel({
     const key = field.key;
     const id = target ? changeId(target.id, key) : '';
     const computed = target?.computedSummary as Partial<Record<VisualEditKey, string>> | undefined;
-    const before = key === 'text' ? original?.text ?? ''
+    const before = key === 'text' ? original?.text ?? target?.text ?? ''
       : isVisualEditAttribute(key) ? original?.attributes[key] ?? ''
       : original?.styles[visualEditCssName(key)] ?? '';
     const rendered = computed?.[key] ?? target?.styles[key as keyof ManualEditTarget['styles']] ?? '';
@@ -336,7 +336,11 @@ export function VisualEditPanel({
   }
 
   function updateFields(entries: Array<{ field: Field; raw: string }>, clear = false) {
-    if (!target || !original || locked || disabled) return;
+    // Text edits stay available even when styles are locked (dynamic
+    // className): the text patcher rewrites source text independently.
+    const textOnly = entries.every(({ field }) => field.key === 'text');
+    if (!target || !original || disabled || readOnly || conflict) return;
+    if (locked && !textOnly) return;
     const next = { ...edits };
     const errors = { ...invalid };
     for (const { field, raw } of entries) {
@@ -460,7 +464,7 @@ export function VisualEditPanel({
     undo,
     escape,
     inlineText(id, value) {
-      if (!target || target.id !== id || locked || disabled) return;
+      if (!target || target.id !== id || disabled) return;
       update([{ key: 'text', label: 'Text' }], value);
     },
     gesture(id, phase, values) {
@@ -712,7 +716,8 @@ export function VisualEditPanel({
     );
   }
 
-  const hasText = !!target && (original?.text != null || target.kind === 'text' || /^(h[1-6]|button|a|p|span|label)$/.test(target.tagName));
+  const canEditText = (original as { canEditText?: boolean } | null)?.canEditText === true;
+  const hasText = !!target && (original?.text != null || canEditText || target.kind === 'text' || /^(h[1-6]|button|a|p|span|label)$/.test(target.tagName));
   const current = (key: VisualEditKey) => {
     const { value, rendered } = values({ key, label: key });
     return value || rendered;
@@ -1559,12 +1564,12 @@ export function VisualEditPanel({
                   <h3 className={styles.sectionTitle}>Typography</h3>
                 </div>
 
-                {original?.text != null ? (
+                {original?.text != null || canEditText ? (
                   <textarea
                     className={styles.textArea}
                     aria-label="Text content"
                     rows={2}
-                    disabled={inactive}
+                    disabled={disabled || readOnly || conflict || !original}
                     data-changed={edits[changeId(target.id, 'text')] !== undefined || undefined}
                     value={values({ key: 'text', label: 'Text' }).value}
                     placeholder="Enter text…"

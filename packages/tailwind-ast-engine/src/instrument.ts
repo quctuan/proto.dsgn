@@ -50,33 +50,104 @@ export function classifyClassNameAttr(attr: t.JSXAttribute | undefined): ClassAt
   return 'dynamic-expr';
 }
 
+/** One rendered-text fragment inside a JSX element: static text or an expression. */
+export interface TextSlot {
+  kind: 'text' | 'expr';
+  node: t.JSXText | t.JSXExpressionContainer;
+}
+
+const INLINE_TEXT_TAGS = new Set([
+  'span', 'strong', 'em', 'b', 'i', 'a', 'small', 'mark', 'code', 'br', 'abbr',
+  'sub', 'sup', 'time', 'u', 's', 'kbd', 'samp', 'var', 'data', 'dfn', 'cite', 'q',
+]);
+
+/**
+ * Collects every fragment that renders text inside `jsxEl` (recursively) plus
+ * every descendant element. A fragment is a meaningful JSXText or a non-empty
+ * expression container; comment containers (`{/* … *\/}`) do not count.
+ */
+export function collectTextSlots(jsxEl: t.JSXElement): { slots: TextSlot[]; elements: t.JSXElement[] } {
+  const slots: TextSlot[] = [];
+  const elements: t.JSXElement[] = [];
+  const visit = (children: t.JSXElement['children']): void => {
+    for (const child of children) {
+      if (child.type === 'JSXText') {
+        if (child.value.trim().length > 0) slots.push({ kind: 'text', node: child });
+      } else if (child.type === 'JSXExpressionContainer') {
+        if (child.expression.type !== 'JSXEmptyExpression') slots.push({ kind: 'expr', node: child });
+      } else if (child.type === 'JSXElement') {
+        elements.push(child);
+        visit(child.children);
+      } else if (child.type === 'JSXFragment') {
+        visit(child.children);
+      }
+    }
+  };
+  visit(jsxEl.children);
+  return { slots, elements };
+}
+
+/** Static string value of a text slot, or null when it depends on runtime data. */
+export function staticTextOfSlot(slot: TextSlot): string | null {
+  if (slot.kind === 'text') return (slot.node as t.JSXText).value;
+  const expr = (slot.node as t.JSXExpressionContainer).expression;
+  if (expr.type === 'StringLiteral') return expr.value;
+  if (expr.type === 'NumericLiteral') return String(expr.value);
+  if (expr.type === 'TemplateLiteral' && expr.expressions.length === 0 && expr.quasis[0]) {
+    return expr.quasis[0].value.cooked ?? expr.quasis[0].value.raw;
+  }
+  return null;
+}
+
+/**
+ * Decides whether an element's text can be edited directly in source and
+ * computes its static text when every fragment is static.
+ *
+ * An element is a text unit when it has a single text fragment anywhere in
+ * its subtree (the patch then targets just that fragment — nested icon +
+ * label, `<span>{value}</span>`, …), when it has no element children (mixed
+ * static/dynamic fragments like `Sản phẩm ({count})`), or when every
+ * descendant element is inline phrasing content (the patch flattens to plain
+ * text). Block containers holding several fragments stay non-text: the user
+ * drills down and edits the inner text element instead.
+ */
 export function analyzeTextEditability(jsxEl: t.JSXElement): {
   canDirectEditText: boolean;
   text: string | null;
   textNode: t.JSXText | null;
+  expressionNode: t.JSXExpressionContainer | null;
+  slots: TextSlot[];
 } {
-  const meaningfulChildren = jsxEl.children.filter((child) => {
-    if (child.type === 'JSXText') return child.value.trim().length > 0;
-    if (child.type === 'JSXExpressionContainer' && child.expression.type === 'JSXEmptyExpression') {
-      return false;
-    }
-    return true;
-  });
+  const { slots, elements } = collectTextSlots(jsxEl);
+  const sole = slots.length === 1 ? slots[0]! : null;
 
-  if (meaningfulChildren.length === 0) {
-    return { canDirectEditText: jsxEl.children.length === 0, text: '', textNode: null };
-  }
-
-  if (meaningfulChildren.length === 1 && meaningfulChildren[0]?.type === 'JSXText') {
-    const node = meaningfulChildren[0];
+  if (slots.length === 0) {
     return {
-      canDirectEditText: true,
-      text: node.value.trim(),
-      textNode: node,
+      canDirectEditText: jsxEl.children.length === 0,
+      text: '',
+      textNode: null,
+      expressionNode: null,
+      slots,
     };
   }
 
-  return { canDirectEditText: false, text: null, textNode: null };
+  const canDirectEditText =
+    slots.length === 1 ||
+    elements.length === 0 ||
+    elements.every((el) => INLINE_TEXT_TAGS.has(getJsxTagName(el.openingElement.name).toLowerCase()));
+
+  const staticParts = slots.map(staticTextOfSlot);
+  const text = staticParts.every((part): part is string => part !== null)
+    ? staticParts.join('').trim()
+    : null;
+
+  return {
+    canDirectEditText,
+    text,
+    textNode: sole?.kind === 'text' ? (sole.node as t.JSXText) : null,
+    expressionNode: sole?.kind === 'expr' ? (sole.node as t.JSXExpressionContainer) : null,
+    slots,
+  };
 }
 
 export function computeDynamicNodeInfo(path: NodePath<t.JSXOpeningElement>): DynamicNodeInfo {

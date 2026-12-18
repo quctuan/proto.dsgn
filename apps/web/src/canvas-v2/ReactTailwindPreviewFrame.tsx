@@ -69,7 +69,7 @@ export interface ReactTailwindPreviewFrameProps {
   isolated?: boolean;
   zoom?: number;
   title?: string;
-  onSelectOid: (oid: ElementOid | null) => void;
+  onSelectOid: (oid: ElementOid | null, liveText?: string) => void;
   onHoverOid: (oid: ElementOid | null) => void;
   onAltChange: (pressed: boolean) => void;
   onComputedSummary?: (summary: Record<string, string> | null) => void;
@@ -319,7 +319,7 @@ export const ReactTailwindPreviewFrame = forwardRef<
             canDirectEditText: (oid) =>
               Boolean(inspectJsxNode(source, oid)?.dynamicInfo.canDirectEditText),
           });
-          onSelectOid(resolved.nextOid);
+          onSelectOid(resolved.nextOid, data.stack.find((item) => item.oid === resolved.nextOid)?.text);
           if (!isolated && resolved.startInlineText && resolved.nextOid) {
             postToIframe({ type: 'proto-canvas-v2:start-inline-text', oid: resolved.nextOid });
           }

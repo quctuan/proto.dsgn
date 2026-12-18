@@ -1,3 +1,4 @@
+import { manualEditElementIsInlineText } from './bridge';
 import { buildGoogleFontCssUrl, extractPrimaryFontName, GOOGLE_FONTS_CATALOG } from './google-fonts';
 import { emptyManualEditStyles, MANUAL_EDIT_STYLE_PROPS, type ManualEditFields, type ManualEditPatch, type ManualEditStyles } from './types';
 
@@ -171,10 +172,16 @@ export function applyManualEditPatch(source: string, patch: ManualEditPatch): Ma
         writeTextWithBreaks(doc, el, patch.value);
       } else {
         const soleText = findSoleMeaningfulTextNode(el);
-        if (!soleText) {
-          return { ok: false, source, error: 'This element contains nested markup. Use the HTML tab instead.' };
+        if (soleText) {
+          soleText.nodeValue = patch.value;
+        } else if (manualEditElementIsInlineText(el)) {
+          // Inline-only markup (`<p><strong>A</strong> B</p>`): the user
+          // edited the element's full visible text, so flatten its children
+          // to that plain text instead of refusing the edit.
+          replaceElementChildrenWithText(doc, el, patch.value);
+        } else {
+          return { ok: false, source, error: 'This element contains nested block markup. Select the text element inside it instead.' };
         }
-        soleText.nodeValue = patch.value;
       }
     } else if (patch.value.includes('\n')) {
       writeTextWithBreaks(doc, el, patch.value);
@@ -190,10 +197,13 @@ export function applyManualEditPatch(source: string, patch: ManualEditPatch): Ma
         // text node that carries the visible label instead of refusing
         // outright — see findSoleMeaningfulTextNode for the safety bound.
         const soleText = findSoleMeaningfulTextNode(el);
-        if (!soleText) {
-          return { ok: false, source, error: 'This link contains nested markup. Use the HTML tab to change its label.' };
+        if (soleText) {
+          soleText.nodeValue = patch.text;
+        } else if (manualEditElementIsInlineText(el)) {
+          replaceElementChildrenWithText(doc, el, patch.text);
+        } else {
+          return { ok: false, source, error: 'This link contains nested block markup. Select the text element inside it instead.' };
         }
-        soleText.nodeValue = patch.text;
       }
     } else {
       el.textContent = patch.text;
@@ -405,8 +415,11 @@ export function inspectVisualEditSource(source: string, target: InspectTarget) {
     textPath.unshift(Array.from(child.parentNode.childNodes).indexOf(child as ChildNode));
   }
   const style = (element as HTMLElement).style;
+  const inlineText = !node && !breakText && manualEditElementIsInlineText(element)
+    ? (element.textContent || '').trim()
+    : null;
   return {
-    text: node?.nodeValue ?? (breakText ? readTextWithBreaks(element) : leafText && !element.textContent ? '' : null),
+    text: node?.nodeValue ?? (breakText ? readTextWithBreaks(element) : leafText && !element.textContent ? '' : inlineText),
     textPath: node ? textPath : undefined,
     attributes: Object.fromEntries(['href', 'src', 'alt', 'placeholder'].map((name) => [name, element.getAttribute(name) ?? ''])),
     styles: style ? Object.fromEntries([...new Set([
@@ -818,6 +831,16 @@ export function writeTextWithBreaks(doc: Document, el: Element, value: string): 
  * and point the user at the HTML tab instead of guessing which fragment they
  * meant to change.
  */
+/** Replaces an inline-markup element's children with one plain text node. */
+function replaceElementChildrenWithText(doc: Document, el: Element, value: string): void {
+  if (value.includes('\n')) {
+    writeTextWithBreaks(doc, el, value);
+    return;
+  }
+  while (el.firstChild) el.removeChild(el.firstChild);
+  el.appendChild(doc.createTextNode(value));
+}
+
 function findSoleMeaningfulTextNode(el: Element): Text | null {
   // Walk childNodes/nodeType directly (nodeType 3 = text, 1 = element)
   // instead of TreeWalker/NodeFilter — this code runs against a parsed

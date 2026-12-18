@@ -102,14 +102,18 @@ describe('manual edit source patches', () => {
     expect(html).toContain('<svg');
   });
 
-  it('rejects label edits for links with genuinely ambiguous nested markup', () => {
+  it('flattens inline-only nested markup when a link label is edited', () => {
     // ambiguous-cta has three meaningful text nodes ("Go to ", "Lab", " now")
-    // straddling an inline <strong>, so there is no single unambiguous node
-    // to route a flat text edit to — the guard must still refuse this one.
+    // straddling an inline <strong>. There is no single node to route the
+    // edit to, but every descendant is inline phrasing content, so the
+    // user's full-text edit flattens the children to plain text.
     const result = applyManualEditPatch(baseSource, { kind: 'set-link', id: 'ambiguous-cta', text: 'Go there', href: '/mixed' });
 
-    expect(result.ok).toBe(false);
-    expect(result.error).toContain('nested markup');
+    expect(result.ok).toBe(true);
+    const html = readManualEditOuterHtml(result.source, 'ambiguous-cta');
+    expect(html).toContain('href="/mixed"');
+    expect(html).toContain('>Go there</a>');
+    expect(html).not.toContain('<strong>');
   });
 
   it('replaces the sole label text node on a text target with a decorative icon', () => {
@@ -257,11 +261,24 @@ describe('manual edit source patches', () => {
     expect(result.source).toContain('Path target');
   });
 
-  it('rejects text patches for nested markup', () => {
+  it('flattens inline nested markup on a full-text edit and detects its text', () => {
+    const inspected = inspectVisualEditSource(baseSource, { id: 'nested', tagName: 'p' });
+    expect(inspected?.text).toBe('Nested copy');
+
     const result = applyManualEditPatch(baseSource, { kind: 'set-text', id: 'nested', value: 'Flat text' });
 
+    expect(result.ok).toBe(true);
+    expect(readManualEditFields(result.source, 'nested').text).toBe('Flat text');
+  });
+
+  it('rejects text patches for block containers holding several text blocks', () => {
+    const source = '<!doctype html><html><body><div data-od-id="card"><p>One</p><p>Two</p></div></body></html>';
+    expect(inspectVisualEditSource(source, { id: 'card', tagName: 'div' })?.text).toBeNull();
+
+    const result = applyManualEditPatch(source, { kind: 'set-text', id: 'card', value: 'Flat text' });
+
     expect(result.ok).toBe(false);
-    expect(result.error).toContain('nested markup');
+    expect(result.error).toContain('nested block markup');
   });
 
   it('writes dynamic brand-kit text targets back to the embedded payload', () => {

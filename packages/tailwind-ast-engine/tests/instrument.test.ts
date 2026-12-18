@@ -109,7 +109,9 @@ describe('instrumentTsxForPreview & inspection', () => {
     const mapSpan = inspectedNodes.find(
       (n) => n?.tagName === 'span' && n.dynamicInfo.inMapLoop,
     );
-    expect(mapSpan?.dynamicInfo.canDirectEditText).toBe(false);
+    // Dynamic text inside a map is still directly editable (the patch
+    // replaces the expression with static text); its static text is unknown.
+    expect(mapSpan?.dynamicInfo.canDirectEditText).toBe(true);
     expect(mapSpan?.text).toBeNull();
   });
 

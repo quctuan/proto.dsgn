@@ -71,6 +71,25 @@ export function manualEditElementIsTextLeaf(el: Element): boolean {
   return el.children.length === 0;
 }
 
+const MANUAL_EDIT_INLINE_TEXT_TAGS = new Set([
+  'span', 'strong', 'em', 'b', 'i', 'a', 'small', 'mark', 'code', 'br', 'abbr',
+  'sub', 'sup', 'time', 'u', 's', 'kbd', 'samp', 'var', 'data', 'dfn', 'cite', 'q',
+]);
+
+/**
+ * True when the element's visible text forms one editable unit even though
+ * inline markup is nested inside it (`<p><strong>Nested</strong> copy</p>`,
+ * `<button><span class="icon">★</span> Label</button>` is handled by the
+ * sole-text-node path, `<div><span>text</span> tail</div>` by this one).
+ * Every descendant element must be inline phrasing content; block children
+ * mean the element is a container whose text belongs to its children.
+ */
+export function manualEditElementIsInlineText(el: Element): boolean {
+  if (!(el.textContent || '').trim()) return false;
+  return Array.from(el.querySelectorAll('*')).every((child) =>
+    MANUAL_EDIT_INLINE_TEXT_TAGS.has(child.tagName.toLowerCase()));
+}
+
 /**
  * Classify what a click on an element should do in manual edit mode. `text`
  * and `link` drop a text caret (and still expose styles); `container` and

@@ -28,6 +28,7 @@ import { VisualEditPanel, type VisualEditControls } from '../../src/components/V
 import { ProtoWordmark } from '../../src/components/ProtoBrand';
 import { ProtoLoadingOverlay } from '../../src/components/ProtoLoadingOverlay';
 import { WorkspaceLayerTree, type VisualLayerNode } from '../../src/components/WorkspaceLayerTree';
+import { manualEditElementIsInlineText } from '../../src/edit-mode/bridge';
 import { applyManualEditPatch, isPlainTextWithBreaks, readTextWithBreaks } from '../../src/edit-mode/source-patches';
 import { computeSpacingGuides, type SpacingGuide } from '../../src/canvas-v2/geometry';
 import { useAtomicFileHistory } from '../../src/canvas-v2/useAtomicFileHistory';
@@ -248,7 +249,7 @@ export function Workbench({
   const visualFrame = useRef<HTMLIFrameElement | null>(null);
   const visualControls = useRef<VisualEditControls | null>(null);
   const restoreVisual = useRef<(() => void) | null>(null);
-  const visualTransition = useRef(false);
+  const visualTransition = useRef<false | object>(false);
   const registerVisual = useCallback((controls: VisualEditControls | null) => { visualControls.current = controls; }, []);
   const [composerHandoff, setComposerHandoff] = useState<{ pageId: string; prompt: string }>();
   const [prompt, setPrompt] = useState('');
@@ -674,11 +675,23 @@ export function Workbench({
     const controls = visualControls.current;
     if (!controls) { action(); return; }
     if (visualTransition.current) return;
-    visualTransition.current = true;
+    // Clear the guard BEFORE running the action: the leave has resolved by
+    // now, and actions may themselves navigate (which the guard would
+    // otherwise silently reject while still set). The token keeps a nested
+    // transition from being cleared by this one's finally-equivalent.
+    const transition = {};
+    visualTransition.current = transition;
+    const finish = () => {
+      if (visualTransition.current === transition) visualTransition.current = false;
+    };
     void controls.leave().then(allowed => {
+      finish();
       if (allowed) action();
       else onStay?.();
-    }).finally(() => { visualTransition.current = false; });
+    }, () => {
+      finish();
+      onStay?.();
+    });
   }
 
   function clearSelection() {
@@ -1128,7 +1141,7 @@ export function Workbench({
   }
 
   function startPreviewInlineText(frame: HTMLIFrameElement, el: HTMLElement, id: string) {
-    const canEdit = el.children.length === 0 || isPlainTextWithBreaks(el);
+    const canEdit = el.children.length === 0 || isPlainTextWithBreaks(el) || manualEditElementIsInlineText(el);
     if (!canEdit) return;
     const originalHtml = el.innerHTML;
     const originalText = isPlainTextWithBreaks(el) ? readTextWithBreaks(el) : (el.textContent ?? '').trim();
@@ -1214,7 +1227,7 @@ export function Workbench({
         const src = files[reactFile] ?? '';
         const inspected = inspectJsxNode(src, oid);
         selectedStructuralPathRef.current = inspected?.structuralPath ?? null;
-        const target = jsxNodeToManualEditTarget(src, oid, summary);
+        const target = jsxNodeToManualEditTarget(src, oid, summary, oidEl.textContent ?? undefined);
         if (!target) return;
         if (!pickingForChat) addMention(key, target, false);
         setSelection(target);
@@ -1230,7 +1243,7 @@ export function Workbench({
       selectElement(frame, element, elements.slice(0, 12), key);
       if (opts?.detail && opts.detail >= 2 && !parent && !opts.deep && element instanceof (child.defaultView?.HTMLElement ?? HTMLElement)) {
         const tag = element.tagName.toLowerCase();
-        if ((element.children.length === 0 || isPlainTextWithBreaks(element)) && !['img', 'svg', 'input', 'textarea', 'select', 'hr', 'br'].includes(tag)) {
+        if ((element.children.length === 0 || isPlainTextWithBreaks(element) || manualEditElementIsInlineText(element)) && !['img', 'svg', 'input', 'textarea', 'select', 'hr', 'br'].includes(tag)) {
           startPreviewInlineText(frame, element, workbenchTarget(element).id);
         }
       }
@@ -1266,7 +1279,7 @@ export function Workbench({
   }, [editableTarget, selection?.id, screen, panel, collapsed, tab, revisionId, frameEpoch, readOnly, runState]);
 
   const handleReactSelectOid = useCallback(
-    (oid: string | null) => {
+    (oid: string | null, liveText?: string) => {
       if (!oid) {
         setSelection(null);
         selectedStructuralPathRef.current = null;
@@ -1275,7 +1288,7 @@ export function Workbench({
       const src = files[currentFile] ?? '';
       const inspected = inspectJsxNode(src, oid);
       selectedStructuralPathRef.current = inspected?.structuralPath ?? null;
-      const target = jsxNodeToManualEditTarget(src, oid, reactComputedSummary);
+      const target = jsxNodeToManualEditTarget(src, oid, reactComputedSummary, liveText);
       if (!target) return;
       if (!pickingForChat) addMention(screen, target, false);
       setSelection(target);
@@ -1290,7 +1303,7 @@ export function Workbench({
   useEffect(() => {
     if (!isReactScreen || !selection?.id || !reactComputedSummary) return;
     const src = files[currentFile] ?? '';
-    const updated = jsxNodeToManualEditTarget(src, selection.id, reactComputedSummary);
+    const updated = jsxNodeToManualEditTarget(src, selection.id, reactComputedSummary, selection.text);
     if (updated) setSelection(updated);
   }, [isReactScreen, reactComputedSummary, currentFile]);
 
@@ -2465,12 +2478,12 @@ export function Workbench({
                     editEnabled={!collapsed && (panel === 'Visual Edit' || pickingForChat)}
                     onPreviewNavigation={navigateFromPreviewHref}
                     title={`Preview · ${nameForScreen(screen)}`}
-                    onSelectOid={oid => {
+                    onSelectOid={(oid, liveText) => {
                       if (pickingForChat && oid) {
                         const rect = reactPreviewRef.current?.getSelectedRect();
                         setInspectPoint({ x: rect ? rect.x + rect.width / 2 : 180, y: rect ? rect.y + rect.height : 12 });
                       }
-                      handleReactSelectOid(oid);
+                      handleReactSelectOid(oid, liveText);
                     }}
                     onHoverOid={setReactHoverOid}
                     onAltChange={setReactAltPressed}

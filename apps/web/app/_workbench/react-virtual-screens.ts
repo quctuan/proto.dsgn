@@ -184,6 +184,41 @@ export function discoverReactVirtualScreens(
 }
 
 /**
+ * Builds a replacement for the initial-value literal that keeps every
+ * subsequent character at its original offset.
+ *
+ * The bundled preview is instrumented with `data-oid="<file>:<start>:<end>"`
+ * attributes computed from THIS transformed source, while Edit/Inspect
+ * resolve those oids against the original source with exact offset matching
+ * (`inspectJsxNode`). A plain literal swap shifts all following offsets by
+ * the length difference, so picking any element on a virtual screen whose id
+ * is longer/shorter than the initial id silently finds no node. Padding the
+ * replacement to the original literal length (or, when the target id does
+ * not fit, referencing an identifier of exactly that length declared at the
+ * end of the file, which shifts nothing) preserves the invariant.
+ */
+function offsetPreservingReplacement(
+  source: string,
+  targetScreenId: string,
+  originalLiteralLength: number,
+): { replacement: string; declaration: string } {
+  const literal = JSON.stringify(targetScreenId);
+  if (literal.length <= originalLiteralLength) {
+    return { replacement: literal.padEnd(originalLiteralLength), declaration: '' };
+  }
+  for (let salt = 0; salt < 10000; salt++) {
+    const tail = salt === 0 ? 'odInit' : `od${salt.toString(36)}`;
+    const name = ('_' + tail).padEnd(originalLiteralLength, '_').slice(0, originalLiteralLength);
+    if (name.length !== originalLiteralLength) continue;
+    if (new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(source)) continue;
+    return { replacement: name, declaration: `\nconst ${name} = ${literal};\n` };
+  }
+  // No collision-free identifier of the required length; fall back to the
+  // plain literal (pre-existing behaviour, offsets after it shift).
+  return { replacement: literal, declaration: '' };
+}
+
+/**
  * Non-destructively rewrites ONLY the initial screen-state `useState(...)`
  * literal in an in-memory copy of a React entry file so the preview/thumbnail
  * boots directly into `targetScreenId`.
@@ -195,29 +230,34 @@ export function applyReactInitialScreen(
 ): string {
   if (!source || !targetScreenId) return source;
   const known = knownScreenIds && knownScreenIds.length > 0 ? new Set(knownScreenIds) : null;
-  const replacement = JSON.stringify(targetScreenId);
+  let declaration = '';
 
   // Pass 1: Match `const [screenVar, set...] = useState<...>('initial')`
   const stateDeclRe = /(const\s*\[\s*([A-Za-z_$][\w$]*)\s*,\s*set[A-Za-z0-9_$]*\s*\]\s*=\s*(?:React\.)?useState(?:<[^>]+>)?\s*\(\s*)(['"`])([^'"`\n]+)\3(\s*\))/g;
   let replaced = false;
-  const next = source.replace(stateDeclRe, (full, prefix: string, varName: string, _quote: string, initialVal: string, suffix: string) => {
+  const next = source.replace(stateDeclRe, (full, prefix: string, varName: string, quote: string, initialVal: string, suffix: string) => {
     if (replaced) return full;
     const matchesKnown = known ? known.has(initialVal) : false;
     const matchesVarName = /^(?:screen|view|page|route|step|currentScreen|activeScreen|activeView|activePage)$/i.test(varName);
     if (!matchesKnown && !matchesVarName) return full;
     replaced = true;
-    return `${prefix}${replacement}${suffix}`;
+    const built = offsetPreservingReplacement(source, targetScreenId, quote.length + initialVal.length + quote.length);
+    declaration = built.declaration;
+    return `${prefix}${built.replacement}${suffix}`;
   });
-  if (replaced) return next;
+  if (replaced) return next + declaration;
 
   // Pass 2: Fallback to any `useState<...>('knownId')` when known IDs are supplied
   if (known) {
     const anyUseStateRe = /((?:React\.)?useState(?:<[^>]+>)?\s*\(\s*)(['"`])([^'"`\n]+)\2(\s*\))/g;
-    return source.replace(anyUseStateRe, (full, prefix: string, _quote: string, initialVal: string, suffix: string) => {
+    const fallback = source.replace(anyUseStateRe, (full, prefix: string, quote: string, initialVal: string, suffix: string) => {
       if (replaced || !known.has(initialVal)) return full;
       replaced = true;
-      return `${prefix}${replacement}${suffix}`;
+      const built = offsetPreservingReplacement(source, targetScreenId, quote.length + initialVal.length + quote.length);
+      declaration = built.declaration;
+      return `${prefix}${built.replacement}${suffix}`;
     });
+    if (replaced) return fallback + declaration;
   }
 
   return source;

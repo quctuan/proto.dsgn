@@ -145,7 +145,7 @@ describe('Surgical AST patchers', () => {
     expect(res.source).toContain('      Price &lt; $10 &#123;beta&#125;\n');
   });
 
-  it('rejects editing dynamic expression text with DYNAMIC_TEXT_USE_AI', () => {
+  it('replaces a sole dynamic expression with static text', () => {
     const src = `export function Greeting({ name }: { name: string }) {\n  return <h1>{name}</h1>;\n}\n`;
     const h1Oid = getOidByTag(src, 'src/Greeting.tsx', 'h1');
 
@@ -157,8 +157,58 @@ describe('Surgical AST patchers', () => {
       },
     ]);
 
+    expect(res.ok).toBe(true);
+    expect(res.source).toContain('<h1>Static</h1>');
+  });
+
+  it('flattens mixed static and dynamic fragments into the edited text', () => {
+    const src = `export function Heading({ count }: { count: number }) {\n  return <h2>Sản phẩm ({count})</h2>;\n}\n`;
+    const h2Oid = getOidByTag(src, 'src/Heading.tsx', 'h2');
+
+    const res = applyAstPatches(src, [{ kind: 'set-jsx-text', oid: h2Oid, value: 'Items' }]);
+
+    expect(res.ok).toBe(true);
+    expect(res.source).toContain('<h2>Items</h2>');
+  });
+
+  it('edits the sole text fragment inside nested markup without touching siblings', () => {
+    const src = `export function Action() {\n  return <button><svg viewBox="0 0 8 8"><path d="M0 0h8" /></svg> Tạo đơn hàng</button>;\n}\n`;
+    const btnOid = getOidByTag(src, 'src/Action.tsx', 'button');
+
+    const res = applyAstPatches(src, [{ kind: 'set-jsx-text', oid: btnOid, value: 'New order' }]);
+
+    expect(res.ok).toBe(true);
+    expect(res.source).toContain('</svg> New order</button>');
+  });
+
+  it('flattens inline-only nested markup when the full text is edited', () => {
+    const src = `export function Note() {\n  return <p><strong>Nested</strong> copy</p>;\n}\n`;
+    const pOid = getOidByTag(src, 'src/Note.tsx', 'p');
+
+    const res = applyAstPatches(src, [{ kind: 'set-jsx-text', oid: pOid, value: 'Plain copy' }]);
+
+    expect(res.ok).toBe(true);
+    expect(res.source).toContain('<p>Plain copy</p>');
+  });
+
+  it('rejects editing the text of a block container with several text children', () => {
+    const src = `export function Card() {\n  return <div><p>One</p><p>Two</p></div>;\n}\n`;
+    const divOid = getOidByTag(src, 'src/Card.tsx', 'div');
+
+    const res = applyAstPatches(src, [{ kind: 'set-jsx-text', oid: divOid, value: 'Nope' }]);
+
     expect(res.ok).toBe(false);
     expect(res.errorCode).toBe('DYNAMIC_TEXT_USE_AI');
+  });
+
+  it('reports static text for mixed static fragments and null for dynamic ones', () => {
+    const mixed = `export function A() {\n  return <h2>Hello {'world'}</h2>;\n}\n`;
+    expect(inspectJsxNode(mixed, getOidByTag(mixed, 'src/A.tsx', 'h2'))?.text).toBe('Hello world');
+
+    const dynamic = `export function B({ name }: { name: string }) {\n  return <h2>Hello {name}</h2>;\n}\n`;
+    const inspected = inspectJsxNode(dynamic, getOidByTag(dynamic, 'src/B.tsx', 'h2'));
+    expect(inspected?.text).toBeNull();
+    expect(inspected?.dynamicInfo.canDirectEditText).toBe(true);
   });
 
   it('updates, inserts, and removes JSX attributes via set-jsx-attrs', () => {

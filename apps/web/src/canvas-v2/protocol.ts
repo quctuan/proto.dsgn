@@ -16,6 +16,8 @@ export interface HitStackItem {
   dynamicFlags: string[];
   rect: RectBox;
   isTextLeaf: boolean;
+  /** Live rendered text of the element (trimmed, capped) for text-edit detection. */
+  text?: string;
 }
 
 export interface SiblingRectInfo {

@@ -132,6 +132,7 @@ export function jsxNodeToManualEditTarget(
   source: string,
   oid: ElementOid,
   computed?: Record<string, string> | null,
+  liveText?: string | null,
 ): ManualEditTarget | null {
   const inspected = inspectJsxNode(source, oid);
   if (!inspected) return null;
@@ -204,7 +205,10 @@ export function jsxNodeToManualEditTarget(
   };
 
   const display = styles.display.toLowerCase();
-  const text = inspected.text ?? '';
+  // Source text is null for dynamic/mixed content; fall back to the live
+  // rendered text so the panel can show (and let the user edit) what is on
+  // screen. The AST patcher rewrites the underlying expression/fragment.
+  const text = inspected.text ?? liveText?.trim() ?? '';
 
   return {
     id: inspected.oid,

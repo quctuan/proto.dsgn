@@ -18,11 +18,14 @@ export {
 export {
   analyzeTextEditability,
   classifyClassNameAttr,
+  collectTextSlots,
   computeDynamicNodeInfo,
   formatOid,
   instrumentTsxForPreview,
   parseOid,
+  staticTextOfSlot,
   type InstrumentResult,
+  type TextSlot,
 } from './instrument';
 export { extractStaticClasses, inspectJsxNode, listJsxTree } from './inspect';
 export {

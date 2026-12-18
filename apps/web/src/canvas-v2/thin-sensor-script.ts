@@ -39,14 +39,25 @@ export function buildThinSensorScript(frameId: string): string {
     return { x: r.left, y: r.top, width: r.width, height: r.height };
   }
 
+  const INLINE_TEXT_TAGS = new Set([
+    'span', 'strong', 'em', 'b', 'i', 'a', 'small', 'mark', 'code', 'abbr',
+    'sub', 'sup', 'time', 'u', 's', 'kbd', 'samp', 'var', 'data', 'dfn', 'cite', 'q',
+    // Icon artwork carries no text; allow it beside a text label.
+    'svg', 'path', 'circle', 'rect', 'line', 'polyline', 'polygon', 'g', 'use',
+  ]);
+
   function isTextLeaf(el) {
     if (!el) return false;
-    if (el.children.length > 0) return false;
     const tag = el.tagName.toLowerCase();
     if (['img', 'svg', 'input', 'textarea', 'select', 'canvas', 'video', 'hr', 'br'].includes(tag)) {
       return false;
     }
-    return true;
+    if (!(el.textContent || '').trim()) return false;
+    // A text leaf is either a bare element or one whose descendants are all
+    // inline phrasing content / icon artwork (button with icon + label,
+    // <p><strong>…</strong> copy</p>). Block descendants make it a container.
+    return Array.prototype.every.call(el.querySelectorAll('*'), (child) =>
+      INLINE_TEXT_TAGS.has(child.tagName.toLowerCase()));
   }
 
   function collectHitStack(clientX, clientY) {
@@ -65,6 +76,7 @@ export function buildThinSensorScript(frameId: string): string {
         dynamicFlags: dynAttr ? dynAttr.split(',').filter(Boolean) : [],
         rect: toRect(node),
         isTextLeaf: isTextLeaf(node),
+        text: (node.textContent || '').trim().slice(0, 2000),
       });
     }
     return stack;

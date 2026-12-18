@@ -45,6 +45,8 @@ export function detectProjectSourceKind(fileName?: string, source?: string): Pro
 
 export interface ReactTailwindInspectedTarget {
   text: string | null;
+  /** True when the element's text can be rewritten in source (see the AST engine). */
+  canEditText: boolean;
   textPath: undefined;
   attributes: Record<string, string>;
   styles: Record<string, string>;
@@ -75,7 +77,8 @@ export function inspectReactTailwindTarget(
   }
 
   return {
-    text: inspected.dynamicInfo.canDirectEditText ? inspected.text : null,
+    text: inspected.text,
+    canEditText: inspected.dynamicInfo.canDirectEditText,
     textPath: undefined,
     attributes: {
       href: inspected.attributes.href ?? '',
